@@ -39,9 +39,9 @@ test('stored WPC firmware is labelled available and unsupported before launch', 
   await page.evaluate(async () => {
     const { addTable, addRom } = await import('/src/lib/library.ts');
     await addTable(new File([], 'example.vpx'), { screenshot: null, meta: {
-      tableName: 'Terminator 2', rom: { name: 'T2_L8', zip: 'T2_L8.zip', status: 'required', alternates: [] },
+      tableName: 'Twilight Zone', rom: { name: 'TZ_92', zip: 'TZ_92.zip', status: 'required', alternates: [] },
     } });
-    await addRom(new File([], 't2_l8.zip'));
+    await addRom(new File([], 'tz_92.zip'));
   });
   await page.reload();
   await page.getByRole('button', { name: /^Play/i }).click();

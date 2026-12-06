@@ -2045,6 +2045,7 @@ dependencies = [
  "vpw-s11",
  "vpw-table",
  "vpw-vbscript",
+ "vpw-wpc",
  "vpw-ws",
 ]
 

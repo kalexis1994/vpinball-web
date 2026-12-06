@@ -180,6 +180,7 @@ fn lamp_number(i: usize) -> u8 {
 const GTS80_SELF_TEST: i32 = 7;
 
 enum Hardware {
+    Wpc(Box<vpw_wpc::Wpc>),
     S11(Box<System11>),
     Whitestar(Box<vpw_ws::Whitestar>),
     /// Gottlieb's System 80: a 6502 and three RIOTs. See [`vpw_gts80`].
@@ -189,6 +190,9 @@ enum Hardware {
 impl Hardware {
     fn run_seconds(&mut self, seconds: f64) {
         match self {
+            Self::Wpc(b) => {
+                b.run_seconds(seconds);
+            }
             Self::S11(b) => {
                 b.run_seconds(seconds);
             }
@@ -201,6 +205,7 @@ impl Hardware {
 
     fn drain_audio(&mut self) -> Vec<f32> {
         match self {
+            Self::Wpc(_) => Vec::new(),
             Self::S11(b) => b.drain_audio(),
             // The Whitestar's sound board is a processor of its own, running
             // its own firmware out of the game's ROMs, and its output comes
@@ -212,6 +217,7 @@ impl Hardware {
 
     fn sound_stats(&self) -> (bool, u64) {
         match self {
+            Self::Wpc(_) => (false, 0),
             // A System 11 makes its own sound on the same board, so there is
             // never a separate one to be missing.
             Self::S11(_) => (true, 0),
@@ -222,6 +228,7 @@ impl Hardware {
 
     fn cmos(&self) -> Vec<u8> {
         match self {
+            Self::Wpc(b) => b.bus.nvram().to_vec(),
             Self::S11(b) => b.cmos().to_vec(),
             Self::Whitestar(b) => b.board.ram().to_vec(),
             Self::Gts80(b) => b.cmos().to_vec(),
@@ -230,6 +237,7 @@ impl Hardware {
 
     fn lamp_lit(&self, number: u8) -> bool {
         match self {
+            Self::Wpc(b) => b.lamp_lit(number),
             Self::S11(b) => b.lamp_lit(number),
             Self::Whitestar(b) => b.board.lamps.is_lit(number),
             Self::Gts80(b) => b.mem.io.lamp_lit(usize::from(number)),
@@ -238,6 +246,7 @@ impl Hardware {
 
     fn lamp_level(&self, number: u8) -> f32 {
         match self {
+            Self::Wpc(b) => u8::from(b.lamp_lit(number)) as f32,
             Self::S11(b) => b.board.lamps.level(number),
             // No filament model here yet. System 11's is worth bringing over —
             // the original oversamples a Whitestar's lamps twice a frame
@@ -256,6 +265,7 @@ impl Hardware {
     /// negative one means, and each answers for itself. See [`Hardware::door`].
     fn switch_closed(&self, number: i32) -> bool {
         match self {
+            Self::Wpc(b) => u8::try_from(number).is_ok_and(|n| b.bus.asic.switch_closed(n)),
             Self::S11(b) => u8::try_from(number).is_ok_and(|n| b.switch_closed(n)),
             Self::Whitestar(b) => b.board.switches.is_closed(number),
             Self::Gts80(b) => b.mem.io.switch_closed(number),
@@ -264,6 +274,7 @@ impl Hardware {
 
     fn set_switch(&mut self, number: i32, closed: bool) -> bool {
         match self {
+            Self::Wpc(b) => u8::try_from(number).is_ok_and(|n| b.set_switch(n, closed)),
             Self::S11(b) => u8::try_from(number).is_ok_and(|n| b.set_switch(n, closed)),
             Self::Whitestar(b) => b.board.switches.set(number, closed),
             Self::Gts80(b) => {
@@ -289,6 +300,7 @@ impl Hardware {
     /// on this board.
     fn door(&self, number: i32) -> Option<Door> {
         match self {
+            Self::Wpc(_) => None,
             Self::S11(_) => Door::of(number),
             Self::Whitestar(_) => None,
             // A System 80 numbers its switches by position — 34 is column 3,
@@ -300,6 +312,7 @@ impl Hardware {
 
     fn solenoids_active(&self) -> u32 {
         match self {
+            Self::Wpc(b) => b.bus.asic.solenoids(),
             Self::S11(b) => b.solenoids_active(),
             Self::Whitestar(b) => b.board.solenoids.live(),
             Self::Gts80(b) => u32::from(b.mem.io.live),
@@ -308,6 +321,7 @@ impl Hardware {
 
     fn solenoid_fired(&self, number: u8) -> bool {
         match self {
+            Self::Wpc(b) => b.bus.asic.solenoid_fired(number),
             Self::S11(b) => b.solenoid_fired(number),
             Self::Whitestar(b) => b.board.solenoids.is_on(number),
             Self::Gts80(b) => b.mem.io.solenoid_on(number),
@@ -318,6 +332,7 @@ impl Hardware {
     /// wires its own way.
     fn diagnostic_up(&self) -> bool {
         match self {
+            Self::Wpc(b) => b.bus.asic.switch_closed(7),
             Self::S11(b) => b.board.diagnostic_up,
             // A Whitestar's are switches with numbers, not board inputs of
             // their own. See [`Hardware::set_diagnostic_up`].
@@ -329,6 +344,7 @@ impl Hardware {
 
     fn diagnostic_advance(&self) -> bool {
         match self {
+            Self::Wpc(b) => b.bus.asic.switch_closed(8),
             Self::S11(b) => b.board.diagnostic_advance,
             Self::Whitestar(b) => b.board.switches.is_closed(vpw_ws::io::SW_BLACK),
             // Nothing to press: see [`GTS80_SELF_TEST`].
@@ -349,6 +365,9 @@ impl Hardware {
     /// ```
     fn set_diagnostic_up(&mut self, closed: bool) {
         match self {
+            Self::Wpc(b) => {
+                b.set_switch(7, closed);
+            }
             Self::S11(b) => b.set_diagnostic_up(closed),
             Self::Whitestar(b) => {
                 b.board.switches.set(vpw_ws::io::SW_RED, closed);
@@ -362,6 +381,9 @@ impl Hardware {
     /// [`Hardware::set_diagnostic_up`] for the layout.
     fn set_diagnostic_advance(&mut self, closed: bool) {
         match self {
+            Self::Wpc(b) => {
+                b.set_switch(8, closed);
+            }
             Self::S11(b) => b.set_diagnostic_advance(closed),
             Self::Whitestar(b) => {
                 b.board.switches.set(vpw_ws::io::SW_BLACK, closed);
@@ -378,6 +400,9 @@ impl Hardware {
     /// to report.
     fn gi(&self) -> Vec<f32> {
         match self {
+            Self::Wpc(b) => (0..5)
+                .map(|i| ((b.bus.asic.register(vpw_wpc::registers::GILAMPS) >> i) & 1) as f32)
+                .collect(),
             Self::S11(_) => Vec::new(),
             Self::Whitestar(b) => vec![f32::from(u8::from(b.board.gi_relay))],
             // A System 80's general illumination is not switched: it is on
@@ -386,19 +411,21 @@ impl Hardware {
         }
     }
 
-    /// The dot matrix, one byte per dot from 0 to 3, if there is one.
-    fn dmd(&self) -> Option<&[u8]> {
+    /// The dot matrix, one byte per dot from 0 to 255, if there is one.
+    fn dmd(&self) -> Option<Vec<u8>> {
         match self {
+            Self::Wpc(b) => Some(b.bus.dmd.luminance()),
             Self::S11(_) => None,
             // The filtered picture, not the raw pair of bits: a viewer wants
             // what the eye sees. See `vpw_ws::dmd::Pwm`.
-            Self::Whitestar(b) => b.dmd_luminance(),
+            Self::Whitestar(b) => b.dmd_luminance().map(<[u8]>::to_vec),
             Self::Gts80(_) => None,
         }
     }
 
     fn segments(&self) -> Vec<u16> {
         match self {
+            Self::Wpc(_) => Vec::new(),
             Self::S11(b) => b.segments(),
             Self::Gts80(b) => b.segments(),
             // A Whitestar's score is a dot matrix driven by a second processor,
@@ -466,6 +493,7 @@ impl Machine {
         // error — most Whitestar zips are self-describing, and
         // `vpw_ws::games::detect` reads them by their own shape.
         enum Which {
+            Terminator2,
             S11(vpw_s11::games::Game),
             Whitestar(vpw_ws::games::Game),
             Detect,
@@ -474,13 +502,15 @@ impl Machine {
             Which::S11(game)
         } else if let Some(game) = vpw_ws::games::find(set) {
             Which::Whitestar(game)
+        } else if set.eq_ignore_ascii_case("t2_l8") {
+            Which::Terminator2
         } else if include_str!("../../vpw-wpc/tests/data/rom_sets.tsv")
             .lines()
             .filter_map(|line| line.split_once('\t'))
             .any(|(name, _)| name.eq_ignore_ascii_case(set))
         {
             return Err(format!(
-                "'{set}' requires WPC, which the player does not support yet"
+                "'{set}' requires a WPC configuration the player does not support yet"
             ));
         } else {
             Which::Detect
@@ -497,6 +527,29 @@ impl Machine {
             (_, Err(e)) => return Err(e),
         };
         match which {
+            Which::Terminator2 => {
+                let image = pick(&images, "t2_l8.rom").ok_or("t2_l8.rom missing from ZIP")?;
+                if image.len() != 0x80000 {
+                    return Err("invalid size for t2_l8.rom".into());
+                }
+                let mut board = vpw_wpc::Wpc::new();
+                board.load_rom(image).map_err(|e| e.to_string())?;
+                if let Some(saved) = cmos {
+                    if saved.len() != board.bus.nvram().len() {
+                        return Err("invalid T2 NVRAM size".into());
+                    }
+                    board.bus.nvram_mut().copy_from_slice(saved);
+                } else {
+                    // The first power cycle lets the firmware initialize the battery RAM.
+                    board.bus.nvram_mut().fill(0xff);
+                    board.reset();
+                    board.run_seconds(5.0);
+                }
+                board.reset();
+                board.bus.asic.set_normally_closed(32);
+                board.bus.asic.set_flipper_matrix(12, 11);
+                *self.board.borrow_mut() = Hardware::Wpc(Box::new(board));
+            }
             Which::S11(game) => {
                 self.load_s11(game, set, &images, cmos)?;
             }
@@ -743,7 +796,7 @@ impl Machine {
             }
             // A Whitestar has no PIAs at all. Nothing to report and nothing
             // that reads this cares which board it is talking to.
-            Hardware::Whitestar(_) | Hardware::Gts80(_) => (0, 0),
+            Hardware::Wpc(_) | Hardware::Whitestar(_) | Hardware::Gts80(_) => (0, 0),
         }
     }
 
@@ -767,6 +820,7 @@ impl Machine {
             // Twelve latches of four rather than eight columns of eight, so
             // the first eight go across and the rest are not shown. What reads
             // this is the diagnostic view, which was drawn for a System 11.
+            Hardware::Wpc(b) => b.bus.asic.lamp_columns(),
             Hardware::Gts80(b) => {
                 let l = &b.mem.io.lamps;
                 [l[0], l[1], l[2], l[3], l[4], l[5], l[6], l[7]]
@@ -779,6 +833,10 @@ impl Machine {
         match &*self.board.borrow() {
             Hardware::S11(b) => b.board.lamp_drive(),
             Hardware::Whitestar(b) => ((b.board.lamps.column() & 0xff) as u8, b.board.lamps.rows()),
+            Hardware::Wpc(b) => (
+                b.bus.asic.register(vpw_wpc::registers::LAMPCOLUMN),
+                b.bus.asic.register(vpw_wpc::registers::LAMPROW),
+            ),
             Hardware::Gts80(b) => (0, b.mem.riot[2].port_b_output()),
         }
     }
@@ -843,7 +901,7 @@ impl Machine {
             // A Whitestar drives all thirty-two of its coils directly; there is
             // no special bank and nothing to enable. Nor does a System 80,
             // whose nine coils are two enabled banks and a spare pin.
-            Hardware::Whitestar(_) | Hardware::Gts80(_) => false,
+            Hardware::Wpc(_) | Hardware::Whitestar(_) | Hardware::Gts80(_) => false,
         }
     }
 
@@ -869,6 +927,7 @@ impl Machine {
             // And a System 80 has the plainest wire of the three: the game-on
             // relay, latch zero of the lamp board, which drops between balls
             // and on a tilt and takes the flippers with it.
+            Hardware::Wpc(b) => b.bus.asic.solenoid_fired(31),
             Hardware::Gts80(b) => b.mem.io.game_on(),
         }
     }
@@ -925,7 +984,7 @@ impl Machine {
         match &*b {
             Hardware::S11(b) => (b.upper_display(), b.lower_display()),
             // The dot matrix is a board of its own and is not here yet.
-            Hardware::Whitestar(_) => (String::new(), String::new()),
+            Hardware::Wpc(_) | Hardware::Whitestar(_) => (String::new(), String::new()),
             // On a System 80 or 80A, two banks of sixteen: players one and two
             // on top, three and four below, with the ball-and-credit strip a
             // third bank there is no row for here. On an 80B, the two rows of
@@ -955,11 +1014,11 @@ impl Machine {
     /// clearing it makes every lamp latch on and stay on.
     ///
     /// For the numbering, which is not the WPC one, see [`lamp_number`].
-    /// The machine's dot matrix, one byte per dot from 0 (dark) to 3 (full),
+    /// The machine's dot matrix, one byte per dot from 0 (dark) to 255 (full),
     /// and how wide it is. Empty on a machine whose score is segments.
     pub fn dmd(&self) -> (Vec<u8>, usize, usize) {
         match self.board.borrow().dmd() {
-            Some(f) => (f.to_vec(), vpw_ws::dmd::WIDTH, vpw_ws::dmd::HEIGHT),
+            Some(f) => (f, vpw_ws::dmd::WIDTH, vpw_ws::dmd::HEIGHT),
             None => (Vec::new(), 0, 0),
         }
     }
@@ -974,6 +1033,7 @@ impl Machine {
         match &*self.board.borrow() {
             Hardware::S11(b) => b.board.sound_latch(),
             Hardware::Whitestar(b) => b.board.sound_latch,
+            Hardware::Wpc(b) => b.bus.asic.register(vpw_wpc::registers::SND_DATA),
             Hardware::Gts80(b) => b.mem.io.sound_command,
         }
     }
@@ -1592,7 +1652,7 @@ mod tests {
         let machine = Machine::new();
         assert!(
             machine
-                .load("T2_L8", &[], None)
+                .load("TZ_92", &[], None)
                 .unwrap_err()
                 .contains("WPC")
         );

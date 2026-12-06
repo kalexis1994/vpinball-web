@@ -139,7 +139,7 @@ def main():
     executable = build_probe(args.release)
     expectations = json.loads((ROOT / "tools/table_expectations.json").read_text(encoding="utf-8"))
     wpc_manifest = ROOT / "crates/vpw-wpc/tests/data/rom_sets.tsv"
-    wpc_sets = {line.split("\t")[0] for line in wpc_manifest.read_text().splitlines() if not line.startswith("#")}
+    unsupported_wpc = {line.split("\t")[0] for line in wpc_manifest.read_text().splitlines() if not line.startswith("#")} - {"t2_l8"}
     rows = []
     by_digest = {}
 
@@ -163,7 +163,7 @@ def main():
                     row["browser"] = browser_run(path, requests[row["loaded_set"]])
                     if row["browser"]["status"] == "failed":
                         row["status"] = "failed"
-            elif any(name.lower() in wpc_sets for name in requests):
+            elif any(name.lower() in unsupported_wpc for name in requests):
                 row["firmware"] = "unsupported_wpc"
             elif requests and not any(requests.values()):
                 row["firmware"] = "missing"

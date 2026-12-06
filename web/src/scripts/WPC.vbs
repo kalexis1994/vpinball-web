@@ -50,9 +50,9 @@ Const swEnter  = 8
 ' Forgot these in earlier vbs files
 Private swStartButtonX,swCoinDoorX,swSlamTiltX
 On Error Resume Next
-If swStartButton = 13 Or Err Then swStartButtonX = 13 Else swStartButtonX = swStartButton
-If swCoinDoor	 = 22 Or Err Then swCoinDoorX	 = 22 Else swCoinDoorX	  = swCoinDoor
-If swSlamTilt	 = 21 Or Err Then swSlamTiltX	 = 21 Else swSlamTiltX	  = swSlamTilt
+If IsEmpty(swStartButton) Or swStartButton = 13 Or Err Then swStartButtonX = 13 Else swStartButtonX = swStartButton
+If IsEmpty(swCoinDoor) Or swCoinDoor	 = 22 Or Err Then swCoinDoorX	 = 22 Else swCoinDoorX	  = swCoinDoor
+If IsEmpty(swSlamTilt) Or swSlamTilt	 = 21 Or Err Then swSlamTiltX	 = 21 Else swSlamTiltX	  = swSlamTilt
 On Error Goto 0
 
 Const swLRFlip = 112

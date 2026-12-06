@@ -30,6 +30,8 @@ pub struct Dmd {
     high_page: usize,
     /// Page that is being displayed.
     visible_page: usize,
+    subframes: [[u8; WINDOW]; 3],
+    next_subframe: usize,
     /// How many times the visible page changed. It is the most direct signal
     /// that the game is animating something.
     frames: u64,
@@ -48,6 +50,8 @@ impl Dmd {
             low_page: 0,
             high_page: 0,
             visible_page: 0,
+            subframes: [[0; WINDOW]; 3],
+            next_subframe: 0,
             frames: 0,
         }
     }
@@ -57,6 +61,8 @@ impl Dmd {
         self.low_page = 0;
         self.high_page = 0;
         self.visible_page = 0;
+        self.subframes.fill([0; WINDOW]);
+        self.next_subframe = 0;
         self.frames = 0;
     }
 
@@ -75,6 +81,9 @@ impl Dmd {
             self.frames += 1;
         }
         self.visible_page = page;
+        self.subframes[self.next_subframe]
+            .copy_from_slice(&self.ram[page * WINDOW..(page + 1) * WINDOW]);
+        self.next_subframe = (self.next_subframe + 1) % self.subframes.len();
     }
 
     pub fn read_low(&self, offset: u16) -> u8 {
@@ -110,6 +119,20 @@ impl Dmd {
         let bit = y * DMD_WIDTH + x;
         let byte = self.ram[self.visible_page * WINDOW + bit / 8];
         byte & (1 << (bit % 8)) != 0
+    }
+
+    /// WPC shades a dot by lighting it in one, two or all three consecutive scans.
+    pub fn luminance(&self) -> Vec<u8> {
+        (0..DMD_WIDTH * DMD_HEIGHT)
+            .map(|bit| {
+                let mask = 1 << (bit % 8);
+                self.subframes
+                    .iter()
+                    .filter(|page| page[bit / 8] & mask != 0)
+                    .count() as u8
+                    * 85
+            })
+            .collect()
     }
 
     /// How many dots are lit in the visible frame.

@@ -389,3 +389,41 @@ fn simulated_time_advances_at_2_mhz() {
     wpc.run_cycles(2_000_000);
     assert!((wpc.elapsed_seconds() - 1.0).abs() < 0.001);
 }
+
+#[test]
+fn t2_cabinet_contacts_drive_the_cpu_and_flipper_relay() {
+    let mut board = Wpc::new();
+    board.bus.asic.set_flipper_matrix(12, 11);
+    board.bus.asic.set_normally_closed(32);
+    board.reset();
+    let asic = &mut board.bus.asic;
+    asic.write(r::SWCOLSELECT, 4);
+    assert_eq!(asic.read(r::SWROWREAD), 2);
+    assert!(!asic.switch_closed(32));
+    asic.set_switch(32, true);
+    assert_eq!(asic.read(r::SWROWREAD), 0);
+    asic.set_switch(1, true);
+    assert_eq!(asic.read(r::SWCOINDOOR), 1);
+    asic.set_switch(114, true);
+    asic.write(r::SWCOLSELECT, 1);
+    assert_eq!(asic.read(r::SWROWREAD), 2);
+    assert!(!asic.solenoid_fired(48));
+    asic.write(r::GILAMPS, 0x80);
+    assert!(asic.solenoid_fired(31));
+    assert!(asic.solenoid_fired(48));
+    assert!(!asic.solenoid_fired(46));
+    asic.set_switch(114, false);
+    assert!(!asic.solenoid_fired(48));
+}
+
+#[test]
+fn dmd_luminance_retains_scanned_pixels_when_the_cpu_reuses_a_page() {
+    let mut dmd = vpw_wpc::Dmd::new();
+    for bits in [0b111, 0b110, 0b100] {
+        dmd.write_low(0, bits);
+        dmd.show(0);
+    }
+    assert_eq!(&dmd.luminance()[..4], &[85, 170, 255, 0]);
+    dmd.reset();
+    assert!(dmd.luminance().iter().all(|&dot| dot == 0));
+}

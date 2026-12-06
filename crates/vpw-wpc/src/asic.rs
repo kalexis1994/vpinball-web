@@ -101,6 +101,8 @@ pub struct Asic {
     switches: [u8; SWITCH_COLUMNS],
     /// Coin door and cabinet switches.
     pub coin_door: u8,
+    inverted: [u8; 8],
+    flipper_matrix: Option<(u8, u8)>,
     /// Flipper switches, which come in on their own line.
     pub flipper_switches: u8,
     /// Configuration switches on the board.
@@ -139,6 +141,8 @@ impl Asic {
             data,
             switches: [0; SWITCH_COLUMNS],
             coin_door: 0,
+            inverted: [0; 8],
+            flipper_matrix: None,
             flipper_switches: 0,
             // All switches open is the standard configuration.
             dip_switches: 0x00,
@@ -155,7 +159,9 @@ impl Asic {
 
     pub fn reset(&mut self) {
         let (switches, coin_door, dips) = (self.switches, self.coin_door, self.dip_switches);
+        let wiring = (self.inverted, self.flipper_matrix);
         *self = Self::new();
+        (self.inverted, self.flipper_matrix) = wiring;
         self.switches = switches;
         self.coin_door = coin_door;
         self.dip_switches = dips;
@@ -307,7 +313,40 @@ impl Asic {
 
     /// The 28 solenoids as a bitmap: bit 0 is solenoid 1.
     pub fn solenoids(&self) -> u32 {
-        self.solenoids
+        (self.solenoids & 0x0fff_ffff) | (u32::from(self.data[r::GILAMPS] & 0xe0) << 23)
+    }
+
+    pub fn solenoid_fired(&self, number: u8) -> bool {
+        match number {
+            1..=32 => self.solenoids() & (1 << (number - 1)) != 0,
+            45..=48 if self.flipper_matrix.is_some() => {
+                self.solenoid_fired(31) && self.switch_closed(if number < 47 { 112 } else { 114 })
+            }
+            _ => false,
+        }
+    }
+
+    pub fn lamp_columns(&self) -> [u8; 8] {
+        self.lamps
+    }
+
+    /// Matrix contacts associated with the cabinet buttons on a pre-Fliptronics machine.
+    pub fn set_flipper_matrix(&mut self, left: u8, right: u8) {
+        self.flipper_matrix = Some((left, right));
+    }
+
+    fn matrix_switch(&self, number: u8) -> u8 {
+        match (number, self.flipper_matrix) {
+            (112, Some((_, right))) => right,
+            (114, Some((left, _))) => left,
+            _ => number,
+        }
+    }
+
+    pub fn set_normally_closed(&mut self, number: u8) {
+        if let Some((col, mask)) = matrix_position(number) {
+            self.inverted[col] |= mask;
+        }
     }
 
     /// Closes the lamp strobe pass.
@@ -330,6 +369,12 @@ impl Asic {
 
     /// Opens or closes a switch by its Williams number.
     pub fn set_switch(&mut self, number: u8, closed: bool) -> bool {
+        if (1..=8).contains(&number) {
+            let mask = 1 << (number - 1);
+            self.coin_door = (self.coin_door & !mask) | if closed { mask } else { 0 };
+            return true;
+        }
+        let number = self.matrix_switch(number);
         let Some((column, mask)) = matrix_position(number) else {
             return false;
         };
@@ -342,6 +387,10 @@ impl Asic {
     }
 
     pub fn switch_closed(&self, number: u8) -> bool {
+        if (1..=8).contains(&number) {
+            return self.coin_door & (1 << (number - 1)) != 0;
+        }
+        let number = self.matrix_switch(number);
         matrix_position(number).is_some_and(|(column, mask)| self.switches[column] & mask != 0)
     }
 
@@ -350,7 +399,7 @@ impl Asic {
         let mut rows = 0;
         for (column, closed) in self.switches.iter().enumerate() {
             if strobe & (1 << column) != 0 {
-                rows |= closed;
+                rows |= closed ^ self.inverted[column];
             }
         }
         rows

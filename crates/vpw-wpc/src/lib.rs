@@ -110,6 +110,15 @@ impl WpcBus {
         }
     }
 
+    /// Battery-backed region on the original WPC DMD board.
+    pub fn nvram(&self) -> &[u8] {
+        &self.ram[..0x2000]
+    }
+
+    pub fn nvram_mut(&mut self) -> &mut [u8] {
+        &mut self.ram[..0x2000]
+    }
+
     /// Loads the game's ROM image.
     ///
     /// It is a single image, from 128 KB to 1 MB. The last 32 KB stay fixed at
@@ -229,13 +238,12 @@ impl Wpc {
             if self.bus.asic.periodic_irq_enabled() {
                 self.bus.asic.raise_irq();
             }
-            // The zero crossing of the 60 Hz line also goes through here.
-            self.bus.asic.tick_zero_cross();
         }
 
         self.cpu.set_irq(self.bus.asic.irq());
         self.cpu.set_firq(self.bus.asic.firq());
 
+        let previous_cycle = self.cycle;
         let cycles = self.cpu.step(&mut self.bus);
         self.bus.asic.advance_timer(cycles);
         // PinMAME wpc_dmd_hsync: the 128x32 controller scans one row every
@@ -243,9 +251,18 @@ impl Wpc {
         const ROW_CYCLES: u64 = 512;
         let previous_row = self.cycle / ROW_CYCLES;
         self.cycle += u64::from(cycles);
+        // The full-wave 60 Hz supply crosses zero twice per mains cycle.
+        if previous_cycle * 120 / u64::from(CPU_CLOCK_HZ)
+            != self.cycle * 120 / u64::from(CPU_CLOCK_HZ)
+        {
+            self.bus.asic.tick_zero_cross();
+        }
         let row = self.cycle / ROW_CYCLES;
         if row != previous_row {
             let scanline = (row % DMD_HEIGHT as u64) as u8;
+            if row.is_multiple_of(64) {
+                self.bus.asic.refresh_lamps();
+            }
             if scanline == 0 {
                 self.bus
                     .dmd
