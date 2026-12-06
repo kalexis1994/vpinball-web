@@ -143,6 +143,13 @@ jobs:
         env:
           VPW_BASE: /${{ github.event.repository.name }}/
 
+      - name: Check first install of the built page
+        working-directory: web
+        run: npm test
+        env:
+          VPW_TEST_PREVIEW: '1'
+          VPW_BASE: /${{ github.event.repository.name }}/
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web/dist

@@ -38,9 +38,16 @@ createRoot(root).render(
  * charge; reloading sooner just reloads the old one again.
  */
 function watchForUpdates(registration: ServiceWorkerRegistration): void {
+  let controller = navigator.serviceWorker.controller;
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (reloading) return;
+    const next = navigator.serviceWorker.controller;
+    if (!next || next === controller || reloading) return;
+    // The first install claims this open page while it may be importing a table.
+    if (!controller) {
+      controller = next;
+      return;
+    }
     reloading = true;
     window.location.reload();
   });

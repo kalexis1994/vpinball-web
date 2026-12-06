@@ -1,14 +1,20 @@
 import { defineConfig } from '@playwright/test';
 
+const preview = process.env.VPW_TEST_PREVIEW === '1';
+const origin = 'http://127.0.0.1:4187';
+const baseURL = preview ? origin + (process.env.VPW_BASE ?? '/') : origin;
+
 export default defineConfig({
   testDir: './tests',
+  testMatch: preview ? '**/first-install.spec.ts' : '**/*.spec.ts',
+  testIgnore: preview ? [] : '**/first-install.spec.ts',
   outputDir: '../target/browser-tests',
   use: {
-    baseURL: 'http://127.0.0.1:4187',
+    baseURL,
     channel: process.env.VPW_BROWSER_CHANNEL,
   },
   webServer: {
-    command: 'npm run dev -- --host 127.0.0.1 --port 4187 --strictPort',
-    url: 'http://127.0.0.1:4187',
+    command: `npm run ${preview ? 'preview' : 'dev'} -- --host 127.0.0.1 --port 4187 --strictPort`,
+    url: baseURL,
   },
 });
