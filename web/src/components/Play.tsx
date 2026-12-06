@@ -74,7 +74,7 @@ export function Play({ onPlay, onBack, onAdd }: Props) {
               key={t.id}
               table={t}
               onPlay={onPlay}
-              hasRom={t.rom.name !== null && roms.includes(t.rom.name)}
+              hasRom={t.rom.name !== null && roms.includes(t.rom.name.toLowerCase())}
             />
           ))}
         </div>

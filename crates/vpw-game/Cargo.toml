@@ -19,5 +19,6 @@ vpw-ws = { version = "0.1.0", path = "../vpw-ws" }
 miniz_oxide = "0.8"
 
 [dev-dependencies]
+serde_json = "1"
 pollster = "0.4"
 vpw-render = { version = "0.1.0", path = "../vpw-render" }

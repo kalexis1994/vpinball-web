@@ -188,7 +188,13 @@ impl Offscreen {
     /// [`crate::overlay`].
     pub fn set_score_window(&mut self, i: usize, raster: &crate::segments::Raster) {
         if let Some(o) = &mut self.overlay {
-            o.set(&self.device, &self.queue, &self.pipeline.backdrop_layout, i, raster);
+            o.set(
+                &self.device,
+                &self.queue,
+                &self.pipeline.backdrop_layout,
+                i,
+                raster,
+            );
         }
     }
 
@@ -208,7 +214,12 @@ impl Offscreen {
 
     /// Redraws player `i`'s score into its window on the head, when the head
     /// wears a glass with windows. See [`vpw_table::backbox::HeadWindow`].
-    pub fn set_head_window(&mut self, scene: &GpuScene, i: usize, raster: &crate::segments::Raster) {
+    pub fn set_head_window(
+        &mut self,
+        scene: &GpuScene,
+        i: usize,
+        raster: &crate::segments::Raster,
+    ) {
         self.set_redrawn(scene, &vpw_table::backbox::score_window_image(i), raster);
     }
 

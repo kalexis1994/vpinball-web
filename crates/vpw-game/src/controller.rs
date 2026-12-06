@@ -474,6 +474,14 @@ impl Machine {
             Which::S11(game)
         } else if let Some(game) = vpw_ws::games::find(set) {
             Which::Whitestar(game)
+        } else if include_str!("../../vpw-wpc/tests/data/rom_sets.tsv")
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .any(|(name, _)| name.eq_ignore_ascii_case(set))
+        {
+            return Err(format!(
+                "'{set}' requires WPC, which the player does not support yet"
+            ));
         } else {
             Which::Detect
         };
@@ -1520,13 +1528,18 @@ pub fn gts80_score_groups() -> Vec<ScoreGroup> {
 /// to its fourteen shown slots (`vpw_s11::display::visible_slots`), so the
 /// second row starts at fourteen.
 pub fn s11_score_groups() -> Vec<ScoreGroup> {
-    [(0..7, true), (7..14, true), (14..21, false), (21..28, false)]
-        .into_iter()
-        .map(|(digits, alphanumeric)| ScoreGroup {
-            digits,
-            alphanumeric,
-        })
-        .collect()
+    [
+        (0..7, true),
+        (7..14, true),
+        (14..21, false),
+        (21..28, false),
+    ]
+    .into_iter()
+    .map(|(digits, alphanumeric)| ScoreGroup {
+        digits,
+        alphanumeric,
+    })
+    .collect()
 }
 
 #[cfg(test)]
@@ -1572,6 +1585,18 @@ mod tests {
                 "lamp {i} was reported as number {number}, which the board reads as {position:?}"
             );
         }
+    }
+
+    #[test]
+    fn known_wpc_set_never_falls_through_to_whitestar_detection() {
+        let machine = Machine::new();
+        assert!(
+            machine
+                .load("T2_L8", &[], None)
+                .unwrap_err()
+                .contains("WPC")
+        );
+        assert!(!machine.is_running());
     }
 
     #[test]

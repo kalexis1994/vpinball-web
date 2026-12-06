@@ -191,9 +191,14 @@ fn the_window_shows_what_was_put_in_it_and_the_picture_shows_round_it() {
         "the window should be red, was {inside:?}"
     );
     // Just outside it, the picture's own grey.
-    let beside = pixel(&frame, ((window[0] + window[2] + 0.05) * W as f32) as u32, 4);
+    let beside = pixel(
+        &frame,
+        ((window[0] + window[2] + 0.05) * W as f32) as u32,
+        4,
+    );
     assert!(
-        beside.iter().all(|&c| c > 60 && c < 200) && (beside[0] as i32 - beside[2] as i32).abs() < 20,
+        beside.iter().all(|&c| c > 60 && c < 200)
+            && (beside[0] as i32 - beside[2] as i32).abs() < 20,
         "beside the window is the backdrop, was {beside:?}"
     );
 }

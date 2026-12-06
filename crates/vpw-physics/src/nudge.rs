@@ -357,6 +357,12 @@ pub struct Nudge {
 }
 
 impl Nudge {
+    /// Impulses waiting for the physics clock. Used around a synchronous
+    /// KeyDown to tell if the script supplied its own keyboard impulse.
+    pub fn pending_impulses(&self) -> usize {
+        self.impulses.len()
+    }
+
     /// Queues a nudge (`CabModelKeyboardNudge::Nudge`).
     ///
     /// `angle_deg` is in degrees, measured as in Visual Pinball: 0 is pushing

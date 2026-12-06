@@ -38,7 +38,7 @@ export function Home({ tables, roms, onGo }: Props) {
               ? 'reading the library…'
               : empty
                 ? 'no tables yet — start with Content'
-                : `${tables} ${tables === 1 ? 'table' : 'tables'} ready`
+                : `${tables} ${tables === 1 ? 'table' : 'tables'} in library`
           }
           icon={<PlayIcon />}
           disabled={tables === null || empty}

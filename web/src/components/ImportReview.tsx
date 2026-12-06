@@ -13,6 +13,7 @@
 
 import { useEffect, useRef } from 'react';
 import type { Plan } from '../lib/ingest';
+import { RomBadge } from './RomBadge';
 import { formatBytes } from '../lib/types';
 
 interface Props {
@@ -58,13 +59,13 @@ export function ImportReview({ plan, busy, onAccept, onCancel }: Props) {
           {plan.adopted.length > 0 && (
             <Section
               tone="ok"
-              title="Completes a table you already have"
-              note="These were stored without their firmware. They will play after this."
+              title="ROMs matched to stored tables"
             >
               {plan.adopted.map(({ table, set }) => (
                 <Row
                   key={table.id}
                   name={table.tableName ?? table.fileName}
+                  status={<RomBadge rom={table.rom} available />}
                   detail={
                     <>
                       gets <span className="mono">{set}</span>
@@ -91,16 +92,8 @@ export function ImportReview({ plan, busy, onAccept, onCancel }: Props) {
                   status={
                     t.error ? (
                       <span className="tag tag-error">unreadable</span>
-                    ) : t.romStatus !== 'required' ? (
-                      <span className="tag tag-ok">no ROM needed</span>
-                    ) : plan.waiting.includes(t) ? (
-                      <span className="tag tag-warn">
-                        needs <span className="mono">{t.romSet}</span>
-                      </span>
-                    ) : (
-                      <span className="tag tag-ok">
-                        <span className="mono">{t.romSet}</span> ✓
-                      </span>
+                    ) : t.parsed && (
+                      <RomBadge rom={t.parsed.meta.rom} available={!plan.waiting.includes(t)} />
                     )
                   }
                 />

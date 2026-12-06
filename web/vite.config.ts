@@ -315,7 +315,13 @@ function buildStamp(): string {
 }
 
 export default defineConfig({
-  define: { __VPW_BUILD__: JSON.stringify(buildStamp()) },
+  define: {
+    __VPW_BUILD__: JSON.stringify(buildStamp()),
+    __VPW_WPC_SETS__: JSON.stringify(
+      readFileSync(resolve(__dirname, '../crates/vpw-wpc/tests/data/rom_sets.tsv'), 'utf8')
+        .split(/\r?\n/).filter((row) => row && !row.startsWith('#')).map((row) => row.split('\t')[0]),
+    ),
+  },
   // GitHub Pages serves a project site from `/<repo>/`, not from the root, so
   // every asset URL has to carry that prefix. Taken from the environment rather
   // than written in: the dev server and a local `vite preview` both live at the

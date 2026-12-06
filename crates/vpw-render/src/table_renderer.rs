@@ -232,7 +232,9 @@ impl TableRenderer {
     /// Redraws player `i`'s score into its window on the head. The raster
     /// has to be the window's own size; see [`Self::head_windows`].
     pub fn set_head_window(&mut self, i: usize, raster: &crate::segments::Raster) {
-        let Some(hw) = self.head_windows.get(i) else { return };
+        let Some(hw) = self.head_windows.get(i) else {
+            return;
+        };
         if hw.size != (raster.width, raster.height) {
             return;
         }
@@ -244,7 +246,9 @@ impl TableRenderer {
     /// to be the same size.
     fn write_redrawn(&self, name: &str, raster: &crate::segments::Raster) {
         let Some(scene) = &self.scene else { return };
-        let Some(tex) = scene.redrawn.get(name) else { return };
+        let Some(tex) = scene.redrawn.get(name) else {
+            return;
+        };
         if tex.width() != raster.width || tex.height() != raster.height {
             return;
         }

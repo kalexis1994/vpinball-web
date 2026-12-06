@@ -22,10 +22,12 @@ export type ParseResponse =
 self.onmessage = async (event: MessageEvent<ParseRequest>) => {
   const { id, bytes } = event.data;
 
-  ready ??= init({ module_or_path: wasmUrl });
-  await ready;
-
   try {
+    ready ??= init({ module_or_path: wasmUrl }).catch((error: unknown) => {
+      ready = null;
+      throw error;
+    });
+    await ready;
     const info = readTable(new Uint8Array(bytes));
     const screenshot = info.screenshot ?? null;
 

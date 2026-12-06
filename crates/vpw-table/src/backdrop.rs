@@ -121,7 +121,10 @@ pub fn score_windows(vpx: &VPX, images: &[Image], backdrop: &str) -> ScoreWindow
             over: true,
         }
     } else {
-        log::debug!("{} score windows painted on the backdrop: {found:?}", found.len());
+        log::debug!(
+            "{} score windows painted on the backdrop: {found:?}",
+            found.len()
+        );
         ScoreWindows {
             rects: found,
             pick_one: false,
@@ -154,7 +157,11 @@ fn quietest_first(rgba: &[u8], width: u32, height: u32) -> Vec<Rect> {
                 }
             }
         }
-        if all == 0 { 0.0 } else { lit as f32 / all as f32 }
+        if all == 0 {
+            0.0
+        } else {
+            lit as f32 / all as f32
+        }
     };
     let mut strips: Vec<(f32, usize, Rect)> = FALLBACK_WINDOWS
         .iter()
@@ -190,8 +197,14 @@ pub fn declared(vpx: &VPX) -> Option<Rect> {
             {
                 let xs = f.drag_points.iter().map(|p| p.x);
                 let ys = f.drag_points.iter().map(|p| p.y);
-                let (x0, x1) = (xs.clone().fold(f32::MAX, f32::min), xs.fold(f32::MIN, f32::max));
-                let (y0, y1) = (ys.clone().fold(f32::MAX, f32::min), ys.fold(f32::MIN, f32::max));
+                let (x0, x1) = (
+                    xs.clone().fold(f32::MAX, f32::min),
+                    xs.fold(f32::MIN, f32::max),
+                );
+                let (y0, y1) = (
+                    ys.clone().fold(f32::MAX, f32::min),
+                    ys.fold(f32::MIN, f32::max),
+                );
                 if let Some(r) = norm(x0, y0, x1, y1) {
                     return Some(r);
                 }
@@ -384,7 +397,10 @@ pub fn repeat_width(rgba: &[u8], width: u32, height: u32) -> Option<u32> {
     // Contrast: how far the picture strays from its own mean.
     let n = (w * h * 3) as f32;
     let mean = every().map(|(x, y, c)| at(x, y, c)).sum::<f32>() / n;
-    let contrast = every().map(|(x, y, c)| (at(x, y, c) - mean).abs()).sum::<f32>() / n;
+    let contrast = every()
+        .map(|(x, y, c)| (at(x, y, c) - mean).abs())
+        .sum::<f32>()
+        / n;
     if contrast < CONTRAST {
         return None;
     }
@@ -438,7 +454,11 @@ fn flat_columns(rgba: &[u8], width: u32, height: u32, copy: u32) -> (u32, u32) {
     const TOL: u8 = 4;
     const MIN_RUN: u32 = 3;
     let flat = |x: u32| {
-        let top = [rgba[(x * 4) as usize], rgba[(x * 4) as usize + 1], rgba[(x * 4) as usize + 2]];
+        let top = [
+            rgba[(x * 4) as usize],
+            rgba[(x * 4) as usize + 1],
+            rgba[(x * 4) as usize + 2],
+        ];
         (0..height).all(|y| {
             let i = ((y * width + x) * 4) as usize;
             (0..3).all(|c| rgba[i + c].abs_diff(top[c]) <= TOL)
@@ -571,7 +591,8 @@ fn covered(window: Rect, table: Quad) -> f32 {
 /// Whether a point is inside a convex quadrilateral, whichever way round
 /// its corners go: on the same side of all four edges.
 fn in_quad(p: [f32; 2], q: Quad) -> bool {
-    let side = |a: [f32; 2], b: [f32; 2]| (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+    let side =
+        |a: [f32; 2], b: [f32; 2]| (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
     let s: [f32; 4] = std::array::from_fn(|i| side(q[i], q[(i + 1) % 4]));
     s.iter().all(|v| *v >= 0.0) || s.iter().all(|v| *v <= 0.0)
 }

@@ -1,5 +1,7 @@
 import type { RomInfo } from '../lib/types';
 
+const wpcSets = new Set<string>(__VPW_WPC_SETS__);
+
 /**
  * The key fact in the menu: whether the table needs a ROM, and which one.
  *
@@ -19,6 +21,14 @@ export function RomBadge({ rom, available }: { rom: RomInfo; available: boolean 
     );
   }
 
+  if (rom.name && wpcSets.has(rom.name.toLowerCase())) {
+    return (
+      <span className="badge badge-warn">
+        ROM {rom.zip} · {available ? 'available' : 'missing'} · WPC unsupported
+      </span>
+    );
+  }
+
   // Whether the ROM is on hand is the thing a player actually wants to know:
   // without it the table loads and the ball rolls, but nothing ever scores.
   if (!available) {
@@ -32,7 +42,7 @@ export function RomBadge({ rom, available }: { rom: RomInfo; available: boolean 
 
   return (
     <span className="badge badge-ok" title={alternatesHint(rom)}>
-      ROM <strong>{rom.zip}</strong> · ready
+      ROM <strong>{rom.zip}</strong> · available
     </span>
   );
 }

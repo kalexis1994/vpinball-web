@@ -876,7 +876,7 @@ fn sync(table: &mut Game, renderer: &mut TableRenderer, dt_ms: f32) {
             let level = match name.and_then(|n| table.items().get(n)) {
                 // `light_level` already folds the switch into the dimmer: it
                 // is zero with the lamp off, whatever the dimmer says.
-                Some(lamp) => lamp.light_level() as f32,
+                Some(lamp) => lamp.light_level(),
                 // A layer tied to no lamp, or to one the table does not have,
                 // is simply always on — which is what the original does with a
                 // link that goes nowhere.

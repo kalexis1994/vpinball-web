@@ -259,7 +259,9 @@ impl ScoreOverlay {
         i: usize,
         raster: &Raster,
     ) {
-        let Some(p) = self.players.get_mut(i) else { return };
+        let Some(p) = self.players.get_mut(i) else {
+            return;
+        };
         if raster.width == 0 || raster.height == 0 {
             return;
         }

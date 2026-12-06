@@ -67,6 +67,20 @@ jobs:
       - name: Tests
         run: cargo test --release --workspace
 
+      - name: Get the upstream sample tables
+        uses: actions/checkout@v4
+        with:
+          repository: vpinball/vpinball
+          ref: 63f31bdd9732758e45b9d1b3a44c392c49da78cf
+          path: target/reference-tables
+          sparse-checkout: /src/assets/*.vpx
+          sparse-checkout-cone-mode: false
+
+      - name: Play the upstream tables
+        run: |
+          python3 tools/test_table_corpus.py
+          python3 tools/table_corpus.py --release target/reference-tables/src/assets
+
   build:
     name: build
     runs-on: ubuntu-latest
@@ -113,6 +127,12 @@ jobs:
       - name: Install the front end
         run: npm ci
         working-directory: web
+
+      - name: Browser regressions
+        working-directory: web
+        run: |
+          npx playwright install --with-deps chromium
+          npm test
 
       # A project site lives at `/<repo>/`, so every asset URL has to carry that
       # prefix. `github.event.repository.name` rather than a literal, so a fork

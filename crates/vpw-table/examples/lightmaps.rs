@@ -135,25 +135,43 @@ fn main() {
         println!("collections and their members:");
         for c in &vpx.collections {
             let wanted = c.name.to_lowercase();
-            if !(wanted.contains("dt") || wanted.contains("rail") || wanted.contains("vrstuff") || wanted.contains("blade")) {
+            if !(wanted.contains("dt")
+                || wanted.contains("rail")
+                || wanted.contains("vrstuff")
+                || wanted.contains("blade"))
+            {
                 continue;
             }
             println!("  {} ({} items):", c.name, c.items.len());
             for item in &c.items {
                 let found = vpx.gameitems.iter().find_map(|g| match g {
-                    vpin::vpx::gameitem::GameItemEnum::Primitive(p) if &p.name == item => Some(format!(
-                        "primitive visible={} static={} tris={}",
-                        p.is_visible,
-                        p.static_rendering,
-                        p.read_mesh().ok().flatten().map_or(0, |m| m.indices.len())
-                    )),
-                    vpin::vpx::gameitem::GameItemEnum::Wall(w) if &w.name == item => Some(format!("wall visible={}", w.is_top_bottom_visible)),
-                    vpin::vpx::gameitem::GameItemEnum::Ramp(r) if &r.name == item => Some(format!("ramp visible={}", r.is_visible)),
-                    vpin::vpx::gameitem::GameItemEnum::Light(l) if &l.name == item => Some("light".to_string()),
-                    vpin::vpx::gameitem::GameItemEnum::Flasher(f) if &f.name == item => Some(format!("flasher visible={}", f.is_visible)),
+                    vpin::vpx::gameitem::GameItemEnum::Primitive(p) if &p.name == item => {
+                        Some(format!(
+                            "primitive visible={} static={} tris={}",
+                            p.is_visible,
+                            p.static_rendering,
+                            p.read_mesh().ok().flatten().map_or(0, |m| m.indices.len())
+                        ))
+                    }
+                    vpin::vpx::gameitem::GameItemEnum::Wall(w) if &w.name == item => {
+                        Some(format!("wall visible={}", w.is_top_bottom_visible))
+                    }
+                    vpin::vpx::gameitem::GameItemEnum::Ramp(r) if &r.name == item => {
+                        Some(format!("ramp visible={}", r.is_visible))
+                    }
+                    vpin::vpx::gameitem::GameItemEnum::Light(l) if &l.name == item => {
+                        Some("light".to_string())
+                    }
+                    vpin::vpx::gameitem::GameItemEnum::Flasher(f) if &f.name == item => {
+                        Some(format!("flasher visible={}", f.is_visible))
+                    }
                     _ => None,
                 });
-                println!("     {:<28} {}", item, found.unwrap_or_else(|| "(not a part we know)".into()));
+                println!(
+                    "     {:<28} {}",
+                    item,
+                    found.unwrap_or_else(|| "(not a part we know)".into())
+                );
             }
         }
         println!("visible primitives that produced no mesh:");

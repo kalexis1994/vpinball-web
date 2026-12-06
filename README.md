@@ -518,6 +518,67 @@ cargo run --release -p vpw-at91 --example sweep -- /path/lotr.zip
 
 ## Tests
 
+### Run a corpus of tables with matching firmware
+
+With Python 3.11+ and the pinned Rust toolchain, run from the repository root:
+
+```sh
+python tools/table_corpus.py web/debug-assets /path/to/tables --roms web/debug-assets/roms --roms /path/to/other/roms
+```
+
+Pass any number of directories, loose VPX files or ZIP archives. The runner
+walks directories recursively, streams VPX members from a ZIP one at a time
+and tests identical bytes once by SHA-256. It looks for each ROM set actually
+requested by the table in the supplied ROM directories, in order. It starts
+with fresh machine memory. Tables and firmware stay outside Git.
+
+Each table gets its own native process with a 120-second wall-clock limit.
+The probe validates triangle indices, vertex attributes and transforms, runs
+the table's scripts and physics, and supplies coin, start, plunger, flipper
+and nudge input. After 12 simulated seconds it aims test balls at individual
+collision objects and triggers. Use `--seconds` for longer play and
+`--timeout` for a slower machine.
+
+Open `target/table-corpus.json` for the results. Each table records:
+
+- The source paths, VPX digest, requested ROM sets, resolved ZIPs and their
+  digests. Running firmware requires the script to load the actual set and
+  the board to change its outputs.
+- Board and ball snapshots before coin, after coin, after start and after
+  plunge, plus lamp, switch, coil, display, motion and audio observations.
+  The after-start snapshot precedes the manual ball fallback.
+- Each named item's kind, collision shapes, targeted-shot attempts, completed
+  and unobserved script handlers, and accesses to unmodelled members.
+  A targeted shot can hit a neighbouring part or reach a part out of play
+  order. Use the separate gameplay and targeted-shot errors to reproduce it.
+
+The process exits nonzero for failed, incomplete or empty runs. A passing
+probe covers the paths exercised. Unobserved handlers and table-specific
+rules, including scoring and multiball sequences, need further scenarios.
+Known table revisions also check named handlers, output activity and the
+expected ROM against `tools/table_expectations.json`, keyed by the VPX digest.
+For Circus with `circus7`, the probe waits for the cold-boot display before
+inserting a coin and starting a game. It shoots the Sw01 lane, waits for the
+rotor to settle, then hits TrotoLeft. The report records the rotor position
+and checks that the corresponding switch (42–46) closes and reopens. An
+early left hit also raises VBScript error 9 in upstream VPX because Circus
+assigns its rotor position only after its first spin.
+Keep a reference report with `--report target/reference.json`. Use
+`--baseline target/reference.json --report target/current.json` with the
+same inputs and duration to detect missing tables, changed ROMs, lost
+handlers or previously observed output going silent.
+
+To also exercise the browser, generate the WASM bindings with `./build.sh`,
+run `npm --prefix web ci`, then run `npx playwright install chromium` inside
+`web/`. Add `--browser` to the corpus command. It imports each pair whose
+firmware ran in the native probe into a fresh browser library and checks the
+actual set name, rendered frames, script activity and pause. An installed
+Edge can be selected with `VPW_BROWSER_CHANNEL=msedge`. The browser-only
+regressions run with `npm --prefix web test`. For one real pair, set
+`VPW_TABLE` and `VPW_ROM` to their absolute file paths before running them.
+
+### Workspace tests
+
 ```bash
 cargo test
 ```

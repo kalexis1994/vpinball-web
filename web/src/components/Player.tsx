@@ -93,6 +93,7 @@ type Intro = 'loading' | 'blackout' | 'reveal' | 'done';
  * mark.
  */
 export function Player({ table, title, source, rom, onExit }: Props) {
+  const firmware = table?.rom ?? rom;
   const stageRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [phase, setPhase] = useState<Phase>('starting');
@@ -359,7 +360,9 @@ export function Player({ table, title, source, rom, onExit }: Props) {
             physics is falling behind and the game is running in slow motion.
             The rest of the time a playfield is better with nothing on it. */}
         {loop && (loop.tilt || loop.tps < 900 || loop.fps < 50) && <LoopBadge loop={loop} />}
-        {loop && !loop.romRunning && <NoMachine wanted={table?.rom.name ?? rom?.name ?? null} />}
+        {loop && !loop.romRunning && firmware && firmware.status !== 'none' && (
+          <NoMachine wanted={firmware.name} />
+        )}
         {notice && <p className="player-notice">{notice}</p>}
         {/* Worth the space it takes: without it a player stays on an old build
             for as long as they keep reloading instead of closing the tab, and

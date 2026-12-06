@@ -48,7 +48,7 @@ use vpw_physics::constants::{DEFAULT_BALL_SIZE, DEFAULT_TABLE_GRAVITY_VPU, PHYSI
 use vpw_physics::engine::{Engine, Event, Shape};
 use vpw_physics::trigger::Crossing;
 use vpw_table::animation::AnimatedPart;
-use vpw_table::controls::Controls;
+use vpw_table::controls::{Action, Controls};
 use vpw_table::geometry::Scene;
 use vpw_table::physics::Button;
 use vpw_vbscript::error::Result as VbResult;
@@ -1219,6 +1219,9 @@ impl Game {
     fn call_as(&self, handler: &str, item: Option<Rc<Item>>) -> Result<Option<Value>, VbError> {
         let previous = self.state.current_item.replace(item);
         let outcome = self.script.call(handler, &[]);
+        if outcome.is_ok() {
+            log::trace!(target: "vpw_game::part_event", "{handler}");
+        }
         *self.state.current_item.borrow_mut() = previous;
         outcome
     }
@@ -1396,9 +1399,31 @@ impl Game {
     /// A key went down or came up. Also hands it to the script, which is what
     /// gives a table its own key bindings.
     pub fn key(&mut self, code: &str, pressed: bool) -> bool {
+        // InputManager.cpp: legacy KeyDown handlers can supply the direction
+        // and strength themselves. Use the cabinet default only on a fresh press.
+        if let Some(action) = Action::from_key_code(code).filter(|a| a.is_nudge()) {
+            let angle = self.controls.nudge_key(action, pressed);
+            if pressed && angle.is_none() {
+                return true;
+            }
+            let before = self.engine.borrow().nudge.pending_impulses();
+            self.script_key(code, pressed);
+            let mut engine = self.engine.borrow_mut();
+            if let Some(angle) = angle
+                && engine.nudge.pending_impulses() == before
+            {
+                engine.nudge_at(angle);
+            }
+            return true;
+        }
         let handled = self
             .controls
             .key(&mut self.engine.borrow_mut(), code, pressed);
+        self.script_key(code, pressed);
+        handled
+    }
+
+    fn script_key(&self, code: &str, pressed: bool) {
         if let Some(vp_key) = vp_key_code(code) {
             let suffix = if pressed { "KeyDown" } else { "KeyUp" };
             if let Some(handler) = self.handler(suffix)
@@ -1407,7 +1432,6 @@ impl Game {
                 log::error!("{handler}: {e}");
             }
         }
-        handled
     }
 
     /// Puts a ball in front of the plunger and clears any tilt.
@@ -1808,6 +1832,10 @@ impl TableHost {
                 state: self.state.clone(),
             }))),
             // Global subs, not objects: `PlaySound "bumper", 0, 1`.
+            "debug" => Some(Value::Object(Rc::new(ScriptDebug))),
+            "nudge" => Some(Value::Object(Rc::new(ScriptNudge(
+                self.state.engine.clone(),
+            )))),
             "playsound" | "playsoundat" | "playsoundatball" | "playmusic" => {
                 Some(Value::Object(Rc::new(PlaySound {
                     state: self.state.clone(),
@@ -1996,6 +2024,44 @@ struct TableObject {
     state: Rc<GameState>,
 }
 
+/// ScriptInterpreter::DebuggerModule::Print. A value that cannot be printed
+/// must not interrupt the switch or solenoid handler that logged it.
+struct ScriptDebug;
+impl Object for ScriptDebug {
+    fn type_name(&self) -> &'static str {
+        "Debug"
+    }
+
+    fn get(&self, name: &str, args: &[Value]) -> VbResult<Value> {
+        if !name.eq_ignore_ascii_case("print") {
+            return Err(VbError::no_such_member(name));
+        }
+        let [value] = args else {
+            return Err(VbError::wrong_argument_count("Debug.Print"));
+        };
+        log::debug!("Script.Print '{}'", value.to_str().unwrap_or_default());
+        Ok(Value::Empty)
+    }
+}
+
+/// ScriptGlobalTable::Nudge(angle, force).
+struct ScriptNudge(Rc<RefCell<Engine>>);
+impl Object for ScriptNudge {
+    fn type_name(&self) -> &'static str {
+        "Nudge"
+    }
+
+    fn get(&self, _name: &str, args: &[Value]) -> VbResult<Value> {
+        let [angle, force] = args else {
+            return Err(VbError::wrong_argument_count("Nudge"));
+        };
+        let angle = angle.to_number()? as f32;
+        let force = force.to_number()? as f32;
+        self.0.borrow_mut().nudge.impulse(angle, force);
+        Ok(Value::Empty)
+    }
+}
+
 impl Object for TableObject {
     fn type_name(&self) -> &'static str {
         "Table"
@@ -2005,15 +2071,7 @@ impl Object for TableObject {
         match &*name.to_ascii_lowercase() {
             // `Table1.Nudge angle, force` — a script shaking its own cabinet,
             // which is how the tilt bob gets exercised on a ROM table.
-            "nudge" => {
-                let angle = args
-                    .first()
-                    .map(Value::to_number)
-                    .transpose()?
-                    .unwrap_or(0.0);
-                self.state.engine.borrow_mut().nudge_at(angle as f32);
-                Ok(Value::Empty)
-            }
+            "nudge" => ScriptNudge(self.state.engine.clone()).get("", args),
             "name" => Ok(Value::str("Table1")),
 
             // The playfield's size, and not an optional nicety: the `Pan`

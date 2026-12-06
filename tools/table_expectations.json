@@ -1,0 +1,32 @@
+{
+  "6ad08131f0fb6f9ac9c349a4247038872c3008bab455c8631e5a04642ecf7adf": {
+    "table": "F-14 Tomcat",
+    "set": "f14_l1",
+    "handlers": ["sw25_hit", "displaytimer_timer", "pinmametimer_timer"],
+    "outputs": ["display_lit", "audio_peak", "moved_meshes"]
+  },
+  "41026827ebad5fe7b88c28e7ad99e700078dfa0eb32ac4c69d4c54d383185013": {
+    "table": "Lord of the Rings",
+    "set": "lotr",
+    "handlers": ["bumper1_hit", "diverterflipper_animate", "pinmametimer_timer"],
+    "outputs": ["display_lit", "audio_peak", "moved_meshes"]
+  },
+  "bed7694e5cce089d25dc1e2b269098bc8dda76fb7b1215cb39dbf8ae3af364e6": {
+    "table": "South Park",
+    "set": "sprk_103",
+    "handlers": ["leftbumper_hit", "pinmametimer_timer"],
+    "outputs": ["display_lit", "audio_peak", "moved_meshes"]
+  },
+  "eb7a8ff6085162843125839917eb3b6c610f6ae2cdf9e5d6e1694812725881dc": {
+    "table": "Circus",
+    "set": "circus7",
+    "scenario": "circus_rotor",
+    "handlers": ["bumper1_hit", "updatetroughtimer_timer", "pinmametimer_timer", "sw01_hit", "rototimer_timer", "trotoleft_hit", "trotoleft_timer"],
+    "outputs": ["display_lit", "audio_peak", "moved_meshes"]
+  },
+  "b8b3f441d0c9b6503357d157c852d78591bf125d06df0237560c4dfce86debb6": {
+    "table": "Visual Pinball example table",
+    "handlers": ["leftflipper_animate", "rightflipper_animate", "plunger_init"],
+    "outputs": ["audio_peak", "moved_meshes"]
+  }
+}

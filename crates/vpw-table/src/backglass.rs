@@ -665,7 +665,11 @@ pub struct GlassArt {
 pub const ART_WIDTH: u32 = 1024;
 
 /// Finds the table's glass, if it has one. See [`GlassArt`].
-pub fn find(vpx: &vpin::vpx::VPX, images: &[crate::geometry::Image], backdrop: &str) -> Option<GlassArt> {
+pub fn find(
+    vpx: &vpin::vpx::VPX,
+    images: &[crate::geometry::Image],
+    backdrop: &str,
+) -> Option<GlassArt> {
     use vpin::vpx::gameitem::GameItemEnum;
     let image_named = |name: &str| images.iter().find(|i| i.name.eq_ignore_ascii_case(name));
 
@@ -699,7 +703,9 @@ pub fn find(vpx: &vpin::vpx::VPX, images: &[crate::geometry::Image], backdrop: &
     let (rgba, w, h) = image_named(backdrop).and_then(crate::backdrop::decoded)?;
     let (rgba, w, h) = match crate::backdrop::repeat_width(&rgba, w, h) {
         Some(copy) => {
-            log::debug!("the backdrop \"{backdrop}\" repeats every {copy} pixels; the head wears one copy");
+            log::debug!(
+                "the backdrop \"{backdrop}\" repeats every {copy} pixels; the head wears one copy"
+            );
             crate::backdrop::crop_left(&rgba, w, h, copy)
         }
         None => {

@@ -196,27 +196,31 @@ impl Controls {
                     engine.release_plunger(i);
                 }
             }
-            _ => self.nudge(engine, action, pressed),
+            _ => {
+                if let Some(angle) = self.nudge_key(action, pressed) {
+                    engine.nudge_at(angle);
+                }
+            }
         }
     }
 
     /// A shove at the cabinet, on the `keydown` and only once per press.
-    fn nudge(&mut self, engine: &mut Engine, action: Action, pressed: bool) {
+    pub fn nudge_key(&mut self, action: Action, pressed: bool) -> Option<f32> {
         let (slot, angle) = match action {
             Action::NudgeLeft => (0, NUDGE_ANGLE_LEFT),
             Action::NudgeRight => (1, NUDGE_ANGLE_RIGHT),
             Action::NudgeCenter => (2, NUDGE_ANGLE_CENTER),
-            _ => return,
+            _ => return None,
         };
         if !pressed {
             self.nudging[slot] = false;
-            return;
+            return None;
         }
         if self.nudging[slot] {
-            return;
+            return None;
         }
         self.nudging[slot] = true;
-        engine.nudge_at(angle);
+        Some(angle)
     }
 
     /// Checks whether the table has just tilted and, if it has, releases

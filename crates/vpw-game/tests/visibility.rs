@@ -93,7 +93,10 @@ fn a_part_the_script_hides_at_load_is_not_drawn() {
         !drawn(&scene, "Wallsprim (top)"),
         "the script switched it off before the scene was uploaded"
     );
-    assert!(drawn(&scene, "Wallsprim (side)"), "the side was never hidden");
+    assert!(
+        drawn(&scene, "Wallsprim (side)"),
+        "the side was never hidden"
+    );
 }
 
 /// The other direction: a part the file hides and the script shows.

@@ -20,10 +20,20 @@ fn main() {
     match (&img.encoded, &img.rgba) {
         (Some(enc), _) => {
             std::fs::write(&out, enc).expect("could not write");
-            println!("wrote {} bytes of the encoded picture ({}x{})", enc.len(), img.width, img.height);
+            println!(
+                "wrote {} bytes of the encoded picture ({}x{})",
+                enc.len(),
+                img.width,
+                img.height
+            );
         }
         (None, Some(raw)) => {
-            println!("raw RGBA {}x{}, {} bytes — not written as-is", img.width, img.height, raw.len());
+            println!(
+                "raw RGBA {}x{}, {} bytes — not written as-is",
+                img.width,
+                img.height,
+                raw.len()
+            );
         }
         _ => println!("the image holds no pixels"),
     }

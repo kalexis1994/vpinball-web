@@ -127,19 +127,39 @@ export function parseTable(bytes: ArrayBuffer): Promise<ParsedTable> {
 }
 
 function parseInWorker(bytes: ArrayBuffer): Promise<ParsedTable> {
-  worker ??= new ParseWorker();
+  const current = (worker ??= new ParseWorker());
   const id = String(nextRequestId++);
 
   return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      current.removeEventListener('message', onMessage);
+      current.removeEventListener('error', onError);
+      current.removeEventListener('messageerror', onError);
+    };
+    const onError = (event: Event) => {
+      cleanup();
+      if (worker === current) {
+        worker = null;
+        current.terminate();
+      }
+      reject(new Error(event instanceof ErrorEvent && event.message || 'Table reader failed to respond.'));
+    };
     const onMessage = (event: MessageEvent<ParseResponse>) => {
       if (event.data.id !== id) return;
-      worker!.removeEventListener('message', onMessage);
+      cleanup();
       if (event.data.ok) resolve(event.data.result);
       else reject(new Error(event.data.error));
     };
-    worker!.addEventListener('message', onMessage);
+    current.addEventListener('message', onMessage);
+    current.addEventListener('error', onError);
+    current.addEventListener('messageerror', onError);
     // We transfer the buffer: no copy, but `bytes` becomes unusable here.
-    worker!.postMessage({ id, bytes } satisfies ParseRequest, [bytes]);
+    try {
+      current.postMessage({ id, bytes } satisfies ParseRequest, [bytes]);
+    } catch (error) {
+      cleanup();
+      reject(error);
+    }
   });
 }
 

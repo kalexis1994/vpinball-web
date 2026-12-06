@@ -168,8 +168,14 @@ fn the_flipper_buttons_raise_the_invented_flipper_solenoids() {
     machine.set_switch(114, true);
     run(&machine, 0.02);
     let changed = machine.changed_solenoids();
-    assert!(changed.contains(&(47, true)) && changed.contains(&(48, true)), "{changed:?}");
-    assert!(!changed.iter().any(|(n, _)| *n == 45 || *n == 46), "not the right one");
+    assert!(
+        changed.contains(&(47, true)) && changed.contains(&(48, true)),
+        "{changed:?}"
+    );
+    assert!(
+        !changed.iter().any(|(n, _)| *n == 45 || *n == 46),
+        "not the right one"
+    );
     machine.set_switch(114, false);
     run(&machine, 0.02);
     let changed = machine.changed_solenoids();

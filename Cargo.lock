@@ -2035,6 +2035,7 @@ dependencies = [
  "log",
  "miniz_oxide",
  "pollster",
+ "serde_json",
  "vpin",
  "vpw-audio",
  "vpw-gts80",

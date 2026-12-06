@@ -565,8 +565,8 @@ fn main() {
             // way the player treats it. Nor is ours, from the front, on a
             // table that brings a backdrop: the picture is the backglass and
             // the head stays out of it. See `vpw_table::backdrop`.
-            let front_with_backdrop = matches!(view, vpw_render::camera::View::Front)
-                && !scene.backdrop_image.is_empty();
+            let front_with_backdrop =
+                matches!(view, vpw_render::camera::View::Front) && !scene.backdrop_image.is_empty();
             let head = if scene.built_head && !front_with_backdrop {
                 (head.min, head.max)
             } else {

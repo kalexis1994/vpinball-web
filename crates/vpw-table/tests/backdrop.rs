@@ -67,7 +67,12 @@ fn close(a: [f32; 4], b: [f32; 4]) -> bool {
 fn the_painted_windows_are_found_where_they_are() {
     // Four windows in the corners, as a four-player glass has them: 110 wide
     // and 30 tall on a 900 by 500 picture.
-    let rects = [[40, 60, 110, 30], [750, 60, 110, 30], [40, 400, 110, 30], [750, 400, 110, 30]];
+    let rects = [
+        [40, 60, 110, 30],
+        [750, 60, 110, 30],
+        [40, 400, 110, 30],
+        [750, 400, 110, 30],
+    ];
     let found = painted(&glass(&rects), W, H);
     assert_eq!(found.len(), 4, "found {found:?}");
     for r in rects {
@@ -118,7 +123,10 @@ fn the_corners_say_which_player() {
     // A fifth is left out: the glass has four players, and the nearer of two
     // claiming a corner wins it.
     let nearer_tl = [0.01, 0.02, 0.1, 0.05];
-    assert_eq!(by_corner(&[tl, tr, bl, br, nearer_tl], None)[0], Some(nearer_tl));
+    assert_eq!(
+        by_corner(&[tl, tr, bl, br, nearer_tl], None)[0],
+        Some(nearer_tl)
+    );
 }
 
 /// The glass painted twice, the way Spider-Man's is: the inner windows are
@@ -159,7 +167,10 @@ fn the_table_covers_by_its_outline_not_its_box() {
     let bottom_left = [0.02, 0.85, 0.26, 0.12];
     assert_eq!(pick_one(&[top_centre, top_left], trapezoid), Some(top_left));
     // The near end is wide, and the bottom strip is under it.
-    assert_eq!(pick_one(&[bottom_left, top_left], trapezoid), Some(top_left));
+    assert_eq!(
+        pick_one(&[bottom_left, top_left], trapezoid),
+        Some(top_left)
+    );
 }
 
 #[test]
@@ -205,7 +216,11 @@ fn the_strip_goes_where_the_picture_is_quiet() {
     let windows = score_windows(&vpx, &[art], "bg");
     let top_left = FALLBACK_WINDOWS[1];
     assert_ne!(windows.rects[0], top_left, "not across the logo");
-    assert_eq!(*windows.rects.last().unwrap(), top_left, "the logo's strip comes last");
+    assert_eq!(
+        *windows.rects.last().unwrap(),
+        top_left,
+        "the logo's strip comes last"
+    );
 }
 
 /// A backdrop that is the glass twice over, the second copy cropped at the

@@ -306,8 +306,14 @@ mod flipper_tests {
         assert!(!io.solenoid_on(47), "no game on, no power to the flippers");
         // The game-on relay is bit 0 of lamp latch 0.
         io.lamps[0] |= 0x01;
-        assert!(io.solenoid_on(47) && io.solenoid_on(48), "left button, left pair");
-        assert!(!io.solenoid_on(45) && !io.solenoid_on(46), "and not the right");
+        assert!(
+            io.solenoid_on(47) && io.solenoid_on(48),
+            "left button, left pair"
+        );
+        assert!(
+            !io.solenoid_on(45) && !io.solenoid_on(46),
+            "and not the right"
+        );
         io.set_switch(LEFT_FLIPPER_BUTTON, false);
         io.set_switch(RIGHT_FLIPPER_BUTTON, true);
         assert!(io.solenoid_on(45) && io.solenoid_on(46));

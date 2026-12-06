@@ -198,7 +198,7 @@ export function Content({ onBack, onChange }: Props) {
         <section className="section">
           <h2 className="section-head">Missing ROMs</h2>
           <p className="section-note">
-            These tables are here but cannot start until their firmware is too.
+            These tables request firmware that is missing from the library.
           </p>
           <ul className="rom-list">
             {needed.map(({ table, set }) => (
@@ -229,7 +229,7 @@ export function Content({ onBack, onChange }: Props) {
                     {t.fileName} · {formatBytes(t.fileSize)}
                   </span>
                 </span>
-                <RomBadge rom={t.rom} available={t.rom.name !== null && roms.includes(t.rom.name)} />
+                <RomBadge rom={t.rom} available={t.rom.name !== null && roms.includes(t.rom.name.toLowerCase())} />
                 <button
                   className="btn btn-ghost"
                   onClick={() => {
@@ -298,7 +298,7 @@ function missingRoms(
   if (!tables) return [];
   const out: { table: TableEntry; set: string }[] = [];
   for (const table of tables) {
-    const set = table.rom.name;
+    const set = table.rom.name?.toLowerCase() ?? null;
     if (table.rom.status === 'required' && set !== null && !roms.includes(set)) {
       out.push({ table, set });
     }
