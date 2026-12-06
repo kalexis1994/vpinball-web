@@ -115,8 +115,10 @@ pub struct Asic {
 
     /// Periodic interrupt pending.
     irq_pending: bool,
-    /// Fast interrupt pending (raised by the DMD and by the timer).
-    firq_pending: bool,
+    /// Each source drives the 6809 FIRQ line until its own acknowledge.
+    timer_firq_pending: bool,
+    timer_cycles_left: u32,
+    dmd_firq_pending: bool,
     /// State of the zero crossing.
     zero_cross: bool,
 }
@@ -129,8 +131,12 @@ impl Default for Asic {
 
 impl Asic {
     pub fn new() -> Self {
+        let mut data = [0; REGISTERS];
+        // Wait for a programmed scanline. Alphanumeric games share the
+        // ASIC and never program a DMD interrupt.
+        data[r::DMD_FIRQLINE] = 0xff;
         Self {
-            data: [0; REGISTERS],
+            data,
             switches: [0; SWITCH_COLUMNS],
             coin_door: 0,
             flipper_switches: 0,
@@ -140,7 +146,9 @@ impl Asic {
             lamps: [0; 8],
             solenoids: 0,
             irq_pending: false,
-            firq_pending: false,
+            timer_firq_pending: false,
+            timer_cycles_left: 0,
+            dmd_firq_pending: false,
             zero_cross: false,
         }
     }
@@ -177,7 +185,8 @@ impl Asic {
             r::SHIFTADRL => self.data[r::SHIFTADRL].wrapping_add(self.data[r::SHIFTBIT] >> 3),
             r::SHIFTBIT | r::SHIFTBIT2 => 1 << (self.data[reg] & 0x07),
 
-            r::HIGHRESTIMER => u8::from(self.firq_pending) << 7,
+            r::HIGHRESTIMER => u8::from(self.timer_firq_pending) << 7,
+            r::DMD_FIRQLINE => u8::from(self.dmd_firq_pending) << 7,
 
             r::ZC_IRQ_ACK => {
                 // Bit 7 carries the zero crossing, and reading it consumes it.
@@ -223,7 +232,13 @@ impl Asic {
                 }
             }
             r::IRQACK => self.irq_pending = false,
-            r::DMD_FIRQLINE | r::HIGHRESTIMER => self.firq_pending = false,
+            r::DMD_FIRQLINE => self.dmd_firq_pending = false,
+            r::HIGHRESTIMER => {
+                self.timer_firq_pending = false;
+                // PinMAME schedules a one-shot from the 32.768 kHz oscillator.
+                // A zero write cancels it; a second nonzero write restarts it.
+                self.timer_cycles_left = (u32::from(value) * crate::CPU_CLOCK_HZ).div_ceil(32_768);
+            }
             _ => {}
         }
     }
@@ -253,8 +268,23 @@ impl Asic {
         self.irq_pending = true;
     }
 
+    pub(crate) fn advance_timer(&mut self, cycles: u32) {
+        if self.timer_cycles_left != 0 {
+            self.timer_cycles_left = self.timer_cycles_left.saturating_sub(cycles);
+            if self.timer_cycles_left == 0 {
+                self.raise_firq();
+            }
+        }
+    }
+
     pub fn raise_firq(&mut self) {
-        self.firq_pending = true;
+        self.timer_firq_pending = true;
+    }
+
+    pub(crate) fn scan_dmd_row(&mut self, row: u8) {
+        if self.data[r::DMD_FIRQLINE] == row {
+            self.dmd_firq_pending = true;
+        }
     }
 
     pub fn irq(&self) -> bool {
@@ -262,7 +292,7 @@ impl Asic {
     }
 
     pub fn firq(&self) -> bool {
-        self.firq_pending
+        self.timer_firq_pending || self.dmd_firq_pending
     }
 
     /// Flags a zero crossing of the AC line.

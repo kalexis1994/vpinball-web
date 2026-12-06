@@ -298,18 +298,65 @@ fn the_dmd_draws_where_it_should() {
 }
 
 #[test]
-fn changing_the_visible_page_counts_a_frame() {
-    let mut bus = WpcBus::new();
-    let base = 0x3FB0u16;
-    assert_eq!(bus.dmd.frames(), 0);
+fn the_display_latches_the_last_requested_page_at_vblank() {
+    let mut wpc = machine(0x8_0000);
+    let page = 0x3FB0 + r::DMD_SHOWPAGE as u16;
+    wpc.bus.write(page, 1);
+    wpc.run_cycles(16000);
+    wpc.bus.write(page, 2);
+    assert_eq!(wpc.bus.dmd.visible_page(), 0);
+    wpc.run_cycles(512);
+    assert_eq!(wpc.bus.dmd.visible_page(), 2);
+    assert_eq!(wpc.bus.dmd.frames(), 1);
+    wpc.run_cycles(16384);
+    assert_eq!(wpc.bus.dmd.frames(), 1);
+}
 
-    bus.write(base + r::DMD_SHOWPAGE as u16, 1);
-    bus.write(base + r::DMD_SHOWPAGE as u16, 2);
-    assert_eq!(bus.dmd.frames(), 2);
+#[test]
+fn dmd_row_interrupt_recurs_until_disabled_and_acknowledges_independently() {
+    let mut wpc = machine(0x8_0000);
+    let line = 0x3FB0 + r::DMD_FIRQLINE as u16;
+    let timer = 0x3FB0 + r::HIGHRESTIMER as u16;
+    wpc.bus.write(line, 4);
+    wpc.run_cycles(2000);
+    assert_eq!(wpc.bus.read(line), 0);
+    wpc.run_cycles(60);
+    assert_eq!(wpc.bus.read(line), 0x80);
+    assert!(wpc.bus.asic.firq());
+    wpc.bus.write(timer, 0);
+    assert_eq!(wpc.bus.read(line), 0x80);
+    wpc.bus.write(timer, 1);
+    wpc.run_cycles(65);
+    wpc.bus.write(line, 4);
+    assert_eq!(wpc.bus.read(line), 0);
+    assert_eq!(wpc.bus.read(timer), 0x80);
+    assert!(wpc.bus.asic.firq());
+    wpc.bus.write(timer, 0);
+    assert!(!wpc.bus.asic.firq());
+    wpc.run_cycles(16384);
+    assert_eq!(wpc.bus.read(line), 0x80);
+    wpc.bus.write(line, 0xff);
+    wpc.run_cycles(2 * 16384);
+    assert!(!wpc.bus.asic.firq());
+}
 
-    // Repeating the same page does not count.
-    bus.write(base + r::DMD_SHOWPAGE as u16, 2);
-    assert_eq!(bus.dmd.frames(), 2);
+#[test]
+fn the_high_resolution_timer_can_be_restarted_and_cancelled() {
+    let mut wpc = machine(0x8_0000);
+    let timer = 0x3FB0 + r::HIGHRESTIMER as u16;
+    wpc.bus.write(timer, 32); // ceil(32 * 2 MHz / 32768 Hz) = 1954 cycles
+    wpc.run_cycles(1800);
+    assert_eq!(wpc.bus.read(timer), 0);
+    wpc.bus.write(timer, 32);
+    wpc.run_cycles(1800);
+    assert_eq!(wpc.bus.read(timer), 0);
+    wpc.run_cycles(160);
+    assert_eq!(wpc.bus.read(timer), 0x80);
+    wpc.bus.write(timer, 32);
+    assert_eq!(wpc.bus.read(timer), 0);
+    wpc.bus.write(timer, 0);
+    wpc.run_cycles(2000);
+    assert!(!wpc.bus.asic.firq());
 }
 
 #[test]
