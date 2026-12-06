@@ -164,7 +164,6 @@ impl Bus for WpcBus {
                     registers::ROMBANK => self.select_bank(value),
                     registers::DMD_PAGE3800 => self.dmd.select_low(value),
                     registers::DMD_PAGE3A00 => self.dmd.select_high(value),
-                    registers::DMD_SHOWPAGE => self.dmd.show(value),
                     _ => {}
                 }
             }
@@ -238,7 +237,22 @@ impl Wpc {
         self.cpu.set_firq(self.bus.asic.firq());
 
         let cycles = self.cpu.step(&mut self.bus);
+        self.bus.asic.advance_timer(cycles);
+        // PinMAME wpc_dmd_hsync: the 128x32 controller scans one row every
+        // 512 CPU cycles. The requested page becomes visible on row zero.
+        const ROW_CYCLES: u64 = 512;
+        let previous_row = self.cycle / ROW_CYCLES;
         self.cycle += u64::from(cycles);
+        let row = self.cycle / ROW_CYCLES;
+        if row != previous_row {
+            let scanline = (row % DMD_HEIGHT as u64) as u8;
+            if scanline == 0 {
+                self.bus
+                    .dmd
+                    .show(self.bus.asic.register(registers::DMD_SHOWPAGE));
+            }
+            self.bus.asic.scan_dmd_row(scanline);
+        }
         cycles
     }
 
