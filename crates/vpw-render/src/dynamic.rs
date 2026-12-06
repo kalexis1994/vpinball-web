@@ -95,6 +95,7 @@ struct LightLayer {
 
 /// One moving piece: a range of indices, a material and a matrix.
 struct Part {
+    bounds: (Vec3, Vec3),
     first_index: u32,
     index_count: u32,
     material: wgpu::BindGroup,
@@ -202,6 +203,7 @@ impl DynamicParts {
         // piece is drawn in. See `crate::scene::really_has_alpha`.
         let mut alpha_of = crate::scene::AlphaCache::new();
         let mut make_part = |device: &wgpu::Device,
+                             mesh: &Mesh,
                              first_index: u32,
                              index_count: u32,
                              material: Option<&Material>,
@@ -242,6 +244,13 @@ impl DynamicParts {
             });
             (
                 Part {
+                    bounds: mesh.vertices.iter().fold(
+                        (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)),
+                        |(lo, hi), v| {
+                            let p = Vec3::from_array(v.pos);
+                            (lo.min(p), hi.max(p))
+                        },
+                    ),
                     first_index,
                     index_count,
                     written: transform,
@@ -261,6 +270,7 @@ impl DynamicParts {
             let (first_index, index_count) = push_mesh(&part.mesh, &mut vertices, &mut indices);
             let (mut part_made, uniform) = make_part(
                 device,
+                &part.mesh,
                 first_index,
                 index_count,
                 scene.material(&part.mesh.material),
@@ -318,6 +328,7 @@ impl DynamicParts {
             parts.push(
                 make_part(
                     device,
+                    ball,
                     ball_first,
                     ball_count,
                     Some(ball_material),
@@ -344,6 +355,7 @@ impl DynamicParts {
             parts.push(
                 make_part(
                     device,
+                    &shadow_mesh,
                     shadow_first,
                     shadow_count,
                     Some(&shadow_material),
@@ -383,6 +395,24 @@ impl DynamicParts {
             first_ball,
             blended_order,
         }
+    }
+
+    pub(crate) fn reflection_geometry(&self) -> &wgpu::Buffer {
+        &self.vertices
+    }
+
+    pub(crate) fn reflected_parts(
+        &self,
+    ) -> impl Iterator<Item = ((Vec3, Vec3), Option<(Mat4, u32)>)> + '_ {
+        self.parts.iter().map(|p| {
+            let state = (p.visible && p.index_count != 0).then(|| {
+                (
+                    p.written,
+                    p.layer.as_ref().map_or(0, |layer| layer.written.to_bits()),
+                )
+            });
+            (p.bounds, state)
+        })
     }
 
     /// How many table pieces there are, not counting the ball slots.
@@ -505,13 +535,21 @@ impl DynamicParts {
     /// Emits the draws for the additive pass: the pieces that are light. Group
     /// 0 and the additive pipeline have to be bound already.
     pub fn draw_additive(&self, pass: &mut wgpu::RenderPass<'_>) {
+        self.draw_additive_filtered(pass, |_| true);
+    }
+
+    pub(crate) fn draw_additive_filtered(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        visible: impl Fn(usize) -> bool,
+    ) {
         if !self.any_additive() {
             return;
         }
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for p in &self.parts {
-            if !p.visible || p.layer.is_none() || p.index_count == 0 {
+        for (i, p) in self.parts.iter().enumerate() {
+            if !visible(i) || !p.visible || p.layer.is_none() || p.index_count == 0 {
                 continue;
             }
             pass.set_bind_group(1, &p.material, &[]);
@@ -523,6 +561,15 @@ impl DynamicParts {
     /// Emits the draws for one of the two lit passes. Group 0 has to be bound
     /// already; the pipeline too.
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, transparent: bool) {
+        self.draw_filtered(pass, transparent, |_| true);
+    }
+
+    pub(crate) fn draw_filtered(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        transparent: bool,
+        visible: impl Fn(usize) -> bool,
+    ) {
         if !self.any(transparent) {
             return;
         }
@@ -535,12 +582,16 @@ impl DynamicParts {
         } else {
             &[]
         };
-        let walk: Box<dyn Iterator<Item = &Part>> = if transparent {
-            Box::new(order.iter().map(|&i| &self.parts[i]))
+        let walk: Box<dyn Iterator<Item = usize>> = if transparent {
+            Box::new(order.iter().copied())
         } else {
-            Box::new(self.parts.iter())
+            Box::new(0..self.parts.len())
         };
-        for p in walk {
+        for i in walk {
+            if !visible(i) {
+                continue;
+            }
+            let p = &self.parts[i];
             // A layer of light is drawn by `draw_additive` and nowhere else.
             if !p.visible || p.layer.is_some() || p.transparent != transparent || p.index_count == 0
             {

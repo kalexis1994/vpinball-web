@@ -22,6 +22,7 @@ pub struct TableRenderer {
     /// The buffers and passes between the table and the screen. It owns the
     /// depth buffer too, since both are sized to the window.
     post: Post,
+    reflection_cache: crate::reflection::ReflectionCache,
     scene: Option<GpuScene>,
     /// The table's own backdrop picture, ready to draw. `None` when the table
     /// named none, or named one that would not decode — and then the frame is
@@ -149,6 +150,7 @@ impl TableRenderer {
             legacy: Vec::new(),
             cabinet: None,
             flat: None,
+            reflection_cache: Default::default(),
             flat_on: false,
             render_scale: 1.0,
         })
@@ -244,7 +246,7 @@ impl TableRenderer {
 
     /// Writes a raster over one of the scene's redrawn textures, which has
     /// to be the same size.
-    fn write_redrawn(&self, name: &str, raster: &crate::segments::Raster) {
+    fn write_redrawn(&mut self, name: &str, raster: &crate::segments::Raster) {
         let Some(scene) = &self.scene else { return };
         let Some(tex) = scene.redrawn.get(name) else {
             return;
@@ -252,6 +254,7 @@ impl TableRenderer {
         if tex.width() != raster.width || tex.height() != raster.height {
             return;
         }
+        self.reflection_cache.texture_changed(name);
         self.gpu.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: tex,
@@ -620,6 +623,7 @@ impl TableRenderer {
     }
 
     pub fn unload(&mut self) {
+        self.reflection_cache.invalidate();
         self.scene = None;
         self.dynamic = None;
         self.backdrop = None;
@@ -841,6 +845,10 @@ impl TableRenderer {
         self.reflection_enabled = on;
     }
 
+    pub fn set_reflection_cache_enabled(&mut self, enabled: bool) {
+        self.reflection_cache.set_enabled(enabled);
+    }
+
     /// Renders the scene at a fraction of the surface, the composite
     /// stretching it back. See `Post::set_scale` for why this never blinks.
     pub fn set_render_scale(&mut self, scale: f32) {
@@ -903,7 +911,7 @@ impl TableRenderer {
             return self.gpu.render();
         };
 
-        let lighting = self.effective_lighting(&scene.lighting);
+        let mut lighting = self.effective_lighting(&scene.lighting);
 
         // The flat bake, a few photographs a frame, goes first: it writes
         // frame uniforms and lamp levels of its own, and the live
@@ -913,6 +921,7 @@ impl TableRenderer {
             && let Some(flat) = &mut self.flat
             && !flat.ready()
         {
+            self.reflection_cache.invalidate();
             flat.bake_step(
                 &self.gpu.device,
                 &self.gpu.queue,
@@ -942,7 +951,10 @@ impl TableRenderer {
         self.lights
             .prepare(&self.gpu.device, &self.gpu.queue, None, room);
         let gi = self.lights.gi_sources(crate::scene::MAX_GI_BULBS);
-        self.pipeline.set_frame(
+        if !self.reflection_enabled {
+            lighting.reflection_strength = 0.0;
+        }
+        let mirror = self.pipeline.set_frame(
             &self.gpu.queue,
             self.camera.view_projection(aspect),
             self.camera.eye(),
@@ -1021,15 +1033,14 @@ impl TableRenderer {
         // for a table that does not mirror. The original skips it the same way,
         // by never creating the probe (`RenderProbe::REFL_NONE`).
         if self.reflection_enabled && scene.lighting.reflection_strength > 0.0 {
-            let (color, resolve) = self.post.reflection_color();
-            crate::pass::draw_reflection(
+            self.reflection_cache.draw(
                 &mut encoder,
-                color,
-                resolve,
-                self.post.reflection_depth(),
+                &self.post,
                 &self.pipeline,
                 scene,
                 self.dynamic.as_ref(),
+                &self.lights,
+                mirror,
             );
         }
         // The head is left out of the views that do not show it. Looking

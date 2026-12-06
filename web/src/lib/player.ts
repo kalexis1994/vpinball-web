@@ -239,10 +239,14 @@ export function startPlayer(canvas: HTMLCanvasElement): Promise<void> {
   // "already on this canvas" answer only exists once the first has finished.
   // Chaining through the previous start, whatever became of it, is what lets
   // the second call see the first one's work.
-  const attached = (starting ?? Promise.resolve()).then(
-    async () => (await ready!).start(canvas),
-    async () => (await ready!).start(canvas),
-  );
+  const attach = async () => {
+    const playerHost = await ready!;
+    await playerHost.start(canvas);
+    if (new URLSearchParams(window.location.search).get('reflection') === 'full') {
+      await playerHost.call('setReflectionCache', [false]);
+    }
+  };
+  const attached = (starting ?? Promise.resolve()).then(attach, attach);
   starting = attached;
   started ??= attached;
   return attached;

@@ -240,6 +240,7 @@ pub struct Lights {
     segments: Vec<Segment>,
     /// The transmitted-light pass's slice of the frame indices.
     transmitted_range: (u32, u32),
+    pub(crate) transmitted_lamps: Vec<(usize, [u32; 4])>,
     /// Whether a lamp changed since the data texture was last written.
     dirty: bool,
     /// What goes in the material's slot for a light that has no picture.
@@ -636,6 +637,7 @@ impl Lights {
             frame_capacity: 0,
             segments: Vec::new(),
             transmitted_range: (0, 0),
+            transmitted_lamps: Vec::new(),
             dirty: false,
             lights: Vec::new(),
             names: Vec::new(),
@@ -853,6 +855,7 @@ impl Lights {
     ) {
         self.segments.clear();
         self.transmitted_range = (0, 0);
+        self.transmitted_lamps.clear();
         if self.lights.is_empty() {
             return;
         }
@@ -970,6 +973,9 @@ impl Lights {
         let start = ix.len() as u32;
         for (i, l) in self.lights.iter().enumerate() {
             if l.bulb && l.transmission > 0.0 && level(i, l) > 0.0 {
+                let mut color = l.data.color;
+                color[3] = level(i, l);
+                self.transmitted_lamps.push((i, color.map(f32::to_bits)));
                 push(&mut ix, &self.master_indices, l);
             }
         }

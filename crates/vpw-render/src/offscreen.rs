@@ -38,6 +38,7 @@ pub struct Offscreen {
     height: u32,
     color: wgpu::Texture,
     post: Post,
+    reflection_cache: crate::reflection::ReflectionCache,
     /// Name of the adapter we ended up using.
     pub adapter: String,
     /// What the offscreen passes draw into here, and what the adapter said it
@@ -150,6 +151,7 @@ impl Offscreen {
             samples,
             room: false,
             flat: None,
+            reflection_cache: Default::default(),
         })
     }
 
@@ -165,6 +167,7 @@ impl Offscreen {
                 self.samples,
             ));
         }
+        self.reflection_cache.invalidate();
         let flat = self.flat.as_mut().expect("just built");
         flat.invalidate();
         let aspect = self.width as f32 / self.height as f32;
@@ -230,6 +233,7 @@ impl Offscreen {
         if tex.width() != raster.width || tex.height() != raster.height {
             return;
         }
+        self.reflection_cache.texture_changed(name);
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: tex,
@@ -262,9 +266,12 @@ impl Offscreen {
         self.hdr_usages
     }
 
-    /// How strongly the bloom is added back. Zero turns it off, which is what
-    /// makes it possible to photograph a scene twice and measure what the pass
-    /// actually contributed.
+    /// Selects the retained or full reflection pass for reference renders.
+    pub fn set_reflection_cache_enabled(&mut self, enabled: bool) {
+        self.reflection_cache.set_enabled(enabled);
+    }
+
+    /// How strongly the bloom is added back. Zero turns it off.
     pub fn set_bloom(&mut self, strength: f32) {
         self.post.set_strength(&self.queue, strength);
     }
@@ -358,6 +365,7 @@ impl Offscreen {
     }
 
     pub fn upload_lights(&mut self, scene: &Scene) {
+        self.reflection_cache.invalidate();
         self.lights
             .upload(&self.device, &self.queue, &self.pipeline, scene);
         self.post.set_exposure(&self.queue, scene.lighting.exposure);
@@ -468,7 +476,7 @@ impl Offscreen {
             o.choose(&self.queue, table);
         }
         let gi = self.lights.gi_sources(crate::scene::MAX_GI_BULBS);
-        self.pipeline.set_frame(
+        let mirror = self.pipeline.set_frame(
             &self.queue,
             camera.view_projection(aspect),
             camera.eye(),
@@ -497,15 +505,14 @@ impl Offscreen {
         // for a table that does not mirror. The original skips it the same way,
         // by never creating the probe (`RenderProbe::REFL_NONE`).
         if scene.lighting.reflection_strength > 0.0 {
-            let (color, resolve) = self.post.reflection_color();
-            crate::pass::draw_reflection(
+            self.reflection_cache.draw(
                 &mut encoder,
-                color,
-                resolve,
-                self.post.reflection_depth(),
+                &self.post,
                 &self.pipeline,
                 scene,
                 self.dynamic.as_ref(),
+                &self.lights,
+                mirror,
             );
         }
         if let Some(flat) = self.flat.as_ref().filter(|f| f.ready()) {

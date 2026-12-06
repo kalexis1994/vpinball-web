@@ -98,7 +98,7 @@ impl GpuMaterial {
 }
 
 #[repr(C)]
-#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct GpuFrame {
     pub view_proj: [[f32; 4]; 4],
     pub eye: [f32; 4],
@@ -204,6 +204,7 @@ impl GpuFrame {
 /// A range of indices drawn with a single state.
 #[derive(Debug, Clone)]
 pub struct Batch {
+    pub(crate) bounds: (Vec3, Vec3),
     pub first_index: u32,
     pub index_count: u32,
     /// Index into `GpuScene::bind_groups`.
@@ -387,6 +388,7 @@ impl GpuScene {
             let first_index = indices.len() as u32;
             let mut sum = Vec3::ZERO;
             let mut count = 0.0f32;
+            let mut bounds = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
 
             for m in meshes {
                 let base = vertices.len() as u32;
@@ -395,6 +397,8 @@ impl GpuScene {
                     let p = Vec3::from_array(v.pos);
                     min = min.min(p);
                     max = max.max(p);
+                    bounds.0 = bounds.0.min(p);
+                    bounds.1 = bounds.1.max(p);
                     sum += p;
                     count += 1.0;
                     vertices.push(GpuVertex {
@@ -439,6 +443,7 @@ impl GpuScene {
             bind_groups.push(slot.bind_group);
 
             batches.push(Batch {
+                bounds,
                 first_index,
                 index_count,
                 binding: bind_groups.len() - 1,

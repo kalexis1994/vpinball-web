@@ -16,6 +16,7 @@ pub mod overlay;
 pub mod pass;
 pub mod pipeline;
 pub mod post;
+mod reflection;
 pub mod scene;
 pub mod segments;
 pub mod table_renderer;

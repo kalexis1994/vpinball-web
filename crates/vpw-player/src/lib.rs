@@ -2179,6 +2179,12 @@ pub fn stop_table() {
     });
 }
 
+/// Compare the retained playfield mirror to a full redraw on the same device.
+#[wasm_bindgen(js_name = setReflectionCache)]
+pub fn set_reflection_cache(enabled: bool) {
+    with_player(|player| player.renderer.set_reflection_cache_enabled(enabled));
+}
+
 /// Switches the resolution governor. Off, the ladder snaps back to full
 /// resolution and stays there: the player has said they would rather have
 /// every pixel than every frame.

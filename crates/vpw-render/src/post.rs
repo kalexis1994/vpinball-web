@@ -448,7 +448,11 @@ impl Post {
         }
     }
 
-    /// The reflection probe's, on the same terms.
+    pub(crate) fn reflection_size(&self) -> (u32, u32) {
+        (self.reflection.width, self.reflection.height)
+    }
+
+    /// Color and optional MSAA resolve target for the reflected scene.
     pub fn reflection_color(&self) -> (&wgpu::TextureView, Option<&wgpu::TextureView>) {
         match &self.reflection_msaa {
             Some(msaa) => (msaa, Some(&self.reflection.view)),

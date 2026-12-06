@@ -13,6 +13,7 @@ use wgpu::util::DeviceExt;
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 pub struct TablePipeline {
+    pub(crate) clear_reflection: wgpu::RenderPipeline,
     pub opaque: wgpu::RenderPipeline,
     /// The opaque pipeline with back faces culled, for the batches the
     /// original culls. See `Batch::culled`.
@@ -462,6 +463,7 @@ impl TablePipeline {
         });
 
         Self {
+            clear_reflection: crate::reflection::clear_pipeline(device, color_format, samples),
             mirror_buffer,
             mirror_bind_group,
             transmission: blank.clone(),
@@ -694,7 +696,7 @@ impl TablePipeline {
         size: (u32, u32),
         gi: &crate::lights::Gi,
         field: [f32; 4],
-    ) {
+    ) -> GpuFrame {
         let mut data = GpuFrame::from_lighting(lighting);
         data.view_proj = view_proj.to_cols_array_2d();
         data.eye = [eye.x, eye.y, eye.z, 1.0];
@@ -736,6 +738,7 @@ impl TablePipeline {
         let e = mirror.transform_point3(eye);
         data.eye = [e.x, e.y, e.z, 1.0];
         queue.write_buffer(&self.mirror_buffer, 0, bytemuck::bytes_of(&data));
+        data
     }
 }
 

@@ -86,6 +86,37 @@ pub fn draw_reflection(
     scene: &GpuScene,
     dynamic: Option<&DynamicParts>,
 ) {
+    reflection_pass(
+        encoder,
+        color,
+        resolve,
+        depth,
+        pipeline,
+        scene,
+        dynamic,
+        None,
+        |_| true,
+        |_| true,
+        false,
+    );
+}
+
+/// A live probe keeps its multisample color and depth between frames. A partial
+/// pass clears both inside the scissor and replays the original draw order.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn reflection_pass(
+    encoder: &mut wgpu::CommandEncoder,
+    color: &wgpu::TextureView,
+    resolve: Option<&wgpu::TextureView>,
+    depth: &wgpu::TextureView,
+    pipeline: &TablePipeline,
+    scene: &GpuScene,
+    dynamic: Option<&DynamicParts>,
+    scissor: Option<[u32; 4]>,
+    visible: impl Fn(&crate::scene::Batch) -> bool,
+    part_visible: impl Fn(usize) -> bool,
+    retain: bool,
+) {
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("vpw-reflection"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -95,17 +126,28 @@ pub fn draw_reflection(
             ops: wgpu::Operations {
                 // Black, not the table's background: what is not reflected must
                 // add nothing, and this is added rather than blended.
-                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                // The multisamples are working data: once resolved they are
-                // done, and discarding them is what keeps them on-tile on the
-                // GPUs where that matters.
-                store: store_for(resolve),
+                load: if scissor.is_some() {
+                    wgpu::LoadOp::Load
+                } else {
+                    wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                },
+                // A partial redraw loads the untouched samples next frame.
+                // A full-redraw-only probe can discard them after resolving.
+                store: if retain {
+                    wgpu::StoreOp::Store
+                } else {
+                    store_for(resolve)
+                },
             },
         })],
         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
             view: depth,
             depth_ops: Some(wgpu::Operations {
-                load: wgpu::LoadOp::Clear(1.0),
+                load: if scissor.is_some() {
+                    wgpu::LoadOp::Load
+                } else {
+                    wgpu::LoadOp::Clear(1.0)
+                },
                 store: wgpu::StoreOp::Store,
             }),
             stencil_ops: None,
@@ -113,20 +155,25 @@ pub fn draw_reflection(
         ..Default::default()
     });
 
+    if let Some([x, y, w, h]) = scissor {
+        pass.set_scissor_rect(x, y, w, h);
+        pass.set_pipeline(&pipeline.clear_reflection);
+        pass.draw(0..3, 0..1);
+    }
     pass.set_bind_group(0, &pipeline.mirror_bind_group, &[]);
     pass.set_pipeline(&pipeline.opaque);
-    scene.draw_filtered(&mut pass, |b| !b.transparent);
+    scene.draw_filtered(&mut pass, |b| !b.transparent && visible(b));
     if let Some(d) = dynamic.filter(|d| d.any(false)) {
         pass.set_pipeline(&pipeline.dynamic_opaque);
-        d.draw(&mut pass, false);
+        d.draw_filtered(&mut pass, false, &part_visible);
     }
     if scene.batches.iter().any(|b| b.transparent) {
         pass.set_pipeline(&pipeline.blended);
-        scene.draw_filtered(&mut pass, |b| b.transparent);
+        scene.draw_filtered(&mut pass, |b| b.transparent && visible(b));
     }
     if let Some(d) = dynamic.filter(|d| d.any(true)) {
         pass.set_pipeline(&pipeline.dynamic_blended);
-        d.draw(&mut pass, true);
+        d.draw_filtered(&mut pass, true, &part_visible);
     }
 
     // The layers of light a baked table carries: added on top of the machine
@@ -135,7 +182,7 @@ pub fn draw_reflection(
     // [`vpw_table::geometry::Additive`].
     if let Some(d) = dynamic.filter(|d| d.any_additive()) {
         pass.set_pipeline(&pipeline.dynamic_additive);
-        d.draw_additive(&mut pass);
+        d.draw_additive_filtered(&mut pass, part_visible);
     }
 }
 

@@ -1,6 +1,6 @@
 //! Times the frame, and nothing else.
 //!
-//!     cargo run --release -p vpw-render --example renderbench -- table.vpx [frames]
+//!     cargo run --release -p vpw-render --example renderbench -- table.vpx [frames] [--compare-reflection]
 //!
 //! A rendering change has to answer to a number, and fps in a browser
 //! saturates at the display's refresh. This submits a batch of frames with no
@@ -10,9 +10,13 @@
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let table = args.next().expect("usage: renderbench table.vpx [frames]");
+    let table = args
+        .next()
+        .expect("usage: renderbench table.vpx [frames] [--compare-reflection]");
     let frames: u32 = args.next().and_then(|v| v.parse().ok()).unwrap_or(300);
 
+    assert!(frames > 0, "provide at least one frame");
+    let compare = args.next().as_deref() == Some("--compare-reflection");
     let bytes = std::fs::read(&table).unwrap();
     let vpx = vpin::vpx::from_bytes(&bytes).unwrap();
     let mut scene = vpw_table::geometry::extract(&vpx);
@@ -48,7 +52,19 @@ fn main() {
     let uploaded = gpu.upload(&scene);
     gpu.upload_lights(&scene);
     gpu.upload_flashers(&scene);
-    gpu.upload_dynamic(&scene, &[]);
+    let parts = if compare {
+        let engine = vpw_physics::engine::Engine::new(
+            vpw_table::physics::build(&vpx),
+            vpw_math::Vec3::new(0., 0., -1.),
+        );
+        vpw_table::animation::animated_parts(&vpx, &engine)
+            .into_iter()
+            .filter(|p| p.mesh.visible)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    gpu.upload_dynamic(&scene, &parts);
     if std::env::var("VPW_BAKE").is_ok() {
         gpu.bake_gi(&scene);
     }
@@ -58,6 +74,73 @@ fn main() {
 
     let b = scene.playfield;
     let camera = vpw_render::Camera::framing(b.min, b.max, w as f32 / h as f32);
+
+    if compare {
+        assert!(
+            scene.lighting.reflection_strength > 0.0,
+            "this table has its reflection disabled"
+        );
+        let position = |n: u32| {
+            let width = b.max.x - b.min.x;
+            let x = b.min.x + width * (0.5 + 0.35 * (n as f32 * 0.12).sin());
+            let y = b.min.y + (b.max.y - b.min.y) * 0.65;
+            vpw_table::ball::transform(
+                vpw_math::Vec3::new(x, y, 25.),
+                25.,
+                vpw_math::Quat::IDENTITY,
+                false,
+            )
+        };
+        let mut reference = Vec::new();
+        for cache in [false, true] {
+            gpu.set_reflection_cache_enabled(cache);
+            for n in 0..12 {
+                gpu.dynamic
+                    .as_mut()
+                    .unwrap()
+                    .set_ball_transform(&gpu.queue, 0, Some(position(n)));
+                let image = gpu.render(&uploaded, &camera);
+                if cache {
+                    let different = image
+                        .iter()
+                        .zip(&reference[n as usize])
+                        .filter(|(a, b)| a != b)
+                        .count();
+                    assert_eq!(different, 0, "different channels at frame {n}");
+                } else {
+                    reference.push(image);
+                }
+            }
+        }
+        println!("12 moving-ball frames matched the reference pixel for pixel");
+        for cache in [false, true, true, false] {
+            gpu.set_reflection_cache_enabled(cache);
+            gpu.draw_only(&uploaded, &camera, |_| true);
+            gpu.device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .unwrap();
+            let mut times = Vec::with_capacity(frames as usize);
+            for n in 0..frames {
+                let start = std::time::Instant::now();
+                gpu.dynamic
+                    .as_mut()
+                    .unwrap()
+                    .set_ball_transform(&gpu.queue, 0, Some(position(n)));
+                gpu.draw_only(&uploaded, &camera, |_| true);
+                gpu.device
+                    .poll(wgpu::PollType::wait_indefinitely())
+                    .unwrap();
+                times.push(start.elapsed().as_secs_f64() * 1000.);
+            }
+            times.sort_by(f64::total_cmp);
+            println!(
+                "reflection cache {cache}: mean {:.3}, p95 {:.3} ms/frame",
+                times.iter().sum::<f64>() / f64::from(frames),
+                times[(times.len() * 95).div_ceil(100) - 1]
+            );
+        }
+        return;
+    }
 
     // Warm up: pipelines compile lazily on some drivers, and the first frame
     // pays for it.
