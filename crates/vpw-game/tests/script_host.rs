@@ -9,6 +9,50 @@ fn game(script: &str) -> Game {
 }
 
 #[test]
+fn rearming_a_timer_does_not_replay_the_previous_batch() {
+    use vpin::vpx::gameitem::{GameItemEnum, timer::Timer};
+
+    let mut table = vpin::vpx::VPX::default();
+    for (name, interval) in [("Pulse", 1), ("FrameTick", -1), ("SyncTick", -2)] {
+        let mut timer = Timer {
+            name: name.into(),
+            ..Timer::default()
+        };
+        timer.timer.interval = interval;
+        timer.timer.is_enabled = true;
+        table.gameitems.push(GameItemEnum::Timer(timer));
+    }
+    table.gamedata.code = br#"
+        Dim trace
+        Sub Pulse_Timer
+            trace = trace & "P"
+            Me.Enabled = False
+            Me.Interval = 2
+            Me.Enabled = True
+        End Sub
+        Sub FrameTick_Timer
+            trace = trace & "F"
+        End Sub
+        Sub SyncTick_Timer
+            trace = trace & "S"
+        End Sub
+    "#
+    .as_slice()
+    .into();
+    let mut scene = vpw_table::geometry::extract(&table);
+    let mut game = Game::load(&table, &mut scene, Resources::new(Rc::new(NoLibraries))).unwrap();
+    game.start().unwrap();
+    for _ in 0..5 {
+        game.step();
+        game.game_sync();
+        game.new_frame();
+    }
+    let trace = game.script().get_global("trace").unwrap().to_str().unwrap();
+    // First due on tick 2. Rearmed there, scheduled on tick 3 and due on tick 5.
+    assert_eq!(trace.as_ref(), concat!("SF", "PSF", "SF", "SF", "PSF"));
+}
+
+#[test]
 fn debug_print_does_not_interrupt_the_rest_of_a_handler() {
     let mut game = game(
         "Option Explicit\nDim fired\nSub Table1_KeyDown(k)\n DEBUG.Print Null\n fired = k\nEnd Sub",

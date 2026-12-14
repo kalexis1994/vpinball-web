@@ -383,6 +383,19 @@ fn indexing_an_array_is_not_confused_with_a_call() {
 }
 
 #[test]
+fn a_single_subscript_can_update_the_array_and_runs_once() {
+    let src = "
+        Dim arr(2), calls
+        Function Pick()
+            calls = calls + 1
+            arr(1) = 42
+            Pick = 1
+        End Function
+        result = arr(Pick()) + 100 * calls";
+    assert_eq!(num(src, "result"), 142.0);
+}
+
+#[test]
 fn a_script_written_with_bare_carriage_returns_runs() {
     // Terminator 2's script is stored this way. Treating `\r` as whitespace
     // collapses the file onto one line and nothing parses.

@@ -45,6 +45,7 @@ use vpw_math::Vec3;
 use vpw_physics::ball::Ball;
 use vpw_physics::engine::{Engine, Shape};
 use vpw_vbscript::error::{Error, Result};
+use vpw_vbscript::instance::{MAX_NAME, folded_name};
 use vpw_vbscript::object::Object;
 use vpw_vbscript::value::Value;
 
@@ -497,7 +498,8 @@ impl Object for Item {
     }
 
     fn get(&self, name: &str, args: &[Value]) -> Result<Value> {
-        let lower = name.to_ascii_lowercase();
+        let mut buf = [0; MAX_NAME];
+        let lower = folded_name(name, &mut buf);
         if let Some(v) = self.common_get(&lower)? {
             return Ok(v);
         }
@@ -544,7 +546,8 @@ impl Object for Item {
     }
 
     fn set(&self, name: &str, _args: &[Value], value: Value, _by_ref: bool) -> Result<()> {
-        let lower = name.to_ascii_lowercase();
+        let mut buf = [0; MAX_NAME];
+        let lower = folded_name(name, &mut buf);
         if self.common_set(&lower, &value)? {
             return Ok(());
         }
@@ -622,10 +625,12 @@ impl Item {
         // Only the first write is news. South Park's script sets `colorfull`
         // on a lamp every frame, and a console with sixty lines a second of
         // the same fact in it has no room left for a different one.
-        if !extra.contains_key(name) {
+        if let Some(slot) = extra.get_mut(name) {
+            *slot = value;
+        } else {
             log::trace!("{}: '{name}' is not modelled; keeping it as set", self.name);
+            extra.insert(name.into(), value);
         }
-        extra.insert(name.into(), value);
     }
 
     /// Anything the script set that this port does not model, for a host that
@@ -1618,8 +1623,9 @@ impl Items {
     }
 
     pub fn get(&self, name: &str) -> Option<Rc<Item>> {
+        let mut buf = [0; MAX_NAME];
         self.by_name
-            .get(name.to_ascii_lowercase().as_str())
+            .get(folded_name(name, &mut buf).as_ref())
             .cloned()
     }
 

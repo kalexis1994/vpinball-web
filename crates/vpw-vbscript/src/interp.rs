@@ -34,7 +34,9 @@ use crate::ast::*;
 use crate::builtins;
 use crate::dates;
 use crate::error::{Control, Error, Result};
-use crate::instance::{Instance, MAX_NAME, NameMap, Slot, Vars, fold, fold_into, read, slot};
+use crate::instance::{
+    Instance, MAX_NAME, NameMap, Slot, Vars, fold, fold_into, folded_name, read, slot,
+};
 use crate::object::{Host, NoHost, Object};
 use crate::ops;
 use crate::parser;
@@ -766,13 +768,16 @@ impl Interpreter {
                 }
                 // Inside a class, a bare name can be one of its own
                 // `Property Let`s rather than a variable.
-                if self.lookup(name).is_none()
-                    && let Some((p, me)) = self.me_setter(name)
-                {
-                    self.invoke(&p, &[slot(v)], Some(me))?;
-                    return Ok(());
-                }
-                let cell = self.lookup_or_declare_checked(name)?;
+                let cell = match self.lookup(name) {
+                    Some(cell) => cell,
+                    None => {
+                        if let Some((p, me)) = self.me_setter(name) {
+                            self.invoke(&p, &[slot(v)], Some(me))?;
+                            return Ok(());
+                        }
+                        self.declare_checked(name)?
+                    }
+                };
                 *cell.borrow_mut() = into_cell(v)?;
                 Ok(())
             }
@@ -806,7 +811,8 @@ impl Interpreter {
                         // field but a setter that takes an index. `sam.vbs`
                         // does exactly this, and read as an array subscript it
                         // is an undefined variable.
-                        if self.lookup(name).is_none()
+                        let cell = self.lookup(name);
+                        if cell.is_none()
                             && let Some((p, me)) = self.me_setter(name)
                         {
                             let mut slots: Vec<Slot> =
@@ -815,9 +821,7 @@ impl Interpreter {
                             self.invoke(&p, &slots, Some(me))?;
                             return Ok(());
                         }
-                        let cell = self
-                            .lookup(name)
-                            .ok_or_else(|| Error::undefined_variable(name))?;
+                        let cell = cell.ok_or_else(|| Error::undefined_variable(name))?;
                         let current = read(&cell);
                         match current {
                             Value::Array(a) => {
@@ -992,6 +996,12 @@ impl Interpreter {
                 let v = read(&cell);
                 match v {
                     Value::Array(a) => {
+                        // Single indices dominate ball, shadow and lamp loops.
+                        // Evaluate before borrowing: the index may mutate a.
+                        if let [Some(index)] = args {
+                            let sub = self.eval(index)?.to_int()?;
+                            return a.borrow().get(&[sub]);
+                        }
                         let subs = ints(&self.eval_args(args)?)?;
                         // Bound in a `let` and returned separately so the
                         // borrow of the array ends before the caller runs.
@@ -1031,7 +1041,10 @@ impl Interpreter {
             }
             // Then a builtin.
             let mut a = self.eval_args(args)?;
-            if let Some(v) = self.call_builtin(name, &a)? {
+            let mut buf = [0; builtins::MAX_NAME];
+            if let Some(key) = builtins::fold(name, &mut buf)
+                && let Some(v) = self.call_builtin(key, name, &a)?
+            {
                 return Ok(v);
             }
             // Then something the host owns. This is the road `GetMaterial x,
@@ -1368,8 +1381,10 @@ impl Interpreter {
 
     /// Finds a variable: locals, then the instance's fields, then globals.
     fn lookup(&self, name: &str) -> Option<Slot> {
+        let mut buf = [0; MAX_NAME];
+        let key = folded_name(name, &mut buf);
         if let Some(f) = self.frames.borrow().last() {
-            if let Some(s) = f.locals.get(name) {
+            if let Some(s) = f.locals.get_folded(&key) {
                 return Some(s.clone());
             }
             if let Some(me) = &f.me
@@ -1378,7 +1393,7 @@ impl Interpreter {
                 return Some(s);
             }
         }
-        self.globals.borrow().get(name).cloned()
+        self.globals.borrow().get_folded(&key).cloned()
     }
 
     /// Declares in the innermost scope.
@@ -1421,7 +1436,7 @@ impl Interpreter {
             .unwrap_or_else(|| self.declare(name, Value::Empty))
     }
 
-    /// The same, but honouring `Option Explicit`.
+    /// Declare an unresolved assignment target, honouring `Option Explicit`.
     ///
     /// With one exception, and it is not a loophole. The host's own globals are
     /// declared by the host, not by the script, so a table assigning to one has
@@ -1434,10 +1449,7 @@ impl Interpreter {
     ///
     /// Refusing that is refusing a name the script never had to declare in the
     /// first place, and the table stops on its first line of set-up.
-    fn lookup_or_declare_checked(&self, name: &str) -> Result<Slot> {
-        if let Some(s) = self.lookup(name) {
-            return Ok(s);
-        }
+    fn declare_checked(&self, name: &str) -> Result<Slot> {
         if *self.option_explicit.borrow() && self.host_global(name).is_none() {
             return Err(Error::undefined_variable(name));
         }
@@ -1563,29 +1575,19 @@ fn find_member(def: &ClassDef, name: &str, accept: impl Fn(&Proc) -> bool) -> Op
 impl Interpreter {
     /// A builtin used as a bare name, with no arguments.
     fn builtin_value(&self, name: &str) -> Result<Option<Value>> {
-        match &*name.to_ascii_lowercase() {
-            // `Err` is an object, not a function, and it is read far more often
-            // than anything else in this list.
-            "err" => Ok(Some(Value::Object(Rc::new(ErrObject(self.err.clone()))))),
-            "timer" => Ok(Some(Value::from_number(self.host.seconds()))),
-            // A date is a number: whole days since the thirtieth of December
-            // 1899, with the time of day in the fraction. See
-            // [`crate::dates`].
-            "now" => Ok(Some(Value::Double(self.wall_clock()))),
-            "date" => Ok(Some(Value::Double(dates::date_part(self.wall_clock())))),
-            "time" => Ok(Some(Value::Double(dates::time_part(self.wall_clock())))),
-            "rnd" => Ok(Some(Value::Double(self.next_random(None)))),
-            _ => {
-                if let Some(v) = builtins::constant(name) {
-                    return Ok(Some(v));
-                }
-                // A builtin written with no arguments and no parentheses.
-                // `Randomize` on a line of its own is the common one, and it
-                // is one of the builtins that needs interpreter state, so the
-                // lookup has to go through the same door a call does.
-                self.call_builtin(name, &[])
-            }
+        // A table part also comes through here before the host sees it.
+        // Fold once, including when neither builtin lookup finds a match.
+        let mut buf = [0; builtins::MAX_NAME];
+        let Some(key) = builtins::fold(name, &mut buf) else {
+            return Ok(None);
+        };
+        if key == "err" {
+            return Ok(Some(Value::Object(Rc::new(ErrObject(self.err.clone())))));
         }
+        if let Some(v) = builtins::constant_folded(key) {
+            return Ok(Some(v));
+        }
+        self.call_builtin(key, name, &[])
     }
 
     /// What the host's clock says, as a VBScript date.
@@ -1603,11 +1605,10 @@ impl Interpreter {
     /// Returns `None` when there is no builtin of that name, so the caller can
     /// carry on looking. That ordering matters: a script's own procedure wins
     /// over a builtin of the same name, which is how tables override `MsgBox`.
-    fn call_builtin(&self, name: &str, args: &[Value]) -> Result<Option<Value>> {
-        let lower = name.to_ascii_lowercase();
+    fn call_builtin(&self, key: &str, name: &str, args: &[Value]) -> Result<Option<Value>> {
         let arg = |i: usize| args.get(i).cloned().unwrap_or(Value::Empty);
 
-        match &*lower {
+        match key {
             "rnd" => {
                 let seed = match args.first() {
                     None | Some(Value::Empty) => None,
@@ -1629,9 +1630,7 @@ impl Interpreter {
             }
             "timer" => Ok(Some(Value::from_number(self.host.seconds()))),
 
-            // The three that read the wall clock. Written out again here
-            // because a script may say `Now` or `Now()` and the two forms
-            // arrive by different roads.
+            // A date is a count of days since 30 December 1899.
             "now" => Ok(Some(Value::Double(self.wall_clock()))),
             "date" => Ok(Some(Value::Double(dates::date_part(self.wall_clock())))),
             "time" => Ok(Some(Value::Double(dates::time_part(self.wall_clock())))),
@@ -1753,7 +1752,7 @@ impl Interpreter {
                 Ok(Some(Value::Empty))
             }
 
-            _ => match builtins::call(name, args) {
+            _ => match builtins::dispatch(key, name, args) {
                 Some(r) => r.map(Some),
                 None => Ok(None),
             },

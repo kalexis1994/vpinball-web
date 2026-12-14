@@ -284,7 +284,11 @@ pub struct Engine {
     disabled: Vec<bool>,
 
     candidates: Vec<usize>,
+    /// Nearest hit per ball for the current sub-cycle.
+    chosen: Vec<Option<(Target, CollisionEvent)>>,
     contacts: Vec<Contact>,
+    #[cfg(not(target_arch = "wasm32"))]
+    profile_queries: bool,
     /// State of the scatter generator. It is kept here so the simulation is
     /// **reproducible**: same seed, same game.
     rng: u32,
@@ -336,7 +340,10 @@ impl Engine {
             reports_hits: Vec::new(),
             disabled: Vec::new(),
             candidates: Vec::new(),
+            chosen: Vec::new(),
             contacts: Vec::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            profile_queries: std::env::var("VPW_PHYSPROF").is_ok(),
             rng: 0x2545_F491,
         }
     }
@@ -855,17 +862,18 @@ impl Engine {
     /// Advances `dtime` resolving hits in order (`PhysicsEngine.cpp:428`).
     pub fn simulate_cycle(&mut self, mut dtime: f32) {
         let mut static_cnts = STATICCNTS;
+        // Hit resolution needs mutable access to the engine. Keep the storage
+        // local until all sub-cycles are done, then return it for the next tick.
+        let mut chosen = std::mem::take(&mut self.chosen);
+        chosen.resize(self.balls.len(), None);
 
         while dtime > 0.0 {
             let mut hittime = dtime;
             self.contacts.clear();
 
-            // For each ball, the nearest hit within the time that is left. It
-            // is kept aside so as not to fight with the mutable borrow.
-            let mut chosen: Vec<Option<(Target, CollisionEvent)>> = vec![None; self.balls.len()];
-
             for (i, pick) in chosen.iter_mut().enumerate() {
                 if self.balls[i].locked {
+                    *pick = None;
                     continue;
                 }
                 let mut best: Option<(Target, CollisionEvent)> = None;
@@ -913,7 +921,8 @@ impl Engine {
                 let candidates = &mut self.candidates;
                 self.tree.query(&bbox, |idx| candidates.push(idx));
 
-                if std::env::var("VPW_PHYSPROF").is_ok() {
+                #[cfg(not(target_arch = "wasm32"))]
+                if self.profile_queries {
                     PROF_CANDIDATES.with(|c| c.set(c.get() + self.candidates.len() as u64));
                     PROF_QUERIES.with(|c| c.set(c.get() + 1));
                 }
@@ -1142,9 +1151,7 @@ impl Engine {
             // `PHYS_TOUCH` (`PhysicsEngine.cpp:695`); the port does not keep a
             // collision on the ball, and having produced a contact is the same
             // question asked the other way round.
-            let resting: Vec<usize> = self.contacts.iter().map(|c| c.ball).collect();
-
-            for c in std::mem::take(&mut self.contacts) {
+            for c in &self.contacts {
                 let g = self.gravity;
                 // `collide.h:103`: "Ball, Spinner and Gate do nothing here,
                 // Flipper has a specialized handling". The generic one treats
@@ -1168,10 +1175,11 @@ impl Engine {
                 }
             }
 
-            self.damp_resting_spin(&resting);
+            self.damp_resting_spin();
 
             dtime -= hittime;
         }
+        self.chosen = chosen;
     }
 
     /// Takes the spin off a ball that has stopped going anywhere.
@@ -1186,12 +1194,10 @@ impl Engine {
     /// has actually travelled in the last eighty and ninety milliseconds. Spin
     /// with no travel is what gets damped; a ball genuinely rolling has plenty
     /// of both.
-    fn damp_resting_spin(&mut self, resting: &[usize]) {
-        if resting.is_empty() {
-            return;
-        }
+    fn damp_resting_spin(&mut self) {
         let now = self.time_ms;
-        for &i in resting {
+        for contact in &self.contacts {
+            let i = contact.ball;
             let Some(ball) = self.balls.get(i) else {
                 continue;
             };

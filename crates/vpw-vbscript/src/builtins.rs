@@ -81,7 +81,7 @@ pub fn constant(name: &str) -> Option<Value> {
 }
 
 /// Longer than the longest name we answer to (`vbApplicationModal`, 18).
-const MAX_NAME: usize = 24;
+pub(crate) const MAX_NAME: usize = 24;
 
 /// Lowercases a name into a stack buffer.
 ///
@@ -89,7 +89,7 @@ const MAX_NAME: usize = 24;
 /// allocating a `String` only to throw it away is a poor way to spend a frame's
 /// budget. Anything too long or not ASCII cannot be one of our names, so it is
 /// rejected here rather than compared.
-fn fold<'a>(name: &str, buf: &'a mut [u8; MAX_NAME]) -> Option<&'a str> {
+pub(crate) fn fold<'a>(name: &str, buf: &'a mut [u8; MAX_NAME]) -> Option<&'a str> {
     let n = name.len();
     if n > MAX_NAME || !name.is_ascii() {
         return None;
@@ -103,7 +103,7 @@ fn fold<'a>(name: &str, buf: &'a mut [u8; MAX_NAME]) -> Option<&'a str> {
 
 /// The table. `key` is already lowercased; `name` is the spelling the script
 /// used, and exists only so an arity error names it the way the author wrote it.
-fn dispatch(key: &str, name: &str, args: &[Value]) -> Option<Result<Value>> {
+pub(crate) fn dispatch(key: &str, name: &str, args: &[Value]) -> Option<Result<Value>> {
     Some(match key {
         // -- maths --
         "abs" => unary_number(name, args, f64::abs),
@@ -990,7 +990,7 @@ fn bound(args: &[Value], lower: bool) -> Result<Value> {
 /// real ones: a table passes `vbYesNo + vbQuestion` to `MsgBox` as a single
 /// integer, and `vbObjectError` is the base it adds to when raising its own
 /// errors with `Err.Raise`.
-fn constant_folded(key: &str) -> Option<Value> {
+pub(crate) fn constant_folded(key: &str) -> Option<Value> {
     let s = |t: &str| Some(Value::str(t));
     let n = |v: i32| Some(Value::Long(v));
     match key {

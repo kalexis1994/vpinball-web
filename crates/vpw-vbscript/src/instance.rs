@@ -44,18 +44,15 @@ impl Vars {
 
     pub fn get(&self, name: &str) -> Option<&Slot> {
         let mut buf = [0u8; MAX_NAME];
-        match fold_into(name, &mut buf) {
-            Some(key) => self.map.get(key),
-            None => self.map.get(fold(name).as_str()),
-        }
+        self.get_folded(&folded_name(name, &mut buf))
+    }
+
+    pub(crate) fn get_folded(&self, key: &str) -> Option<&Slot> {
+        self.map.get(key)
     }
 
     pub fn contains(&self, name: &str) -> bool {
-        let mut buf = [0u8; MAX_NAME];
-        match fold_into(name, &mut buf) {
-            Some(key) => self.map.contains_key(key),
-            None => self.map.contains_key(fold(name).as_str()),
-        }
+        self.get(name).is_some()
     }
 
     /// Declares a variable, or leaves it alone if it is already there.
@@ -77,7 +74,7 @@ impl Vars {
 
     /// Assigns, declaring the variable if it does not exist.
     pub fn assign(&mut self, name: &str, value: Value) {
-        match self.map.get(fold(name).as_str()) {
+        match self.get(name) {
             Some(s) => *s.borrow_mut() = value,
             None => {
                 self.map.insert(fold(name).into_boxed_str(), slot(value));
@@ -170,6 +167,15 @@ pub fn fold_into<'a>(name: &str, buf: &'a mut [u8; MAX_NAME]) -> Option<&'a str>
     buf[..n].copy_from_slice(name.as_bytes());
     buf[..n].make_ascii_lowercase();
     std::str::from_utf8(&buf[..n]).ok()
+}
+
+/// For host property lookups, keep ordinary names on the stack and preserve
+/// the full spelling of identifiers outside the fast path.
+pub fn folded_name<'a>(name: &str, buf: &'a mut [u8; MAX_NAME]) -> std::borrow::Cow<'a, str> {
+    match fold_into(name, buf) {
+        Some(key) => std::borrow::Cow::Borrowed(key),
+        None => std::borrow::Cow::Owned(fold(name)),
+    }
 }
 
 /// A live instance of a `Class ... End Class`.

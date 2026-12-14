@@ -52,6 +52,7 @@ use vpw_table::controls::{Action, Controls};
 use vpw_table::geometry::Scene;
 use vpw_table::physics::Button;
 use vpw_vbscript::error::Result as VbResult;
+use vpw_vbscript::instance::{MAX_NAME, folded_name};
 use vpw_vbscript::object::{Host, Object};
 use vpw_vbscript::value::Value;
 use vpw_vbscript::{Error as VbError, Interpreter};
@@ -270,6 +271,9 @@ pub struct Game {
     ball_radius: f32,
     /// Table time since the table was loaded, in milliseconds.
     clock_ms: f64,
+    /// Snapshot the due items before running handlers that may change timers.
+    /// Clock and frame callbacks run in sequence and can share the allocation.
+    due_timers: Vec<Rc<Item>>,
     /// How many script handlers have been called. A cell because the events
     /// are dispatched through `&self`.
     fired: Cell<u64>,
@@ -510,6 +514,7 @@ impl Game {
             table_object: table_object_name(&vpx.gamedata.name),
             ball_radius: DEFAULT_BALL_SIZE,
             clock_ms: 0.0,
+            due_timers: Vec::new(),
             fired: Cell::new(0),
             started: false,
             held_by_kicker: RefCell::new(HashMap::new()),
@@ -1239,37 +1244,38 @@ impl Game {
         {
             self.profile.timers_scanned += armed.len() as u64;
         }
-        let due: Vec<Rc<Item>> = armed
-            .iter()
-            // `HitTimer::Update` opens with `if (m_interval >= 0 && ...)`: a
-            // negative interval is a frame event and never runs off the clock.
-            // See [`Game::new_frame`] and [`Game::game_sync`].
-            .filter(|i| i.timer.enabled.get() && i.timer.interval.get() >= 0.0)
-            .filter(|i| {
-                let at = i.timer.due_ms.get();
-                if at.is_nan() {
-                    // Switched on but never scheduled. The original gives it
-                    // its first due time an interval from now rather than
-                    // firing it straight away; this is the only code that knows
-                    // what "now" is, so it is done here.
-                    i.timer
-                        .due_ms
-                        .set(now + i.timer.interval.get().max(STEP_MS));
-                    return false;
-                }
-                at <= now
-            })
-            .cloned()
-            .collect();
+        self.due_timers.extend(
+            armed
+                .iter()
+                // `HitTimer::Update` opens with `if (m_interval >= 0 && ...)`: a
+                // negative interval is a frame event and never runs off the clock.
+                // See [`Game::new_frame`] and [`Game::game_sync`].
+                .filter(|i| i.timer.enabled.get() && i.timer.interval.get() >= 0.0)
+                .filter(|i| {
+                    let at = i.timer.due_ms.get();
+                    if at.is_nan() {
+                        // Switched on but never scheduled. The original gives it
+                        // its first due time an interval from now rather than
+                        // firing it straight away; this is the only code that knows
+                        // what "now" is, so it is done here.
+                        i.timer
+                            .due_ms
+                            .set(now + i.timer.interval.get().max(STEP_MS));
+                        return false;
+                    }
+                    at <= now
+                })
+                .cloned(),
+        );
         // Before any handler runs: a script that arms a timer writes through
         // the very list being borrowed.
         drop(armed);
 
         #[cfg(not(target_arch = "wasm32"))]
         {
-            self.profile.timers_fired += due.len() as u64;
+            self.profile.timers_fired += self.due_timers.len() as u64;
         }
-        for item in due {
+        for item in &self.due_timers {
             let interval = item.timer.interval.get().max(STEP_MS);
             let scheduled = item.timer.due_ms.get();
             self.fire(&item.name, TIMER, None);
@@ -1290,25 +1296,28 @@ impl Game {
                 item.timer.due_ms.set(next);
             }
         }
+        self.due_timers.clear();
     }
 
     /// The two timer events that belong to a rendered frame rather than to the
     /// clock. `Player::FireTimers`, `player.cpp:1309`.
     fn fire_frame_timers(&mut self, interval: f64) {
         let armed = self.state.items.armed();
-        let due: Vec<Rc<Item>> = armed
-            .iter()
-            .filter(|i| i.timer.enabled.get() && i.timer.interval.get() == interval)
-            .cloned()
-            .collect();
+        self.due_timers.extend(
+            armed
+                .iter()
+                .filter(|i| i.timer.enabled.get() && i.timer.interval.get() == interval)
+                .cloned(),
+        );
         drop(armed);
         #[cfg(not(target_arch = "wasm32"))]
         {
-            self.profile.timers_fired += due.len() as u64;
+            self.profile.timers_fired += self.due_timers.len() as u64;
         }
-        for item in due {
+        for item in &self.due_timers {
             self.fire(&item.name, TIMER, None);
         }
+        self.due_timers.clear();
     }
 
     /// A new frame is about to be drawn: `TimerInterval = -1`.
@@ -1958,18 +1967,19 @@ impl Host for TableHost {
                 index,
             })));
         }
-        let lowercase = name.to_ascii_lowercase();
+        let mut buf = [0; MAX_NAME];
+        let lowercase = folded_name(name, &mut buf);
         if let Some(v) = vp_live_global(&lowercase, &self.state) {
             return Some(v);
         }
-        if let Some(v) = self.state.resolved.borrow().get(lowercase.as_str()) {
+        if let Some(v) = self.state.resolved.borrow().get(lowercase.as_ref()) {
             return Some(v.clone());
         }
         let v = self.resolve(name)?;
         self.state
             .resolved
             .borrow_mut()
-            .insert(lowercase.into_boxed_str(), v.clone());
+            .insert(lowercase.into_owned().into_boxed_str(), v.clone());
         Some(v)
     }
 
@@ -2128,7 +2138,8 @@ impl Object for BallObject {
         let Some(b) = engine.balls.get(self.index) else {
             return Err(VbError::object_variable_not_set());
         };
-        Ok(match &*name.to_ascii_lowercase() {
+        let mut buf = [0; MAX_NAME];
+        Ok(match folded_name(name, &mut buf).as_ref() {
             "x" => Value::Double(b.pos.x.into()),
             "y" => Value::Double(b.pos.y.into()),
             "z" => Value::Double(b.pos.z.into()),
@@ -2156,7 +2167,8 @@ impl Object for BallObject {
             return Err(VbError::object_variable_not_set());
         };
         let n = || value.to_number().map(|v| v as f32);
-        match &*name.to_ascii_lowercase() {
+        let mut buf = [0; MAX_NAME];
+        match folded_name(name, &mut buf).as_ref() {
             "x" => b.pos.x = n()?,
             "y" => b.pos.y = n()?,
             "z" => b.pos.z = n()?,
