@@ -26,6 +26,27 @@ test('import a real table and its ROM, start the machine and play', async ({ pag
     const loop = await read();
     return loop?.romRunning && loop.romName.toLowerCase() === set && loop.fps > 0;
   }, { timeout: 90_000 }).toBe(true);
+  // Exercise the same pause control as a phone, including adapters without
+  // GPU timestamps. Avoid mistaking CPU submission time for GPU time.
+  const panel = page.getByRole('complementary', { name: 'Performance monitor' });
+  const toggle = async () => {
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: /performance monitor/i }).click();
+    await page.getByRole('button', { name: 'Resume' }).click();
+  };
+  await expect(panel).toHaveCount(0);
+  await toggle();
+  await expect(panel).toContainText('Hz physics');
+  await expect.poll(async () => (await read()).renderMs).toBeGreaterThan(0);
+  const sample = await read();
+  expect(sample.sceneWidth).toBeGreaterThan(0);
+  expect(sample.sceneHeight).toBeGreaterThan(0);
+  expect(sample.stepMs).toBeGreaterThanOrEqual(0);
+  expect(sample.syncMs).toBeGreaterThanOrEqual(0);
+  if (sample.gpuMs !== undefined) expect(sample.gpuMs).toBeGreaterThanOrEqual(0);
+  await toggle();
+  await expect(panel).toHaveCount(0);
+  await expect.poll(async () => (await read()).gpuMs).toBeUndefined();
   if (set === 't2_l8') {
     test.setTimeout(600_000);
     await playTerminator2(page);

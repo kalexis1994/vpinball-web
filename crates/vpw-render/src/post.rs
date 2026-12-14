@@ -113,6 +113,7 @@ fn msaa_target(
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
     label: &str,
+    usage: wgpu::TextureUsages,
     samples: u32,
     width: u32,
     height: u32,
@@ -133,7 +134,7 @@ fn msaa_target(
                 sample_count: samples,
                 dimension: wgpu::TextureDimension::D2,
                 format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                usage,
                 view_formats: &[],
             })
             .create_view(&Default::default()),
@@ -410,8 +411,24 @@ impl Post {
             crate::pipeline::depth_texture(device, width, height, samples),
             Target::new(device, format, "vpw-reflection", rw, rh),
             crate::pipeline::depth_texture(device, rw, rh, samples),
-            msaa_target(device, format, "vpw-hdr-msaa", samples, width, height),
-            msaa_target(device, format, "vpw-reflection-msaa", samples, rw, rh),
+            msaa_target(
+                device,
+                format,
+                "vpw-hdr-msaa",
+                crate::pipeline::discardable_usage(device),
+                samples,
+                width,
+                height,
+            ),
+            msaa_target(
+                device,
+                format,
+                "vpw-reflection-msaa",
+                wgpu::TextureUsages::RENDER_ATTACHMENT,
+                samples,
+                rw,
+                rh,
+            ),
         )
     }
 
@@ -620,9 +637,11 @@ impl Post {
         target: &wgpu::TextureView,
         pipeline: &wgpu::RenderPipeline,
         bind: &wgpu::BindGroup,
+        timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
     ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some(label),
+            timestamp_writes,
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: target,
                 depth_slice: None,
@@ -652,6 +671,7 @@ impl Post {
             &self.scratch.view,
             &self.narrow_h,
             self.from_transmission.as_ref().expect("built on resize"),
+            None,
         );
         Self::quad(
             encoder,
@@ -659,6 +679,7 @@ impl Post {
             &self.transmission.view,
             &self.narrow_v,
             self.from_scratch.as_ref().expect("built on resize"),
+            None,
         );
     }
 
@@ -671,6 +692,7 @@ impl Post {
             &self.bloom.view,
             &self.cut_off,
             self.from_hdr.as_ref().expect("built on resize"),
+            None,
         );
         Self::quad(
             encoder,
@@ -678,6 +700,7 @@ impl Post {
             &self.scratch.view,
             &self.wide_h,
             self.from_bloom.as_ref().expect("built on resize"),
+            None,
         );
         Self::quad(
             encoder,
@@ -685,17 +708,28 @@ impl Post {
             &self.bloom.view,
             &self.wide_v,
             self.from_scratch.as_ref().expect("built on resize"),
+            None,
         );
     }
 
     /// Scene plus bloom, tone mapped, onto the screen.
     pub fn present(&self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView) {
+        self.present_timed(encoder, target, None);
+    }
+
+    pub(crate) fn present_timed(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        timer: Option<&crate::timing::Timer>,
+    ) {
         Self::quad(
             encoder,
             "vpw-composite",
             target,
             &self.composite,
             self.hdr_with_bloom.as_ref().expect("built on resize"),
+            crate::timing::stamps(timer, crate::timing::Stage::Composite),
         );
     }
 

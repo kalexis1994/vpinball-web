@@ -16,7 +16,17 @@ use crate::{FrameError, GpuContext, GpuInitError};
 use vpw_math::Vec3;
 use wgpu::util::DeviceExt;
 
+/// The light shader reads the camera matrix and the lamp rows. Geometry
+/// belongs to the table and a flat bake temporarily overwrites the target.
+#[derive(Default)]
+struct TransmissionCache {
+    target: Option<wgpu::TextureView>,
+    projection: vpw_math::Mat4,
+    lamps: Vec<(usize, crate::lights::GpuLight)>,
+}
+
 pub struct TableRenderer {
+    transmission: TransmissionCache,
     gpu: GpuContext,
     pipeline: TablePipeline,
     /// The buffers and passes between the table and the screen. It owns the
@@ -151,6 +161,7 @@ impl TableRenderer {
             cabinet: None,
             flat: None,
             reflection_cache: Default::default(),
+            transmission: Default::default(),
             flat_on: false,
             render_scale: 1.0,
         })
@@ -548,6 +559,8 @@ impl TableRenderer {
         scene: &vpw_table::geometry::Scene,
         animated: &[vpw_table::animation::AnimatedPart],
     ) {
+        self.transmission = Default::default();
+        self.reflection_cache.stats = Default::default();
         let gpu_scene = GpuScene::upload(
             &self.gpu.device,
             &self.gpu.queue,
@@ -624,6 +637,7 @@ impl TableRenderer {
 
     pub fn unload(&mut self) {
         self.reflection_cache.invalidate();
+        self.transmission.target = None;
         self.scene = None;
         self.dynamic = None;
         self.backdrop = None;
@@ -845,6 +859,36 @@ impl TableRenderer {
         self.reflection_enabled = on;
     }
 
+    pub fn set_performance_monitor(&mut self, enabled: bool) {
+        self.pipeline.timer = if enabled {
+            crate::timing::Timer::new(&self.gpu.device)
+        } else {
+            None
+        };
+    }
+
+    pub fn gpu_times(&self) -> Option<crate::GpuTimes> {
+        self.pipeline.timer.as_ref()?.latest()
+    }
+
+    pub fn take_reflection_stats(&mut self) -> crate::ReflectionStats {
+        std::mem::take(&mut self.reflection_cache.stats)
+    }
+
+    pub fn scene_size(&self) -> (u32, u32) {
+        self.post.scene_size()
+    }
+    pub fn samples(&self) -> u32 {
+        self.post.depth.texture().sample_count()
+    }
+    pub fn transient_attachments(&self) -> bool {
+        self.post
+            .depth
+            .texture()
+            .usage()
+            .contains(wgpu::TextureUsages::TRANSIENT_ATTACHMENT)
+    }
+
     pub fn set_reflection_cache_enabled(&mut self, enabled: bool) {
         self.reflection_cache.set_enabled(enabled);
     }
@@ -922,6 +966,7 @@ impl TableRenderer {
             && !flat.ready()
         {
             self.reflection_cache.invalidate();
+            self.transmission.target = None;
             flat.bake_step(
                 &self.gpu.device,
                 &self.gpu.queue,
@@ -954,9 +999,10 @@ impl TableRenderer {
         if !self.reflection_enabled {
             lighting.reflection_strength = 0.0;
         }
+        let projection = self.camera.view_projection(aspect);
         let mirror = self.pipeline.set_frame(
             &self.gpu.queue,
-            self.camera.view_projection(aspect),
+            projection,
             self.camera.eye(),
             &lighting,
             (w, h),
@@ -985,23 +1031,26 @@ impl TableRenderer {
                 label: Some("vpw-frame"),
             });
         let head = self.view.shows_backbox() && !self.backdrop_hides_head(self.view);
-        // The room a table stands in is drawn from inside it and nowhere else.
-        // Looking *at* the machine you are outside it, and all it can do is
-        // hang its lid over the playfield and across the backglass. See
-        // `vpw_table::geometry::Mesh::scenery`.
-        let room = matches!(self.view, crate::camera::View::Cabinet);
-        if let Some(flat) = self.flat.as_ref().filter(|f| self.flat_on && f.ready()) {
-            // The flat frame: the photographs plus everything that moves.
-            // The transmitted-light buffer still runs — the live pieces'
-            // materials read it — but the scene and reflection passes, the
-            // heavy ones, are what the photographs replaced.
-            crate::pass::draw_lights_only(
-                &mut encoder,
-                self.post.transmission_view(),
-                &self.pipeline,
-                &self.lights,
-            );
+        if let Some(timer) = &mut self.pipeline.timer {
+            timer.begin();
+        }
+        let target = self.post.transmission_view();
+        let transmission = self.transmission.target.as_ref() != Some(target)
+            || self.transmission.projection != projection
+            || self.transmission.lamps != self.lights.transmitted_lamps;
+        if transmission {
+            crate::pass::draw_lights_only(&mut encoder, target, &self.pipeline, &self.lights);
             self.post.blur_transmission(&mut encoder);
+            self.transmission.target = Some(target.clone());
+            self.transmission.projection = projection;
+            self.transmission
+                .lamps
+                .clone_from(&self.lights.transmitted_lamps);
+        } else {
+            self.reflection_cache.stats.light_passes_reused += 1;
+        }
+        let mut reflected = false;
+        if let Some(flat) = self.flat.as_ref().filter(|f| self.flat_on && f.ready()) {
             flat.draw(
                 &self.gpu.queue,
                 &mut encoder,
@@ -1014,60 +1063,55 @@ impl TableRenderer {
                 head,
                 if room { None } else { self.overlay.as_ref() },
             );
-            self.post.finish(&mut encoder, &view);
-            self.gpu.queue.submit(Some(encoder.finish()));
-            self.gpu.present(frame);
-            return Ok(());
-        }
-        // The order matters and is the original's: the lights on their own
-        // first, because the table reads that buffer; then the table; then the
-        // bloom, which reads the table; then all of it to the screen.
-        crate::pass::draw_lights_only(
-            &mut encoder,
-            self.post.transmission_view(),
-            &self.pipeline,
-            &self.lights,
-        );
-        self.post.blur_transmission(&mut encoder);
-        // The probe is a whole extra pass over the scene, so it is not drawn
-        // for a table that does not mirror. The original skips it the same way,
-        // by never creating the probe (`RenderProbe::REFL_NONE`).
-        if self.reflection_enabled && scene.lighting.reflection_strength > 0.0 {
-            self.reflection_cache.draw(
+        } else {
+            // The probe is a whole extra pass over the scene, so it is not drawn
+            // for a table that does not mirror. The original skips it the same way,
+            // by never creating the probe (`RenderProbe::REFL_NONE`).
+            if self.reflection_enabled && scene.lighting.reflection_strength > 0.0 {
+                reflected = self.reflection_cache.draw(
+                    &mut encoder,
+                    &self.post,
+                    &self.pipeline,
+                    scene,
+                    self.dynamic.as_ref(),
+                    &self.lights,
+                    mirror,
+                );
+            }
+            // The head is left out of the views that do not show it. Looking
+            // straight down it is a vertical panel seen edge-on — a grey stripe
+            // across the top of the picture, standing where the glass would be —
+            // and the whole point of that view is that the screen is the glass.
+            let (color, resolve) = self.post.scene_color();
+            crate::pass::draw_full(
                 &mut encoder,
-                &self.post,
+                color,
+                resolve,
+                &self.post.depth,
                 &self.pipeline,
                 scene,
                 self.dynamic.as_ref(),
-                &self.lights,
-                mirror,
+                Some(&self.lights),
+                Some(&self.flashers),
+                // The table's picture only where a flat one belongs: looking at
+                // the playfield. In the cabinet view you are standing in a room,
+                // and this port models one — a photograph pasted across the back
+                // of it would be a wall with no floor.
+                if room { None } else { self.backdrop.as_ref() },
+                if room { None } else { self.overlay.as_ref() },
+                move |b| (head || !b.backbox) && (room || !b.scenery),
             );
         }
-        // The head is left out of the views that do not show it. Looking
-        // straight down it is a vertical panel seen edge-on — a grey stripe
-        // across the top of the picture, standing where the glass would be —
-        // and the whole point of that view is that the screen is the glass.
-        let (color, resolve) = self.post.scene_color();
-        crate::pass::draw_full(
-            &mut encoder,
-            color,
-            resolve,
-            &self.post.depth,
-            &self.pipeline,
-            scene,
-            self.dynamic.as_ref(),
-            Some(&self.lights),
-            Some(&self.flashers),
-            // The table's picture only where a flat one belongs: looking at
-            // the playfield. In the cabinet view you are standing in a room,
-            // and this port models one — a photograph pasted across the back
-            // of it would be a wall with no floor.
-            if room { None } else { self.backdrop.as_ref() },
-            if room { None } else { self.overlay.as_ref() },
-            move |b| (head || !b.backbox) && (room || !b.scenery),
-        );
-        self.post.finish(&mut encoder, &view);
+        self.post.build_bloom(&mut encoder);
+        self.post
+            .present_timed(&mut encoder, &view, self.pipeline.timer.as_ref());
+        if let Some(timer) = &self.pipeline.timer {
+            timer.resolve(&mut encoder);
+        }
         self.gpu.queue.submit(Some(encoder.finish()));
+        if let Some(timer) = &mut self.pipeline.timer {
+            timer.submitted(&self.gpu.queue, transmission, reflected);
+        }
         self.gpu.present(frame);
         Ok(())
     }

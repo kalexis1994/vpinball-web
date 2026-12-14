@@ -609,7 +609,7 @@ fn fs_keep_depth(in : VsOut) -> @location(0) vec4<f32> {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: crate::pipeline::DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: crate::pipeline::discardable_usage(device),
             view_formats: &[],
         });
         // Two layers minimum: wgpu-hal reads a single layer as a plain
@@ -774,7 +774,7 @@ fn fs_keep_depth(in : VsOut) -> @location(0) vec4<f32> {
                 view: &post.depth,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.0),
-                    store: wgpu::StoreOp::Store,
+                    store: wgpu::StoreOp::Discard,
                 }),
                 stencil_ops: None,
             }),
@@ -905,7 +905,7 @@ fn fs_keep_depth(in : VsOut) -> @location(0) vec4<f32> {
                         view: &baked.scratch_depth,
                         depth_ops: Some(wgpu::Operations {
                             load: wgpu::LoadOp::Clear(1.0),
-                            store: wgpu::StoreOp::Store,
+                            store: wgpu::StoreOp::Discard,
                         }),
                         stencil_ops: None,
                     }),
@@ -1070,6 +1070,10 @@ fn fs_keep_depth(in : VsOut) -> @location(0) vec4<f32> {
         let (color, resolve) = post.scene_color();
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("vpw-flat-frame"),
+            timestamp_writes: crate::timing::stamps(
+                pipeline.timer.as_ref(),
+                crate::timing::Stage::Scene,
+            ),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: color,
                 depth_slice: None,
@@ -1087,7 +1091,7 @@ fn fs_keep_depth(in : VsOut) -> @location(0) vec4<f32> {
                 view: &post.depth,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.0),
-                    store: wgpu::StoreOp::Store,
+                    store: wgpu::StoreOp::Discard,
                 }),
                 stencil_ops: None,
             }),

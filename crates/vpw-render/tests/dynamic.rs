@@ -690,29 +690,46 @@ fn cached_reflections_match_a_full_redraw_as_the_ball_moves_and_disappears() {
     scene.lighting.reflection_strength = 1.0;
     let mut uploaded = gpu.upload(&scene);
     gpu.upload_dynamic(&scene, &[]);
-    let frames = |gpu: &mut Offscreen, uploaded: &vpw_render::GpuScene| {
+    let frames = |gpu: &mut Offscreen, uploaded: &mut vpw_render::GpuScene| {
         let mut camera = top_down();
         camera.inclination = 55.0;
-        [None, Some(-200.), Some(-150.), Some(220.), Some(220.), None]
-            .into_iter()
-            .enumerate()
-            .map(|(i, x)| {
-                gpu.dynamic.as_mut().unwrap().set_ball_transform(
-                    &gpu.queue,
-                    0,
-                    x.map(|x| ball_at(x, 0., 55.)),
-                );
-                if i == 4 {
-                    camera.inclination = 60.0;
-                }
-                gpu.render(uploaded, &camera)
-            })
-            .collect::<Vec<_>>()
+        // Force consecutive full redraws, reuse the resolved image, then
+        // move twice to exercise restoration and the next partial redraw.
+        [
+            None,
+            Some(-200.),
+            Some(-150.),
+            Some(220.),
+            Some(220.),
+            Some(220.),
+            Some(180.),
+            Some(140.),
+            None,
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, x)| {
+            gpu.dynamic.as_mut().unwrap().set_ball_transform(
+                &gpu.queue,
+                0,
+                x.map(|x| ball_at(x, 0., 55.)),
+            );
+            if i == 1 {
+                camera.inclination = 60.0;
+            }
+            uploaded.lighting.ambient = [0.1 + 0.05 * i.min(4) as f32; 3];
+            gpu.render(uploaded, &camera)
+        })
+        .collect::<Vec<_>>()
     };
     gpu.set_reflection_cache_enabled(false);
-    let reference = frames(gpu, &uploaded);
+    let reference = frames(gpu, &mut uploaded);
     gpu.set_reflection_cache_enabled(true);
-    for (i, (a, b)) in frames(gpu, &uploaded).iter().zip(&reference).enumerate() {
+    for (i, (a, b)) in frames(gpu, &mut uploaded)
+        .iter()
+        .zip(&reference)
+        .enumerate()
+    {
         assert_eq!(
             a.iter().zip(b).filter(|(x, y)| x != y).count(),
             0,
@@ -721,7 +738,7 @@ fn cached_reflections_match_a_full_redraw_as_the_ball_moves_and_disappears() {
     }
     uploaded.lighting.reflection_strength = 0.0;
     assert!(
-        frames(gpu, &uploaded)[1] != reference[1],
+        frames(gpu, &mut uploaded)[1] != reference[1],
         "the ball must have a visible reflection in the reference frame"
     );
 }

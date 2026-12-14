@@ -464,6 +464,10 @@ async function ensureGiBake(
 
 export type { Loop };
 
+export async function setPerformanceMonitor(enabled: boolean): Promise<void> {
+  await (await host()).call('setPerformanceMonitor', [enabled]);
+}
+
 /** The state of the last second, or `null` if the player never started. */
 export async function loopStats(): Promise<Loop | null> {
   if (!started) return null;

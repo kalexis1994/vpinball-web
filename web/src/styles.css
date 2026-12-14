@@ -668,6 +668,8 @@ body::after {
 }
 
 .pause-panel {
+  max-height: calc(100dvh - 3rem);
+  overflow-y: auto;
   width: min(24rem, 100%);
   padding: 1.6rem 1.5rem 1.2rem;
   text-align: center;
@@ -801,6 +803,21 @@ body::after {
   padding: 0.75rem 1rem;
   background: linear-gradient(#000000cc, transparent);
 }
+
+.perf-monitor {
+  position: absolute;
+  top: 100%;
+  right: 0.5rem;
+  max-width: calc(100% - 1rem);
+  pointer-events: none;
+  background: #070a15e8;
+  border-radius: 0.5rem;
+  padding: 0.45rem 0.65rem;
+  color: #eff4ff;
+  font: 500 clamp(10px, 2.65vw, 12px)/1.5 ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+.perf-monitor strong { color: #77f6ff; }
 
 .player-status {
   position: absolute;

@@ -17,6 +17,9 @@ pub mod pass;
 pub mod pipeline;
 pub mod post;
 mod reflection;
+mod timing;
+pub use reflection::ReflectionStats;
+pub use timing::GpuTimes;
 pub mod scene;
 pub mod segments;
 pub mod table_renderer;
@@ -135,38 +138,42 @@ impl GpuContext {
             .create_surface(target)
             .map_err(|e| GpuInitError::Surface(e.to_string()))?;
 
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                compatible_surface: Some(&surface),
-                force_fallback_adapter: false,
-                ..Default::default()
-            })
-            .await
-            .map_err(|e| GpuInitError::NoAdapter(e.to_string()))?;
-
-        // Which door was opened. On the web there are two — WebGPU, and
-        // WebGL2 through the GL backend — and everything downstream behaves
-        // identically, so this line is the only place the difference shows.
-        {
+        // Request timestamps only where advertised. If the browser rejects
+        // the optional feature, retry with a fresh adapter (WebGPU adapters
+        // can only grant one device).
+        let mut optional = wgpu::Features::TIMESTAMP_QUERY;
+        let (adapter, device, queue) = loop {
+            let adapter = instance
+                .request_adapter(&wgpu::RequestAdapterOptions {
+                    power_preference: wgpu::PowerPreference::HighPerformance,
+                    compatible_surface: Some(&surface),
+                    force_fallback_adapter: false,
+                    ..wgpu::RequestAdapterOptions::default()
+                })
+                .await
+                .map_err(|e| GpuInitError::NoAdapter(e.to_string()))?;
             let info = adapter.get_info();
             log::trace!("adapter: {} ({:?})", info.name, info.backend);
-        }
-
-        let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor {
-                label: Some("vpw-device"),
-                // We start from the downlevel limits so as not to shut the
-                // door on mobile, which is exactly the case we want to improve
-                // on relative to the original engine.
-                required_features: wgpu::Features::empty(),
-                required_limits: wgpu::Limits::downlevel_webgl2_defaults()
-                    .using_resolution(adapter.limits()),
-                memory_hints: wgpu::MemoryHints::Performance,
-                ..Default::default()
-            })
-            .await
-            .map_err(|e| GpuInitError::NoDevice(e.to_string()))?;
+            let required_features = adapter.features() & optional;
+            let result = adapter
+                .request_device(&wgpu::DeviceDescriptor {
+                    label: Some("vpw-device"),
+                    required_features,
+                    required_limits: wgpu::Limits::downlevel_webgl2_defaults()
+                        .using_resolution(adapter.limits()),
+                    memory_hints: wgpu::MemoryHints::Performance,
+                    ..Default::default()
+                })
+                .await;
+            match result {
+                Ok((device, queue)) => break (adapter, device, queue),
+                Err(e) if !required_features.is_empty() => {
+                    log::warn!("Retrying without GPU timestamps: {e}");
+                    optional = wgpu::Features::empty();
+                }
+                Err(e) => return Err(GpuInitError::NoDevice(e.to_string())),
+            }
+        };
 
         // Say something when the driver rejects what we built.
         //

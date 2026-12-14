@@ -13,6 +13,7 @@ use wgpu::util::DeviceExt;
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 pub struct TablePipeline {
+    pub(crate) timer: Option<crate::timing::Timer>,
     pub(crate) clear_reflection: wgpu::RenderPipeline,
     pub opaque: wgpu::RenderPipeline,
     /// The opaque pipeline with back faces culled, for the batches the
@@ -463,6 +464,7 @@ impl TablePipeline {
         });
 
         Self {
+            timer: None,
             clear_reflection: crate::reflection::clear_pipeline(device, color_format, samples),
             mirror_buffer,
             mirror_bind_group,
@@ -761,8 +763,31 @@ pub fn depth_texture(
             sample_count: samples,
             dimension: wgpu::TextureDimension::D2,
             format: DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: discardable_usage(device),
             view_formats: &[],
         })
         .create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+/// Only for attachments cleared and discarded within one pass. A browser can
+/// expose WebGPU without recognizing the transient usage bit (including in a worker).
+pub(crate) fn discardable_usage(device: &wgpu::Device) -> wgpu::TextureUsages {
+    use wgpu::TextureUsages as Usage;
+    #[cfg(target_arch = "wasm32")]
+    let transient = js_sys::Reflect::get(&js_sys::global(), &"GPUTextureUsage".into())
+        .and_then(|usage| js_sys::Reflect::get(&usage, &"TRANSIENT_ATTACHMENT".into()))
+        .ok()
+        .and_then(|value| value.as_f64())
+        == Some(Usage::TRANSIENT_ATTACHMENT.bits() as f64)
+        && device.adapter_info().backend == wgpu::Backend::BrowserWebGpu;
+    #[cfg(not(target_arch = "wasm32"))]
+    let transient = device
+        .adapter_info()
+        .transient_saves_memory
+        .unwrap_or(false);
+    if transient {
+        Usage::RENDER_ATTACHMENT | Usage::TRANSIENT_ATTACHMENT
+    } else {
+        Usage::RENDER_ATTACHMENT
+    }
 }

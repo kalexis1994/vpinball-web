@@ -370,6 +370,29 @@ underneath it runs too — the ROM boots, takes a coin, serves a ball and keeps
 score, with its lamps, its solenoids and its sound. What is still missing is in
 [docs/what-is-missing.md](docs/what-is-missing.md).
 
+## Performance monitor
+
+Open **Pause → Performance monitor** and resume, or launch with `?perf=1`.
+The overlay shows the internal render resolution, MSAA, transient attachment
+use and the active quality tier (Q0 is full quality). Compare the same table,
+camera and tier after loading settles. At 60 fps the frame budget is 16.7 ms.
+
+* CPU reports average milliseconds per frame over the last completed window
+  (about one second). Game includes physics, scripts and the ROM. Sync covers
+  updates to the renderer. Draw covers encoding and submission.
+* GPU shows the latest asynchronous sample, at most once every six frames.
+  It spans the first live pass through the final composite, including lighting
+  and gaps between passes. Scene, mirror and post show individual portions.
+  A dash means no sample is available. CPU and GPU work can overlap.
+* Mirror counts full, partial and reused frames in the last window. Global
+  lighting and transmitted lamps explain lighting resets. Other full draws
+  include camera changes and rebuilding samples after an MSAA discard.
+  A discarded multisample buffer still leaves the resolved image intact.
+  A reused light map skips drawing transmitted light and both blur passes.
+
+Use `?perf=1&reflection=full` to force full reflection draws while reflections
+are enabled, or `?perf=1&gpu=gl` to check WebGL2 without timestamp queries.
+
 ## Telemetry
 
 Some bugs only show up while somebody is playing, and by the time they are

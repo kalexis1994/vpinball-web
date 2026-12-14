@@ -27,8 +27,8 @@ use wgpu::util::DeviceExt;
 
 /// What the shader needs from each light.
 #[repr(C)]
-#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct GpuLight {
+#[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct GpuLight {
     /// xyz = center, w = 1 / range
     center: [f32; 4],
     /// rgb = center color, a = intensity
@@ -240,7 +240,7 @@ pub struct Lights {
     segments: Vec<Segment>,
     /// The transmitted-light pass's slice of the frame indices.
     transmitted_range: (u32, u32),
-    pub(crate) transmitted_lamps: Vec<(usize, [u32; 4])>,
+    pub(crate) transmitted_lamps: Vec<(usize, GpuLight)>,
     /// Whether a lamp changed since the data texture was last written.
     dirty: bool,
     /// What goes in the material's slot for a light that has no picture.
@@ -973,9 +973,9 @@ impl Lights {
         let start = ix.len() as u32;
         for (i, l) in self.lights.iter().enumerate() {
             if l.bulb && l.transmission > 0.0 && level(i, l) > 0.0 {
-                let mut color = l.data.color;
-                color[3] = level(i, l);
-                self.transmitted_lamps.push((i, color.map(f32::to_bits)));
+                let mut data = l.data;
+                data.color[3] = level(i, l);
+                self.transmitted_lamps.push((i, data));
                 push(&mut ix, &self.master_indices, l);
             }
         }

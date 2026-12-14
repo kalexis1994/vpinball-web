@@ -110,11 +110,24 @@ struct Inputs {
     moving_geometry: Option<wgpu::Buffer>,
 }
 
+#[derive(Default, Clone, Copy)]
+pub struct ReflectionStats {
+    pub reused: u32,
+    pub partial: u32,
+    pub full: u32,
+    pub msaa_discards: u32,
+    pub global_lighting: u32,
+    pub transmission: u32,
+    pub light_passes_reused: u32,
+}
+
 #[derive(Default)]
 pub(crate) struct ReflectionCache {
     bypass: bool,
+    full_streak: u8,
     previous: Option<Inputs>,
-    transmission: Vec<(usize, [u32; 4])>,
+    transmission: Vec<(usize, crate::lights::GpuLight)>,
+    pub stats: ReflectionStats,
     batches: Vec<Rect>,
     parts: Vec<(Option<(Mat4, u32)>, Rect)>,
     changed_images: HashSet<String>,
@@ -128,6 +141,7 @@ impl ReflectionCache {
 
     pub fn invalidate(&mut self) {
         self.previous = None;
+        self.full_streak = 0;
     }
     pub fn texture_changed(&mut self, name: &str) {
         self.changed_images.insert(name.to_owned());
@@ -143,8 +157,9 @@ impl ReflectionCache {
         dynamic: Option<&DynamicParts>,
         lights: &Lights,
         frame: GpuFrame,
-    ) {
+    ) -> bool {
         if self.bypass {
+            self.stats.full += 1;
             let (color, resolve) = post.reflection_color();
             crate::pass::draw_reflection(
                 encoder,
@@ -155,7 +170,7 @@ impl ReflectionCache {
                 scene,
                 dynamic,
             );
-            return;
+            return true;
         }
         let size = post.reflection_size();
         let full = Rect::full(size);
@@ -184,6 +199,13 @@ impl ReflectionCache {
             self.parts.clear();
         }
         if reset {
+            if !reproject && let Some(old) = &self.previous {
+                if old.frame != frame {
+                    self.stats.global_lighting += 1;
+                } else if self.transmission != lights.transmitted_lamps {
+                    self.stats.transmission += 1;
+                }
+            }
             damage = full;
             self.previous = Some(inputs);
             self.transmission.clone_from(&lights.transmitted_lamps);
@@ -213,7 +235,32 @@ impl ReflectionCache {
             }
         }
         if damage.empty() {
-            return;
+            self.stats.reused += 1;
+            return false;
+        }
+        let (color, resolve) = post.reflection_color();
+        // When global illumination animates continuously, storing every MSAA
+        // sample after resolving is wasted bandwidth. The resolved texture is
+        // always kept, so an unchanged frame above can still reuse it. Restore
+        // all samples once before resuming scissored draws.
+        const DISCARD_AFTER: u8 = 3;
+        let restore = resolve.is_some() && self.full_streak >= DISCARD_AFTER;
+        self.full_streak = if damage == full {
+            self.full_streak.saturating_add(1)
+        } else {
+            0
+        };
+        let discard = resolve.is_some() && self.full_streak >= DISCARD_AFTER;
+        if restore {
+            damage = full;
+        }
+        if discard {
+            self.stats.msaa_discards += 1;
+        }
+        if damage == full {
+            self.stats.full += 1;
+        } else {
+            self.stats.partial += 1;
         }
         let scissor = (damage != full).then(|| {
             [
@@ -223,7 +270,6 @@ impl ReflectionCache {
                 damage.bottom - damage.top,
             ]
         });
-        let (color, resolve) = post.reflection_color();
         crate::pass::reflection_pass(
             encoder,
             color,
@@ -233,10 +279,11 @@ impl ReflectionCache {
             scene,
             dynamic,
             scissor,
-            |b| scissor.is_none() || self.batches[b.binding].intersects(damage),
-            |i| scissor.is_none() || self.parts[i].1.intersects(damage),
-            true,
+            |b| self.batches[b.binding].intersects(damage),
+            |i| self.parts[i].1.intersects(damage),
+            !discard,
         );
+        true
     }
 }
 

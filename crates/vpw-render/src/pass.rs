@@ -49,6 +49,10 @@ pub fn draw_lights_only(
 ) {
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("vpw-transmitted-light"),
+        timestamp_writes: crate::timing::stamps(
+            pipeline.timer.as_ref(),
+            crate::timing::Stage::Lights,
+        ),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
             view: target,
             depth_slice: None,
@@ -101,8 +105,8 @@ pub fn draw_reflection(
     );
 }
 
-/// A live probe keeps its multisample color and depth between frames. A partial
-/// pass clears both inside the scissor and replays the original draw order.
+/// Only color survives. Each partial pass replays every depth contributor
+/// inside the scissor, and depth outside it is never read.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn reflection_pass(
     encoder: &mut wgpu::CommandEncoder,
@@ -119,6 +123,10 @@ pub(crate) fn reflection_pass(
 ) {
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("vpw-reflection"),
+        timestamp_writes: crate::timing::stamps(
+            pipeline.timer.as_ref(),
+            crate::timing::Stage::Reflection,
+        ),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
             view: color,
             depth_slice: None,
@@ -143,12 +151,8 @@ pub(crate) fn reflection_pass(
         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
             view: depth,
             depth_ops: Some(wgpu::Operations {
-                load: if scissor.is_some() {
-                    wgpu::LoadOp::Load
-                } else {
-                    wgpu::LoadOp::Clear(1.0)
-                },
-                store: wgpu::StoreOp::Store,
+                load: wgpu::LoadOp::Clear(1.0),
+                store: wgpu::StoreOp::Discard,
             }),
             stencil_ops: None,
         }),
@@ -266,6 +270,10 @@ pub fn draw_full(
 ) {
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("vpw-table"),
+        timestamp_writes: crate::timing::stamps(
+            pipeline.timer.as_ref(),
+            crate::timing::Stage::Scene,
+        ),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
             view: color,
             depth_slice: None,
@@ -282,7 +290,7 @@ pub fn draw_full(
             view: depth,
             depth_ops: Some(wgpu::Operations {
                 load: wgpu::LoadOp::Clear(1.0),
-                store: wgpu::StoreOp::Store,
+                store: wgpu::StoreOp::Discard,
             }),
             stencil_ops: None,
         }),

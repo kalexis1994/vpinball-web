@@ -83,6 +83,11 @@ struct FrameStats {
     /// window, and the average from the window that just closed. The number a
     /// rendering change has to answer to: fps saturates at the display's
     /// refresh and hides everything below it.
+    step_ms_sum: f64,
+    sync_ms_sum: f64,
+    step_ms_avg: f64,
+    sync_ms_avg: f64,
+    reflections: vpw_render::ReflectionStats,
     render_ms_sum: f64,
     render_ms_avg: f64,
     /// Seconds reported since the last loud one. Every tenth window speaks at
@@ -92,9 +97,19 @@ struct FrameStats {
 
 impl FrameStats {
     /// Accumulates and, once per second, returns (fps, ticks/s) and resets.
-    fn tick(&mut self, now_ms: f64, ticks: u32, sound: u64, render_ms: f32) -> Option<(f64, f64)> {
+    fn tick(
+        &mut self,
+        now_ms: f64,
+        ticks: u32,
+        sound: u64,
+        step_ms: f32,
+        sync_ms: f32,
+        render_ms: f32,
+    ) -> Option<(f64, f64)> {
         self.frames += 1;
         self.physics_ticks += u64::from(ticks);
+        self.step_ms_sum += f64::from(step_ms);
+        self.sync_ms_sum += f64::from(sync_ms);
         self.render_ms_sum += f64::from(render_ms);
         if self.window_start_ms == 0.0 {
             self.window_start_ms = now_ms;
@@ -108,6 +123,8 @@ impl FrameStats {
         self.last_fps = f64::from(self.frames) / elapsed;
         self.last_tps = self.physics_ticks as f64 / elapsed;
         self.sound_rate = sound.saturating_sub(self.sound_at) as f64 / elapsed;
+        self.step_ms_avg = std::mem::take(&mut self.step_ms_sum) / f64::from(self.frames);
+        self.sync_ms_avg = std::mem::take(&mut self.sync_ms_sum) / f64::from(self.frames);
         self.render_ms_avg = self.render_ms_sum / f64::from(self.frames.max(1));
         self.render_ms_sum = 0.0;
         self.sound_at = sound;
@@ -491,7 +508,11 @@ impl Player {
             .table
             .as_ref()
             .map_or(0, |t| t.machine().sound_stats().1);
-        if let Some((fps, tps)) = self.stats.tick(now_ms, ticks, made, render_ms) {
+        if let Some((fps, tps)) = self
+            .stats
+            .tick(now_ms, ticks, made, step_ms, sync_ms, render_ms)
+        {
+            self.stats.reflections = self.renderer.take_reflection_stats();
             self.govern();
             // The HUD reads these numbers through `loopStats`; the console
             // copy lives behind Chrome's Verbose switch, a pulse every ten
@@ -1416,6 +1437,42 @@ pub struct SceneStats {
 /// Frames per second, physics ticks per second, and the state of the game.
 #[wasm_bindgen]
 pub struct LoopStats {
+    #[wasm_bindgen(js_name = stepMs, readonly)]
+    pub step_ms: f64,
+    #[wasm_bindgen(js_name = syncMs, readonly)]
+    pub sync_ms: f64,
+    #[wasm_bindgen(js_name = renderMs, readonly)]
+    pub render_ms: f64,
+    #[wasm_bindgen(js_name = sceneWidth, readonly)]
+    pub scene_width: u32,
+    #[wasm_bindgen(js_name = sceneHeight, readonly)]
+    pub scene_height: u32,
+    #[wasm_bindgen(js_name = msaa, readonly)]
+    pub msaa: u32,
+    #[wasm_bindgen(js_name = transient, readonly)]
+    pub transient: bool,
+    #[wasm_bindgen(js_name = gpuMs, readonly)]
+    pub gpu_ms: Option<f32>,
+    #[wasm_bindgen(js_name = gpuSceneMs, readonly)]
+    pub gpu_scene_ms: Option<f32>,
+    #[wasm_bindgen(js_name = gpuReflectionMs, readonly)]
+    pub gpu_reflection_ms: Option<f32>,
+    #[wasm_bindgen(js_name = gpuPostMs, readonly)]
+    pub gpu_post_ms: Option<f32>,
+    #[wasm_bindgen(js_name = reflectionReused, readonly)]
+    pub reflection_reused: u32,
+    #[wasm_bindgen(js_name = reflectionPartial, readonly)]
+    pub reflection_partial: u32,
+    #[wasm_bindgen(js_name = reflectionFull, readonly)]
+    pub reflection_full: u32,
+    #[wasm_bindgen(js_name = mirrorDiscards, readonly)]
+    pub mirror_discards: u32,
+    #[wasm_bindgen(js_name = reflectionLighting, readonly)]
+    pub reflection_lighting: u32,
+    #[wasm_bindgen(js_name = reflectionTransmission, readonly)]
+    pub reflection_transmission: u32,
+    #[wasm_bindgen(js_name = lightsReused, readonly)]
+    pub lights_reused: u32,
     #[wasm_bindgen(readonly)]
     pub fps: f64,
     #[wasm_bindgen(js_name = physicsTicksPerSecond, readonly)]
@@ -1527,7 +1584,27 @@ pub fn loop_stats() -> Option<LoopStats> {
         {
             let s = &player.stats;
             let hud = player.table.as_ref().map(hud_of);
+            let gpu = player.renderer.gpu_times();
+            let (width, height) = player.renderer.scene_size();
             LoopStats {
+                step_ms: s.step_ms_avg,
+                sync_ms: s.sync_ms_avg,
+                render_ms: s.render_ms_avg,
+                scene_width: width,
+                scene_height: height,
+                msaa: player.renderer.samples(),
+                transient: player.renderer.transient_attachments(),
+                gpu_ms: gpu.map(|t| t.total_ms),
+                gpu_scene_ms: gpu.map(|t| t.scene_ms),
+                gpu_reflection_ms: gpu.map(|t| t.reflection_ms),
+                gpu_post_ms: gpu.map(|t| t.post_ms),
+                reflection_reused: s.reflections.reused,
+                reflection_partial: s.reflections.partial,
+                reflection_full: s.reflections.full,
+                mirror_discards: s.reflections.msaa_discards,
+                reflection_lighting: s.reflections.global_lighting,
+                reflection_transmission: s.reflections.transmission,
+                lights_reused: s.reflections.light_passes_reused,
                 fps: s.last_fps,
                 tps: s.last_tps,
                 balls: hud.map_or(0, |h| h.balls),
@@ -2183,6 +2260,12 @@ pub fn stop_table() {
 #[wasm_bindgen(js_name = setReflectionCache)]
 pub fn set_reflection_cache(enabled: bool) {
     with_player(|player| player.renderer.set_reflection_cache_enabled(enabled));
+}
+
+/// Only allocate GPU queries while the user is measuring.
+#[wasm_bindgen(js_name = setPerformanceMonitor)]
+pub fn set_performance_monitor(enabled: bool) {
+    with_player(|player| player.renderer.set_performance_monitor(enabled));
 }
 
 /// Switches the resolution governor. Off, the ladder snaps back to full

@@ -22,6 +22,7 @@ import {
   setFlat,
   setMix,
   setPaused,
+  setPerformanceMonitor,
   stopTable,
   setTelemetry,
   startPlayer,
@@ -116,6 +117,13 @@ export function Player({ table, title, source, rom, onExit }: Props) {
   }));
   /** Whether the pause menu is up, which is also whether the game is held. */
   const [paused, setPaused_] = useState(false);
+  const [monitor, setMonitor] = useState(() => new URLSearchParams(window.location.search).get('perf') === '1');
+  useEffect(() => {
+    if (phase !== 'ready') return;
+    void setPerformanceMonitor(monitor);
+    if (monitor) return () => { void setPerformanceMonitor(false); };
+  }, [phase, monitor]);
+
   const narrow = useNarrow();
   const docked = dockedAt(view, narrow, score.dock);
 
@@ -359,7 +367,8 @@ export function Player({ table, title, source, rom, onExit }: Props) {
         {/* The numbers only appear when they are news: the table tilted, or the
             physics is falling behind and the game is running in slow motion.
             The rest of the time a playfield is better with nothing on it. */}
-        {loop && (loop.tilt || loop.tps < 900 || loop.fps < 50) && <LoopBadge loop={loop} />}
+        {loop && (loop.tilt || (!monitor && (loop.tps < 900 || loop.fps < 50))) && <LoopBadge loop={loop} />}
+        {monitor && loop && !paused && <PerformanceMonitor loop={loop} />}
         {loop && !loop.romRunning && firmware && firmware.status !== 'none' && (
           <NoMachine wanted={firmware.name} />
         )}
@@ -402,6 +411,9 @@ export function Player({ table, title, source, rom, onExit }: Props) {
             <div className="pause-actions">
               <button className="btn btn-primary" onClick={() => setPaused_(false)} autoFocus>
                 Resume
+              </button>
+              <button className="btn" aria-pressed={monitor} onClick={() => setMonitor((on) => !on)}>
+                Performance monitor · {monitor ? 'On' : 'Off'}
               </button>
               <button
                 className="btn"
@@ -570,6 +582,22 @@ function NoMachine({ wanted }: { wanted: string | null }) {
         <span>This table did not say which ROM it needs.</span>
       )}
     </div>
+  );
+}
+
+function PerformanceMonitor({ loop: l }: { loop: Loop }) {
+  const ms = (value?: number) => value?.toFixed(1) ?? '—';
+  const cpu = l.stepMs + l.syncMs + l.renderMs;
+  return (
+    <aside className="perf-monitor" aria-label="Performance monitor">
+      <strong>{Math.round(l.fps)} fps · {Math.round(l.tps)} Hz physics · Q{l.qualityTier}</strong>
+      <div>{l.sceneWidth}×{l.sceneHeight} · {l.msaa}× MSAA · transient {l.transient ? 'on' : 'off'}</div>
+      <div>CPU {ms(cpu)} ms · game {ms(l.stepMs)} · sync {ms(l.syncMs)} · draw {ms(l.renderMs)}</div>
+      <div>GPU {ms(l.gpuMs)} ms · scene {ms(l.gpuSceneMs)} · mirror {ms(l.gpuReflectionMs)} · post {ms(l.gpuPostMs)}</div>
+      <div>Mirror · {l.reflectionFull} full · {l.reflectionPartial} partial · {l.reflectionReused} reused</div>
+      <div>Full · {l.reflectionLighting} global · {l.reflectionTransmission} lamps</div>
+      <div>{l.mirrorDiscards} MSAA discards · {l.lightsReused} light maps reused</div>
+    </aside>
   );
 }
 

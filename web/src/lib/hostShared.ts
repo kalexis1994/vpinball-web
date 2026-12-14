@@ -24,6 +24,24 @@ export interface SceneStats {
 
 /** What the HUD shows: the loop's numbers plus the state of the game. */
 export interface Loop {
+  stepMs: number;
+  syncMs: number;
+  renderMs: number;
+  sceneWidth: number;
+  sceneHeight: number;
+  msaa: number;
+  transient: boolean;
+  gpuMs: number | undefined;
+  gpuSceneMs: number | undefined;
+  gpuReflectionMs: number | undefined;
+  gpuPostMs: number | undefined;
+  reflectionReused: number;
+  reflectionPartial: number;
+  reflectionFull: number;
+  mirrorDiscards: number;
+  reflectionLighting: number;
+  reflectionTransmission: number;
+  lightsReused: number;
   fps: number;
   /** Physics ticks per second. The target is 1000. */
   tps: number;
@@ -69,6 +87,24 @@ export function sceneStats(s: Wasm.SceneStats): SceneStats {
 /** Flattens the loop's answer and frees the wasm-side struct. */
 export function loopStats(l: Wasm.LoopStats): Loop {
   const out = {
+    stepMs: l.stepMs,
+    syncMs: l.syncMs,
+    renderMs: l.renderMs,
+    sceneWidth: l.sceneWidth,
+    sceneHeight: l.sceneHeight,
+    msaa: l.msaa,
+    transient: l.transient,
+    gpuMs: l.gpuMs,
+    gpuSceneMs: l.gpuSceneMs,
+    gpuReflectionMs: l.gpuReflectionMs,
+    gpuPostMs: l.gpuPostMs,
+    reflectionReused: l.reflectionReused,
+    reflectionPartial: l.reflectionPartial,
+    reflectionFull: l.reflectionFull,
+    mirrorDiscards: l.mirrorDiscards,
+    reflectionLighting: l.reflectionLighting,
+    reflectionTransmission: l.reflectionTransmission,
+    lightsReused: l.lightsReused,
     fps: l.fps,
     tps: l.physicsTicksPerSecond,
     balls: l.balls,

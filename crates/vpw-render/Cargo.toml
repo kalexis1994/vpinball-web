@@ -23,8 +23,7 @@ vpw-table = { version = "0.1.0", path = "../vpw-table" }
 # exists to load — but worth knowing before adding anything else this size.
 wgpu = { version = "30.0.0", features = ["webgl"] }
 
-# Only for reading the `VPW_FORCE_WEBGL` override off the global scope; the
-# renderer itself has no other business with JS.
+# Read the WebGL override and transient attachment support in windows and workers.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = "0.3.104"
 wasm-bindgen = "0.2.127"
