@@ -699,17 +699,37 @@ pub struct HitTriangle {
     pub material: Material,
 }
 
-/// How short the un-normalised normal may be before the triangle is thrown
-/// away. `collideex.cpp:812`, where the original notes it is a precision guard
-/// and that it depends on the unit system.
-const DEGENERATE: f32 = 0.01;
+/// Minimum altitude in VP units (VPX C_THIN_TRIANGLE_HEIGHT).
+const THIN_TRIANGLE_HEIGHT: f64 = 0.05;
 
 impl HitTriangle {
     /// Builds the triangle, or `None` if it is too thin to test reliably.
     pub fn new(verts: [Vec3; 3], material: Material) -> Option<Self> {
-        let n = (verts[2] - verts[0]).cross(verts[1] - verts[0]);
+        Self::for_profile(verts, material, crate::PhysicsProfile::default())
+    }
+
+    /// VPX 10.9 measures the shortest altitude, not the area. A long,
+    /// narrow triangle can have substantial area and an unreliable normal.
+    pub fn for_profile(
+        verts: [Vec3; 3],
+        material: Material,
+        profile: crate::PhysicsProfile,
+    ) -> Option<Self> {
+        let e0 = verts[2] - verts[0];
+        let e1 = verts[1] - verts[0];
+        let n = e0.cross(e1);
         let ls = n.length_squared();
-        if ls < DEGENERATE {
+        let degenerate = match profile {
+            crate::PhysicsProfile::V10_8 => ls == 0.0,
+            crate::PhysicsProfile::V10_9 => {
+                let longest_sq = e0
+                    .length_squared()
+                    .max(e1.length_squared())
+                    .max((verts[2] - verts[1]).length_squared());
+                ls <= (THIN_TRIANGLE_HEIGHT * THIN_TRIANGLE_HEIGHT) as f32 * longest_sq
+            }
+        };
+        if !ls.is_finite() || degenerate {
             return None;
         }
         Some(Self {
@@ -782,7 +802,7 @@ impl HitTriangle {
         let inv = 1.0 / (d00 * d11 - d01 * d01);
         let u = (d11 * d02 - d01 * d12) * inv;
         let v = (d00 * d12 - d01 * d02) * inv;
-        if u < 0.0 || v < 0.0 || u + v > 1.0 {
+        if !(u >= 0.0 && v >= 0.0 && u + v <= 1.0) {
             return None;
         }
 
@@ -952,6 +972,9 @@ impl HitLineZ {
             if bnv.abs() <= C_CONTACTVEL {
                 is_contact = true;
                 0.0
+            } else if ball.physics_profile == crate::PhysicsProfile::V10_9 {
+                // An approaching ball already inside the edge must hit now.
+                (-bnd / bnv).max(0.0)
             } else {
                 -bnd / bnv
             }
@@ -1008,19 +1031,6 @@ pub struct HitLine3D {
     to_upright: Mat3,
     upright: HitLineZ,
     bbox: Aabb,
-    /// The pass direction this seam inherits, when it seals one-sided floors.
-    ///
-    /// A ramp's floor answers only from its front: a ball rising from
-    /// underneath passes through and lands on top, and vertical up-kickers
-    /// are built on exactly that (`collideex.cpp:838`; the ramp builder says
-    /// where). The joints that seal the seams between those triangles exist
-    /// for the ball rolling **on** them — a fold must not be a gap — but as
-    /// plain cylinders they answer from every side, so the one route the
-    /// floors leave open is fenced by their own stitching: South Park's
-    /// SuperVUK fires the ball up under the wireform's mouth and it clatters
-    /// off the entry seam instead of rising through. A seam carrying its
-    /// floors' normal refuses only what the floors refuse.
-    pass_up: Option<Vec3>,
 }
 
 impl HitLine3D {
@@ -1060,14 +1070,7 @@ impl HitLine3D {
                 min: v1.min(v2),
                 max: v1.max(v2),
             },
-            pass_up: None,
         })
-    }
-
-    /// Marks this line as the seam of one-sided floors facing `up`.
-    pub fn sealing(mut self, up: Vec3) -> Self {
-        self.pass_up = Some(up);
-        self
     }
 
     pub fn material(&self) -> &Material {
@@ -1079,14 +1082,6 @@ impl HitLine3D {
     }
 
     pub fn hit_test(&self, ball: &Ball, dtime: f32) -> Option<CollisionEvent> {
-        // A seam is passable exactly where its floors are: a triangle takes
-        // no ball moving along its normal (`collideex.cpp:838`, the receding
-        // test), so neither does the stitching between two of them.
-        if let Some(up) = self.pass_up
-            && up.dot(ball.vel) > C_CONTACTVEL
-        {
-            return None;
-        }
         let mut upright_ball = ball.clone();
         upright_ball.pos = self.to_upright * ball.pos;
         upright_ball.vel = self.to_upright * ball.vel;

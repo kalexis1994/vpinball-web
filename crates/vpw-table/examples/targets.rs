@@ -34,7 +34,7 @@ fn main() {
         }
     }
 
-    let collision = vpw_table::physics::build_with_owners(&vpx);
+    let collision = vpw_table::physics::build_for_profile(&vpx, vpw_table::physics_profile(&bytes));
     let mut tris = 0;
     let mut on_targets = 0;
     for (i, s) in collision.shapes.iter().enumerate() {

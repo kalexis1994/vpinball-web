@@ -423,7 +423,7 @@ impl Game {
                 )
             })
             .collect();
-        let collision = vpw_table::physics::build_with_owners(vpx);
+        let collision = vpw_table::physics::build_for_profile(vpx, scene.physics.profile);
 
         // The table's own slope and its own gravity, not the maximum and a
         // constant. See `vpw_table::geometry::TablePhysics`: a table gives a

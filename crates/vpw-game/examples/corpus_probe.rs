@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use vpw_game::controller::RomSource;
 use vpw_game::{AUDIO_RATE, Game, LibraryDir, Resources};
 use vpw_math::Vec3;
+use vpw_physics::PhysicsProfile;
 use vpw_physics::ball::Ball;
 use vpw_table::geometry::Mesh;
 use vpw_table::rom::RomRequirement;
@@ -120,6 +121,7 @@ fn targets(game: &Game, table: &vpin::vpx::VPX) -> Vec<(usize, Vec3, Vec3)> {
 
 #[derive(Default)]
 struct Observation {
+    shot_preroll_ms: u32,
     probe_releases: Vec<usize>,
     audio_peak: f32,
     switch_bits: u64,
@@ -223,11 +225,32 @@ fn shoot_until_clear(
     let (_, entry, velocity) = shot;
     let mut ball = Ball::new(entry, 25.0);
     ball.vel = velocity;
+    // Let the table's velocity tracker see the new ID before a point-blank
+    // shot. Hold only this probe outside the cabinet for one timer interval.
+    if obs.shot_preroll_ms > 0 {
+        ball.locked = true;
+        ball.pos = Vec3::new(-1000.0, -1000.0, 25.0);
+    }
     let id = {
         let mut engine = game.engine.borrow_mut();
         let slot = engine.add_ball(ball);
         engine.balls[slot].id
     };
+    if obs.shot_preroll_ms > 0 {
+        for _ in 0..obs.shot_preroll_ms {
+            obs.tick(game, *tick, rest)?;
+            *tick += 1;
+        }
+        let mut engine = game.engine.borrow_mut();
+        let ball = engine
+            .balls
+            .iter_mut()
+            .find(|b| b.id == id)
+            .ok_or("lost probe during pre-roll")?;
+        ball.pos = entry;
+        ball.vel = velocity;
+        ball.locked = false;
+    }
     let mut switches = 0;
     for elapsed in 0..240 {
         // Preserve the 40 ms sweep. On a retry, allow a longer crossing.
@@ -337,11 +360,14 @@ fn probe(
     seconds: u32,
     log: &Recorder,
     circus: bool,
+    override_profile: Option<PhysicsProfile>,
 ) -> Result<Value, String> {
     eprintln!("parse");
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let (vpx, mut scene) = vpw_table::read_for_play(&bytes).map_err(|e| e.to_string())?;
     drop(bytes);
+    let file_profile = scene.physics.profile;
+    scene.physics.profile = override_profile.unwrap_or(file_profile);
     let script = &vpx.gamedata.code.string;
     let rom = vpw_table::rom::detect(script);
     let rom_file = rom.zip_file_name();
@@ -460,6 +486,16 @@ fn probe(
     let gameplay_errors = log.0.lock().unwrap().errors.clone();
     let mut attempted = BTreeSet::new();
     let shots = targets(&game, &vpx);
+    // Circus's STCheckHit indexes arrays populated by GameTimer's CoR.Update.
+    if circus {
+        obs.shot_preroll_ms = game
+            .armed_timers()
+            .into_iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("GameTimer"))
+            .ok_or("Circus GameTimer is not armed")?
+            .1
+            .ceil() as u32;
+    }
     let rotor = if circus {
         Some(circus_rotor(&mut game, &shots, &mut obs, &mut tick, &rest)?)
     } else {
@@ -532,6 +568,7 @@ fn probe(
         .filter(|(i, _)| !bound.contains(i))
         .map(|(i, item)| json!({"index":i, "kind":item.type_name(), "name":item.name()}))
         .collect();
+    let active_profile = game.engine.borrow().physics_profile();
     let board = game.machine();
     let requested = dirs.requests.borrow();
     let board_required = !matches!(rom, RomRequirement::NotNeeded) || !requested.is_empty();
@@ -557,7 +594,8 @@ fn probe(
         "output_changes": obs.output_changes, "checkpoints": checkpoints,
         "rom_present": present, "machine_running": board.is_running(), "ticks": tick,
         "probe_release_items": obs.probe_releases, "trigger_retries":extra_shots, "retry_handlers": trace.events.difference(&first_pass).collect::<Vec<_>>(),
-        "physics_profile": scene.physics.profile.label(), "source_items": vpx.gameitems.len(), "static_meshes": scene.meshes.len(), "animated_meshes": rest.len(),
+        "file_physics_profile": file_profile.label(),
+        "physics_profile": active_profile.label(), "source_items": vpx.gameitems.len(), "static_meshes": scene.meshes.len(), "animated_meshes": rest.len(),
         "moved_meshes": obs.moving_parts.len(), "parts": parts, "unbound_items":unbound, "completed_part_handlers": trace.events,
         "audio_peak": obs.audio_peak, "sound_requests": obs.sound_requests, "max_balls": obs.max_balls,
         "start_switches": (1..=64).filter(|n| start_edges & (1u64 << (n - 1)) != 0).collect::<Vec<_>>(),
@@ -581,7 +619,16 @@ fn main() {
         .unwrap();
     let mut dirs = RomDirs::default();
     let mut circus = false;
-    for dir in args {
+    let mut profile = None;
+    while let Some(dir) = args.next() {
+        if dir == "--physics-profile" {
+            profile = Some(match args.next().as_deref().and_then(|s| s.to_str()) {
+                Some("10.8") => PhysicsProfile::V10_8,
+                Some("10.9") => PhysicsProfile::V10_9,
+                _ => panic!("expected --physics-profile 10.8 or 10.9"),
+            });
+            continue;
+        }
         if dir == "--circus-rotor" {
             circus = true;
             continue;
@@ -591,8 +638,16 @@ fn main() {
     let recorder = Box::leak(Box::new(Recorder(Mutex::default())));
     log::set_logger(recorder).unwrap();
     log::set_max_level(log::LevelFilter::Trace);
-    let result = probe(&path, scripts, Rc::new(dirs), seconds, recorder, circus)
-        .unwrap_or_else(|e| json!({"status":"failed", "error": e}));
+    let result = probe(
+        &path,
+        scripts,
+        Rc::new(dirs),
+        seconds,
+        recorder,
+        circus,
+        profile,
+    )
+    .unwrap_or_else(|e| json!({"status":"failed", "error": e}));
     println!("{result}");
     if result["status"] != "passed" {
         std::process::exit(1);

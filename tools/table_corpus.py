@@ -59,6 +59,8 @@ def candidates(roots):
 
 def run_probe(executable, path, args, contract):
     command = [executable, path, args.scripts, str(args.seconds), *args.roms]
+    if args.physics_profile:
+        command.extend(["--physics-profile", args.physics_profile])
     if contract.get("scenario") == "circus_rotor":
         command.append("--circus-rotor")
     try:
@@ -72,6 +74,9 @@ def run_probe(executable, path, args, contract):
             raise ValueError("unexpected exit code")
     except (IndexError, KeyError, TypeError, ValueError):
         result = {"status": "failed", "error": f"probe exited with code {proc.returncode}"}
+    if (result["status"] == "passed" and args.physics_profile
+            and result.get("physics_profile") != args.physics_profile):
+        result.update(status="failed", error="probe did not apply requested physics profile")
     if result["status"] != "passed":
         result["diagnostic"] = proc.stderr[-4096:].strip()
     return result
@@ -132,7 +137,11 @@ def main():
     parser.add_argument("--baseline", type=Path, help="compare with an earlier report for the same corpus and duration")
     parser.add_argument("--browser", action="store_true", help="also import and play each running ROM pair in Chromium")
     parser.add_argument("--release", action="store_true", help="use the Cargo release profile")
+    parser.add_argument("--physics-profile", choices=("10.8", "10.9"),
+                        help="override the native probe's physics without changing the VPX or its contracts")
     args = parser.parse_args()
+    if args.physics_profile and args.browser:
+        parser.error("the browser always uses the profile stored in the table, run the override separately")
     for path in args.roots:
         if not path.exists():
             parser.error(f"missing input: {path}")

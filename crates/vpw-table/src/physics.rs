@@ -3,7 +3,7 @@
 //! What is drawn and what stops the ball **are not the same thing**, and the
 //! original keeps them separate on purpose: a wall's visual geometry is
 //! textured quads, and its collision geometry is segments, corners and a lid. A
-//! wire ramp is drawn as tubes and collides as two walls.
+//! wire ramp is drawn as tubes and collides as a floor and two walls.
 //!
 //! This module builds the second one. Port of each piece's `PhysicSetup`.
 
@@ -13,6 +13,7 @@ use vpin::vpx::VPX;
 use vpin::vpx::gameitem::GameItemEnum;
 use vpin::vpx::gameitem::trigger::TriggerShape;
 use vpw_math::{Quat, Vec2, Vec3};
+use vpw_physics::PhysicsProfile;
 use vpw_physics::collision::Material as PhysMaterial;
 use vpw_physics::constants::PHYS_SKIN;
 use vpw_physics::engine::Shape;
@@ -124,7 +125,7 @@ fn find_material(vpx: &VPX, name: &str) -> PhysMaterial {
 /// becomes many shapes — a wall is a ring of segments plus a joint at every
 /// corner plus a lid — so "the ball hit shape 1174" says nothing on its own.
 /// `owners[i]` is the index into `vpx.gameitems` that produced shape `i`, or
-/// `None` for the two the table itself owns: the playfield and the glass.
+/// `None` for the playfield, glass and cabinet, which belong to the table.
 pub struct Collision {
     pub shapes: Vec<Shape>,
     pub owners: Vec<Option<usize>>,
@@ -151,6 +152,11 @@ pub fn build(vpx: &VPX) -> Vec<Shape> {
 
 /// The same, keeping track of which game item produced each shape.
 pub fn build_with_owners(vpx: &VPX) -> Collision {
+    build_for_profile(vpx, PhysicsProfile::default())
+}
+
+/// Use the same profile as the engine. The parsed VPX alone lacks PHPR.
+pub fn build_for_profile(vpx: &VPX, profile: PhysicsProfile) -> Collision {
     let g = &vpx.gamedata;
     let mut shapes = Vec::new();
 
@@ -162,12 +168,27 @@ pub fn build_with_owners(vpx: &VPX) -> Collision {
         material: pf,
     }));
 
-    // The glass on top, facing down, so the ball does not escape upwards on a
-    // very steep ramp. The height of the top edge works as a reference.
-    let height = g.glass_top_height.max(100.0);
+    // The glass plane and the upper edges of the cabinet share both heights.
+    // Older files have just the top height. Keep malformed tables playable.
+    let (l, r, t, b) = (g.left, g.right, g.top, g.bottom);
+    let glass_top = if g.glass_top_height.is_finite() && g.glass_top_height > 0.0 {
+        g.glass_top_height
+    } else {
+        100.0
+    };
+    let glass_bottom = g
+        .glass_bottom_height
+        .filter(|z| z.is_finite() && *z > 0.0)
+        .unwrap_or(glass_top);
+    let low = glass_top.min(glass_bottom);
+    let normal = if b > t {
+        Vec3::new(0.0, glass_bottom - glass_top, t - b).normalize()
+    } else {
+        -Vec3::Z
+    };
     shapes.push(Shape::Plane(HitPlane {
-        normal: -Vec3::Z,
-        d: -height,
+        normal,
+        d: normal.dot(Vec3::new(0.0, t, glass_top)),
         material: PhysMaterial {
             elasticity: 0.2,
             friction: 0.3,
@@ -175,32 +196,32 @@ pub fn build_with_owners(vpx: &VPX) -> Collision {
         },
     }));
 
-    // The cabinet's four sides (`PhysicsEngine.cpp:174-178`).
-    //
-    // These are the outermost thing on the table and the only colliders the
-    // original builds without a game item behind them — its own comment says
-    // so. A table normally draws its own perimeter well inside them, which is
-    // why leaving them out is invisible until the day a ball gets past that
-    // perimeter: then there is nothing at all between it and the edge of the
-    // world.
-    //
-    // The winding is the original's, vertex for vertex, because a `LineSeg` is
-    // one-sided and reversing a pair would face it out of the cabinet instead
-    // of into it. The top and bottom edges are the far and near ends of the
-    // playfield, and take the glass height at their own end.
-    let (l, r, t, b) = (g.left, g.right, g.top, g.bottom);
-    let glass_top = g.glass_top_height;
-    // Before Visual Pinball 10.8 the glass was horizontal and the file has no
-    // second height; `pintable.cpp:2019-2022` copies the top down over it.
-    let glass_bottom = g.glass_bottom_height.unwrap_or(glass_top);
+    // VPX PhysicsEngine: rectangles up to the low end plus one inward-facing
+    // wedge on each side where the glass rises. Both profiles use these.
     let cabinet = PhysMaterial::default();
     for (v1, v2, z_high) in [
-        (Vec2::new(r, t), Vec2::new(r, b), glass_top),
-        (Vec2::new(l, b), Vec2::new(l, t), glass_bottom),
+        (Vec2::new(r, t), Vec2::new(r, b), low),
+        (Vec2::new(l, b), Vec2::new(l, t), low),
         (Vec2::new(r, b), Vec2::new(l, b), glass_bottom),
         (Vec2::new(l, t), Vec2::new(r, t), glass_top),
     ] {
         shapes.push(Shape::Line(LineSeg::new(v1, v2, 0.0, z_high, cabinet)));
+    }
+    if glass_top != glass_bottom {
+        let high_y = if glass_top > glass_bottom { t } else { b };
+        for x in [l, r] {
+            let mut verts = [
+                Vec3::new(x, t, low),
+                Vec3::new(x, b, low),
+                Vec3::new(x, high_y, glass_top.max(glass_bottom)),
+            ];
+            if x == l {
+                verts.swap(1, 2);
+            }
+            if let Some(tri) = HitTriangle::for_profile(verts, cabinet, profile) {
+                shapes.push(Shape::Triangle(tri));
+            }
+        }
     }
 
     // The playfield, the glass and the cabinet belong to the table, not to any
@@ -211,7 +232,7 @@ pub fn build_with_owners(vpx: &VPX) -> Collision {
         let before = shapes.len();
         match item {
             GameItemEnum::Wall(w) => wall(w, vpx, &mut shapes),
-            GameItemEnum::Ramp(r) => ramp(r, vpx, &mut shapes),
+            GameItemEnum::Ramp(r) => ramp(r, vpx, profile, &mut shapes),
             GameItemEnum::Rubber(r) => rubber(r, vpx, &mut shapes),
             GameItemEnum::Bumper(b) => bumper(b, vpx, &mut shapes),
             GameItemEnum::Kicker(k) => kicker(k, vpx, &mut shapes),
@@ -985,7 +1006,7 @@ fn plunger(p: &vpin::vpx::gameitem::plunger::Plunger, vpx: &VPX, out: &mut Vec<S
     })));
 }
 
-/// A ramp's collision (`Ramp::PhysicSetup`, `ramp.cpp:538`).
+/// A ramp's collision (`Ramp::PhysicSetup` in `ramp.cpp`).
 ///
 /// A ramp is the one part of a table that a ball travels **on** rather than
 /// bounces off, and it is the reason a launch lane works: F-14's shooter lane
@@ -998,15 +1019,15 @@ fn plunger(p: &vpin::vpx::gameitem::plunger::Plunger, vpx: &VPX, out: &mut Vec<S
 ///
 /// - **The floor**, as two triangles per step of the path, and the same two
 ///   again facing down, so a ball under a ramp cannot rise through it.
-/// - **The side walls**, as line segments whose top follows the climb. The
-///   original subdivides a segment whose ends differ in height by more than the
-///   collision skin, because a segment has one top and one bottom and a steep
-///   one would otherwise reach well above and below the floor it belongs to.
-/// - **The joints**: a pole at each seam. Two surfaces that meet at an angle
-///   each consider a ball at the join to be past their edge, so neither catches
-///   it and it falls through. This is most of the shape count and all of the
-///   reason a ramp feels solid.
-fn ramp(r: &vpin::vpx::gameitem::ramp::Ramp, vpx: &VPX, out: &mut Vec<Shape>) {
+/// - Side walls use the legacy stepped rectangles in 10.8 and exact
+///   double-sided panels in 10.9.
+/// - Exposed edges and non-coplanar seams are sealed with line colliders.
+fn ramp(
+    r: &vpin::vpx::gameitem::ramp::Ramp,
+    vpx: &VPX,
+    profile: PhysicsProfile,
+    out: &mut Vec<Shape>,
+) {
     use vpin::vpx::gameitem::ramp::RampType;
 
     if !r.is_collidable {
@@ -1020,26 +1041,23 @@ fn ramp(r: &vpin::vpx::gameitem::ramp::Ramp, vpx: &VPX, out: &mut Vec<Shape>) {
         return;
     }
     // The **physics** material, not the visual one (`Ramp::SetupHitObject`,
-    // `ramp.cpp:799-810`). `r.material` is what the ramp is painted with, and a
+    // `ramp.cpp:741`). `r.material` is what the ramp is painted with, and a
     // table sets it for how the wood looks; how the ball behaves on it comes
     // either from `m_szPhysicsMaterial` or from the ramp's own four numbers,
     // exactly as it does for a wall. Passing the visual one meant a ramp took
     // the elasticity of whatever chrome or plastic it was skinned in, which is
     // most visible on a habitrail: the ball rattles down it instead of running.
     //
-    // A deliberate departure in one detail: the original never touches
-    // elasticity falloff for a ramp — the surface's version of this function
-    // sets it and the ramp's does not — so the collider keeps its default of
-    // zero even when a physics material declares one. Passing zero for the
-    // override branch matches that; the named-material branch takes the
-    // material's, which is the shared helper's behaviour and closer to what the
-    // table's author asked for than dropping the number would be.
-    let material = material(
+    // Ramp::SetupHitObject leaves the elasticity falloff at zero even
+    // when the named material specifies it for other surfaces.
+    let mut material = material(
         vpx,
         r.physics_material.as_deref(),
         r.overwrite_physics.unwrap_or(false),
         (r.elasticity, 0.0, r.friction, r.scatter),
     );
+
+    material.elasticity_falloff = 0.0;
 
     // How tall the side walls are. A flat ramp says so itself; the wire kinds
     // carry the numbers the original hard-codes for them, which are there so
@@ -1062,17 +1080,30 @@ fn ramp(r: &vpin::vpx::gameitem::ramp::Ramp, vpx: &VPX, out: &mut Vec<Shape>) {
             }));
         }
     };
-    // A floor seam inherits the floor's one-sidedness; see
-    // `HitLine3D::sealing` for the vertical up-kicker this exists for.
-    let floor_joint = |a: Vec3, b: Vec3, up: Vec3, out: &mut Vec<Shape>| {
-        if let Some(l) = HitLine3D::new(a, b, material) {
-            out.push(Shape::Line3D(l.sealing(up)));
-        }
-    };
-
     // The two side walls.
-    for (edge, wall_height) in [(&c.right, wall_right), (&c.left, wall_left)] {
+    for (edge, wall_height, reverse) in [(&c.right, wall_right, false), (&c.left, wall_left, true)]
+    {
         if wall_height <= 0.0 {
+            continue;
+        }
+        if profile == PhysicsProfile::V10_9 {
+            let mut previous = None;
+            for i in 0..n - 1 {
+                let (a, b) = if reverse {
+                    (n - 1 - i, n - 2 - i)
+                } else {
+                    (i, i + 1)
+                };
+                previous = ramp_wall_quad(
+                    edge[a].extend(c.height[a]),
+                    edge[b].extend(c.height[b]),
+                    wall_height,
+                    previous,
+                    i == n - 2,
+                    material,
+                    out,
+                );
+            }
             continue;
         }
         for i in 0..n - 1 {
@@ -1110,83 +1141,92 @@ fn ramp(r: &vpin::vpx::gameitem::ramp::Ramp, vpx: &VPX, out: &mut Vec<Shape>) {
         );
     }
 
-    // The floor, two triangles per step, plus the joints along their edges.
-    //
-    //     3 - - 4      the path runs from the bottom of this sketch to the top
-    //     | \   |
-    //     |   \ |
-    //     2 - - 1
-    //
-    // The long edges are known in advance, but the seams *between* triangles
-    // are not: two that lie in the same plane need nothing between them, and
-    // two that do not need a line or the ball crosses the fold unsupported and
-    // drops through the ramp. The original decides that pair by pair as it
-    // goes (`Ramp::CheckJoint`, `ramp.cpp:752`), and so does this.
+    // A ramp has a solid underside in Ramp::PhysicSetup. Only the upper
+    // winding creates edge joints. One joint suffices for both surfaces.
     let mut previous: Option<Vec3> = None;
-    let mut floor = |v: [Vec3; 3], out: &mut Vec<Shape>| {
-        let normal = (v[1] - v[0]).cross(v[2] - v[0]);
-        if normal.length_squared() < 1e-12 {
-            return; // degenerate: the ramp has no width here
+    let joint = |a, b, out: &mut Vec<Shape>| {
+        if let Some(edge) = HitLine3D::new(a, b, material) {
+            out.push(Shape::Line3D(edge));
         }
-        // `ramp.cpp:756`. By the order the vertices are given in, the first two
-        // are always the edge this triangle shares with the one before it.
-        if previous.is_none_or(|before| before.cross(normal).length_squared() >= 1e-8) {
-            // The facing `HitTriangle::new` will compute — note the order:
-            // it crosses (v2-v0) with (v1-v0), the opposite of `normal`
-            // above, so the seam must flip or it inherits the back.
-            floor_joint(v[0], v[1], -normal.normalize(), out);
-        }
-        previous = Some(normal);
-
-        // Facing up only. This used to add the same triangle facing down as
-        // well, "so a ball underneath cannot come up through", and the original
-        // does not: it builds one `HitTriangle` per floor triangle
-        // (`ramp.cpp:656`, `:676`) and a triangle answers only from its front —
-        // a ball behind the plane is no hit (`collideex.cpp:838`). A ball can
-        // rise through a ramp floor from below in Visual Pinball, and tables
-        // are built knowing it: a vertical up-kicker fires a ball up under a
-        // wire ramp and it lands on top.
-        push_triangle(v, &material, out);
     };
-
-    let mut last_up = Vec3::Z;
     for i in 0..n - 1 {
         let (z0, z1) = (c.height[i], c.height[i + 1]);
         let p1 = c.right[i].extend(z0);
         let p2 = c.left[i].extend(z0);
         let p3 = c.left[i + 1].extend(z1);
         let p4 = c.right[i + 1].extend(z1);
-
-        // This step's own facing, for the seams along its borders — in the
-        // order `HitTriangle::new` uses, so seam and floor agree on which
-        // side is the front.
-        let up = (p3 - p2).cross(p1 - p2).normalize_or_zero();
-        last_up = up;
-
-        // The near edge, once, and then the two long edges of every step.
-        if i == 0 {
-            floor_joint(p2, p1, up, out);
+        for (verts, edge) in [([p2, p1, p3], (p2, p3)), ([p3, p1, p4], (p1, p4))] {
+            joint(edge.0, edge.1, out);
+            let Some(tri) = HitTriangle::for_profile(verts, material, profile) else {
+                previous = None;
+                continue;
+            };
+            let normal = tri.normal;
+            out.push(Shape::Triangle(tri));
+            if previous.is_none_or(|old| old.cross(normal).length_squared() >= 1e-8) {
+                joint(verts[0], verts[1], out);
+            }
+            previous = Some(normal);
         }
-        floor_joint(p2, p3, up, out);
-        floor_joint(p1, p4, up, out);
-
-        floor([p2, p1, p3], out);
-        floor([p3, p1, p4], out);
+        if i == n - 2 {
+            joint(p4, p3, out);
+        }
     }
-    let last = n - 1;
-    floor_joint(
-        c.right[last].extend(c.height[last]),
-        c.left[last].extend(c.height[last]),
-        last_up,
-        out,
-    );
+    for i in 0..n - 1 {
+        let (z0, z1) = (c.height[i], c.height[i + 1]);
+        let p1 = c.right[i].extend(z0);
+        let p2 = c.left[i].extend(z0);
+        let p3 = c.left[i + 1].extend(z1);
+        let p4 = c.right[i + 1].extend(z1);
+        for verts in [[p1, p2, p3], [p3, p4, p1]] {
+            if let Some(tri) = HitTriangle::for_profile(verts, material, profile) {
+                out.push(Shape::Triangle(tri));
+            }
+        }
+    }
+}
+
+/// Exact VPX 10.9 wall strip. The floor already seals the bottom edge.
+/// The normal is only needed to decide whether two panels form a crease.
+fn ramp_wall_quad(
+    a: Vec3,
+    b: Vec3,
+    height: f32,
+    previous: Option<Vec3>,
+    last: bool,
+    material: PhysMaterial,
+    out: &mut Vec<Shape>,
+) -> Option<Vec3> {
+    let c = b + Vec3::Z * height;
+    let d = a + Vec3::Z * height;
+    let mut normal = None;
+    for verts in [[a, b, c], [a, c, d], [a, c, b], [a, d, c]] {
+        if let Some(triangle) = HitTriangle::for_profile(verts, material, PhysicsProfile::V10_9) {
+            normal = Some(triangle.normal);
+            out.push(Shape::Triangle(triangle));
+        }
+    }
+    let normal = normal?;
+    let mut joint = |p, q| {
+        if let Some(edge) = HitLine3D::new(p, q, material) {
+            out.push(Shape::Line3D(edge));
+        }
+    };
+    joint(d, c);
+    if previous.is_none_or(|n| n.cross(normal).length_squared() >= 1e-8) {
+        joint(a, d);
+    }
+    if last {
+        joint(b, c);
+    }
+    Some(normal)
 }
 
 /// One segment of a ramp's side wall, subdividing where it climbs too fast.
 ///
 /// A line segment has a single top and a single bottom, so on a steep ramp one
 /// spanning the whole step would stick out above and below the floor it borders
-/// (`ramp.cpp:776`). Halving until the rise is within the collision skin keeps
+/// (`ramp.cpp:668`). Halving until the rise is within the collision skin keeps
 /// the error under the ball.
 #[allow(clippy::too_many_arguments)]
 fn wall_segment(
@@ -1261,31 +1301,6 @@ fn wall_segment_inner(
                 material: *material,
             }));
         }
-    }
-}
-
-/// A floor triangle, skipping the degenerate ones.
-///
-/// A ramp whose width goes to zero at a point produces triangles with no area,
-/// and a normal cannot be taken from those. The original drops them too.
-/// A triangle of a ramp's floor.
-///
-/// `HitTriangle` and not `HitPoly`, because that is what the original builds
-/// here (`ramp.cpp:656`, `:677`, `:717`, `:731`) and the two are not
-/// interchangeable. `Hit3DPoly` — which `HitPoly` ports — turns a ball away as
-/// soon as it is receding at more than `C_LOWNORMVEL`, a ten-thousandth
-/// (`collideex.cpp:554`); a triangle allows a thousand times that,
-/// `C_CONTACTVEL` (`collideex.cpp:830`). On the surface a ball spends most of
-/// its time resting on, the difference is whether a whisker of upward drift
-/// costs it the floor under its feet.
-///
-/// The two also decide "is the contact point inside" differently — barycentric
-/// in three dimensions against a crossing count on the xy projection — and a
-/// ramp that climbs steeply is exactly where the projection stops being a
-/// faithful picture of the triangle.
-fn push_triangle(v: [Vec3; 3], material: &PhysMaterial, out: &mut Vec<Shape>) {
-    if let Some(t) = HitTriangle::new(v, *material) {
-        out.push(Shape::Triangle(t));
     }
 }
 

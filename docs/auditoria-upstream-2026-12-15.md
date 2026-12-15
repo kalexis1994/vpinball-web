@@ -35,6 +35,32 @@ En los tiros adicionales, el ensayo sigue la bola hasta que sale del sensor o cu
 
 En las cinco mesas con ROM, el conjunto de manejadores de piezas ejecutados, contado por mesa, pasó de 268 a 357 incluyendo los tiros adicionales. La prueba en Edge verificó el lanzamiento de F-14 en ambos perfiles. En la partida de Terminator 2 con `t2_l8` la placa sirvió tres bolas y registró 1.294.740 puntos al terminar.
 
+### Tercera etapa de física · Rampas y paredes laterales
+
+Se comparó el port con el código de VPX `ccd2a43a` y se reprodujeron sus casos de prueba en Rust. No se ejecutó el binario nativo de VPX para comparar trayectorias cuadro a cuadro.
+
+* [Ramp::PhysicSetup y AddWallQuad](https://github.com/vpinball/vpinball/blob/ccd2a43ac65f409d777fcd34e94ba3f7e902dec4/src/parts/ramp.cpp#L399-L765) conservan las paredes escalonadas en 10.8. En el caso de regresión #222 la bola que circula arriba puede escapar y la de abajo puede chocar contra una pared invisible. El perfil 10.9 usa paneles que siguen la pendiente, con colisión por ambas caras y juntas en los bordes expuestos y los cambios de dirección. En ese caso contiene la bola superior y deja pasar la inferior.
+* En ambos perfiles se incorporó la cara inferior del piso de la rampa y se corrigieron las uniones entre triángulos. El vidrio ahora usa las alturas de ambos extremos y los laterales del gabinete cierran hasta ese plano, como en [PhysicsEngine.cpp](https://github.com/vpinball/vpinball/blob/ccd2a43ac65f409d777fcd34e94ba3f7e902dec4/src/physics/PhysicsEngine.cpp#L262-L328).
+* En Circus, un tiro artificial a corta distancia podía alcanzar un blanco antes de que `CoR.Update` registrara el nuevo identificador de bola. El ensayo mantiene cada bola de prueba fuera del gabinete durante un intervalo de `GameTimer` antes del tiro. El script de la mesa y la ROM siguen intactos.
+
+Las nueve pruebas de geometría se ejecutan con `cargo test -p vpw-table --test ramp_profiles`. Para la prueba dirigida de South Park hay que indicar en `VPW_SOUTH_PARK_TABLE` la ruta absoluta de Bigus MOD 3.0 y en `VPW_ROM_DIR` la carpeta con `sprk_103.zip`. Con `cargo test -p vpw-game --test whitestar south_park_super_vuk -- --nocapture` el ensayo alimenta el expulsor mediante `SuperVUKAddBall`. En los dos perfiles se registró el pulso de la bobina 3 de la ROM y se siguió la misma bola hasta una altura de 170 unidades, por la rampa de alambre y de vuelta al tablero.
+
+El ejecutor nativo permite repetir el lote con `python -B tools/table_corpus.py <carpeta-de-mesas> --roms <carpeta-de-roms> --seconds 12 --release --physics-profile 10.9 --report target/ramp-final109.json`. Al omitir `--physics-profile` se respeta el perfil del archivo. El informe distingue `file_physics_profile` de `physics_profile`. La opción no cambia el VPX ni permite forzar el perfil del navegador.
+
+Las 14 mesas pasaron tanto con su perfil de archivo (10.8 en todas) como con 10.9 forzado. Se verificaron los mismos hashes de mesas y ROM. El ensayo apuntó a 125 rampas con colisión, 103 de ellas en las cinco mesas con firmware activo. Apuntar a una rampa no acredita que la bola haya completado su recorrido.
+
+| Mesa y ROM | Rampas con colisión | Manejadores de piezas en 10.8 | En 10.9 |
+|---|---:|---:|---:|
+| F-14 Tomcat · `f14_l1` | 16 | 61 | 61 |
+| Lord of the Rings · `lotr` | 36 | 85 | 87 |
+| South Park · `sprk_103` | 14 | 75 | 75 |
+| Terminator 2 · `t2_l8` | 28 | 64 | 62 |
+| Circus · `circus7` | 9 | 72 | 74 |
+
+Con 10.8 se mantuvieron los 357 manejadores de la referencia previa y los puntos de control de partida. Cambiaron algunas salidas durante los tiros. En 10.9 los tiros dejaron de activar `trigger3_hit` en F-14, `sw30_hit` y `sw41a_hit` en LOTR y los dos eventos del slingshot izquierdo en T2. Activaron otros siete eventos. Queda por verificar la cobertura con tiros específicos. Las formas de colisión de las 103 rampas pasaron de 9.687 a 11.127 en 10.8 y 13.943 en 10.9. Falta medir el coste en el teléfono.
+
+En ambos lotes cortos se asistió la salida de la bola de prueba en `sw19` de LOTR y se insertó una bola de prueba en T2. En Edge, por separado, F-14 superó el lanzamiento con el archivo original y una copia temporal con `PHPR=1`. En T2 la ROM sirvió las tres bolas sin ayuda y terminó la partida con 1.284.030 puntos.
+
 ## 1. Qué se actualizó
 
 | Repositorio hermano | Revisión anterior | Revisión local actual | Diferencia de historial |

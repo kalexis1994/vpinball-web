@@ -112,7 +112,7 @@ collidable primitives: {} of them, {total} triangles of collision",
 
     // And where the collision shapes actually come from, which is not always
     // where the triangles are.
-    let c = vpw_table::physics::build_with_owners(&vpx);
+    let c = vpw_table::physics::build_for_profile(&vpx, vpw_table::physics_profile(&bytes));
     let mut per: BTreeMap<usize, usize> = BTreeMap::new();
     for i in c.owners.iter().flatten() {
         *per.entry(*i).or_default() += 1;

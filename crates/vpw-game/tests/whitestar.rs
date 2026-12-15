@@ -106,3 +106,89 @@ fn the_sound_board_produces_audio_at_the_mixers_rate() {
         "the board ran for seven seconds without a sound"
     );
 }
+
+/// A rising ball used to be trapped under the first seam of the wireform.
+/// Supply the Bigus MOD 3.0 VPX via VPW_SOUTH_PARK_TABLE and its sprk_103.zip
+/// via VPW_ROM_DIR. The script feeds the lock, then the ROM must release it.
+#[test]
+fn south_park_super_vuk_reaches_the_wireform_and_returns_to_the_playfield() {
+    use std::rc::Rc;
+    use vpw_game::{Game, LibraryDir, Resources, controller::RomDir};
+    use vpw_physics::PhysicsProfile::{V10_8, V10_9};
+    let Some(path) = std::env::var_os("VPW_SOUTH_PARK_TABLE") else {
+        eprintln!("skipped: set VPW_SOUTH_PARK_TABLE to the Bigus MOD 3.0 VPX");
+        return;
+    };
+    let roms = std::env::var_os("VPW_ROM_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| "../../web/debug-assets/roms".into());
+    let bytes = std::fs::read(path).unwrap();
+    let vpx = vpin::vpx::from_bytes(&bytes).unwrap();
+    drop(bytes);
+    for profile in [V10_8, V10_9] {
+        let mut scene = vpw_table::geometry::extract(&vpx);
+        scene.physics.profile = profile;
+        let resources = Resources::new(Rc::new(LibraryDir("../../web/src/scripts".into())))
+            .with_roms(Rc::new(RomDir(roms.clone())));
+        let mut game = Game::load(&vpx, &mut scene, resources).unwrap();
+        game.start().unwrap();
+        let mut initial = Vec::new();
+        let mut lifted = None;
+        let mut pulsed = false;
+        let mut peak = 0.0f32;
+        let mut travelled = false;
+        let mut returned = false;
+        for t in 0..10000 {
+            match t {
+                2000 | 2060 => {
+                    game.key("Digit5", t == 2000);
+                }
+                4000 | 4060 => {
+                    game.key("Digit1", t == 4000);
+                }
+                8200 => {
+                    assert_eq!(game.machine().game_name().as_deref(), Some("sprk_103"));
+                    assert!(game.machine().is_running());
+                    initial.extend(game.engine.borrow().balls.iter().map(|b| b.id));
+                    game.script_mut().call("SuperVUKAddBall", &[]).unwrap();
+                }
+                _ => {}
+            }
+            game.step();
+            if t % 17 == 16 {
+                game.game_sync();
+                game.new_frame();
+            }
+            game.render_audio(&mut [0.0; 96]);
+            if t < 8200 {
+                continue;
+            }
+            // Whitestar exposes the live coil state, so sample every tick.
+            pulsed |= game.machine().solenoid_fired(3);
+            let engine = game.engine.borrow();
+            for b in &engine.balls {
+                if initial.contains(&b.id) || b.locked {
+                    continue;
+                }
+                let p = b.pos;
+                if p.z > 150.0 && p.y < 1300.0 {
+                    lifted.get_or_insert(b.id);
+                }
+                if lifted != Some(b.id) {
+                    continue;
+                }
+                peak = peak.max(p.z);
+                travelled |= p.y > 1350.0 && p.z > 90.0;
+                returned |= travelled && p.y > 1500.0 && p.z < 35.0;
+            }
+        }
+        eprintln!(
+            "{profile:?}: SuperVUK peak {peak:.1}, wireform {travelled}, playfield {returned}"
+        );
+        assert!(pulsed, "ROM did not pulse the SuperVUK");
+        assert!(
+            returned,
+            "{profile:?}: failed to traverse the wireform and return"
+        );
+    }
+}

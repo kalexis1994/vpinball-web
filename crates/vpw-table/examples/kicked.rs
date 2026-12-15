@@ -55,7 +55,8 @@ fn main() {
         vel.x, vel.y, vel.z
     );
 
-    let collision = vpw_table::physics::build_with_owners(&vpx);
+    let profile = vpw_table::physics_profile(&bytes);
+    let collision = vpw_table::physics::build_for_profile(&vpx, profile);
     let owners = collision.owners.clone();
     let shapes = collision.shapes;
     let names: Vec<String> = owners
@@ -66,7 +67,7 @@ fn main() {
         })
         .collect();
     let gravity = Engine::gravity_from_slope(g.angle_tilt_max, DEFAULT_TABLE_GRAVITY);
-    let mut engine = Engine::with_profile(shapes, gravity, vpw_table::physics_profile(&bytes));
+    let mut engine = Engine::with_profile(shapes, gravity, profile);
     engine.slope_rad = g.angle_tilt_max.to_radians();
 
     // `Kicker::CreateSizedBallWithMass` puts the ball's **centre** at the

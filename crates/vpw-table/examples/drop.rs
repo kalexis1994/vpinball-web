@@ -22,7 +22,8 @@ fn main() {
     let g = &vpx.gamedata;
 
     let t0 = std::time::Instant::now();
-    let shapes = vpw_table::physics::build(&vpx);
+    let profile = vpw_table::physics_profile(&bytes);
+    let shapes = vpw_table::physics::build_for_profile(&vpx, profile).shapes;
     let building = t0.elapsed();
 
     let (mut lines, mut circles, mut planes, mut points, mut polygons) = (0, 0, 0, 0, 0);
@@ -88,7 +89,7 @@ fn main() {
     println!("building       {building:?}");
 
     let gravity = Engine::gravity_from_slope(g.angle_tilt_max, DEFAULT_TABLE_GRAVITY);
-    let mut engine = Engine::with_profile(shapes, gravity, vpw_table::physics_profile(&bytes));
+    let mut engine = Engine::with_profile(shapes, gravity, profile);
     engine.slope_rad = g.angle_tilt_max.to_radians();
 
     // Drop the ball right at the top, in the middle of the table.

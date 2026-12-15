@@ -9,6 +9,23 @@ import table_corpus as corpus
 
 
 class CorpusTests(unittest.TestCase):
+    def test_profile_override_preserves_the_scenario_and_checks_the_engine(self):
+        from types import SimpleNamespace
+
+        args = SimpleNamespace(scripts="scripts", seconds=12, roms=["roms"],
+                               timeout=120, physics_profile="10.9")
+        with patch.object(corpus.subprocess, "run") as run:
+            run.return_value = SimpleNamespace(
+                stdout=json.dumps({"status": "passed", "physics_profile": "10.8"}),
+                stderr="", returncode=0)
+            result = corpus.run_probe("probe", "table.vpx", args, {"scenario": "circus_rotor"})
+            self.assertEqual(result["status"], "failed")
+            self.assertEqual(run.call_args.args[0][-3:], ["--physics-profile", "10.9", "--circus-rotor"])
+            args.physics_profile = None
+            result = corpus.run_probe("probe", "table.vpx", args, {})
+            self.assertEqual(result["status"], "passed")
+            self.assertNotIn("--physics-profile", run.call_args.args[0])
+
     def test_nested_paths_zip_alias_and_corruption(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
