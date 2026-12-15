@@ -120,6 +120,7 @@ fn targets(game: &Game, table: &vpin::vpx::VPX) -> Vec<(usize, Vec3, Vec3)> {
 
 #[derive(Default)]
 struct Observation {
+    probe_releases: Vec<usize>,
     audio_peak: f32,
     switch_bits: u64,
     coil_bits: u32,
@@ -208,6 +209,17 @@ fn shoot(
     tick: &mut u32,
     rest: &[vpw_math::Mat4],
 ) -> Result<u64, String> {
+    shoot_until_clear(game, shot, obs, tick, rest, None)
+}
+
+fn shoot_until_clear(
+    game: &mut Game,
+    shot: (usize, Vec3, Vec3),
+    obs: &mut Observation,
+    tick: &mut u32,
+    rest: &[vpw_math::Mat4],
+    trigger: Option<usize>,
+) -> Result<u64, String> {
     let (_, entry, velocity) = shot;
     let mut ball = Ball::new(entry, 25.0);
     ball.vel = velocity;
@@ -217,7 +229,28 @@ fn shoot(
         engine.balls[slot].id
     };
     let mut switches = 0;
-    for _ in 0..40 {
+    for elapsed in 0..240 {
+        // Preserve the 40 ms sweep. On a retry, allow a longer crossing.
+        // A lock may hold a test ball indefinitely. Exercise its physical
+        // ejection with that same ball, recording the assisted shot separately.
+        // Never release an unrelated ball served by the firmware.
+        if elapsed >= 40 {
+            let Some(index) = trigger else { break };
+            let mut engine = game.engine.borrow_mut();
+            let Some(slot) = engine.balls.iter().position(|b| b.id == id) else {
+                break;
+            };
+            if !engine.triggers()[index].has_ball(slot) {
+                break;
+            }
+            if elapsed == 120 && engine.balls[slot].locked
+                && let Some(kicker) = engine.shapes().iter().position(|s|
+                    matches!(s, vpw_physics::engine::Shape::Kicker(k) if k.captured == Some(slot)))
+            {
+                engine.release_from_kicker(kicker, velocity);
+                obs.probe_releases.push(shot.0);
+            }
+        }
         obs.tick(game, *tick, rest)?;
         *tick += 1;
         switches |= game.machine().switch_matrix();
@@ -436,6 +469,49 @@ fn probe(
         attempted.insert(shot.0);
         shoot(&mut game, shot, &mut obs, &mut tick, &rest)?;
     }
+    // A single lateral shot often hits a lane guide first or times out
+    // inside a long trigger. Try crossing from each remaining direction.
+    // Keep separate evidence of which handlers required the second pass.
+    let first_pass = log.0.lock().unwrap().events.clone();
+    let triggers: Vec<_> = {
+        let engine = game.engine.borrow();
+        game.items()
+            .iter()
+            .filter_map(|item| {
+                let trigger = item.trigger?;
+                let bounds = engine.triggers()[trigger].bbox();
+                Some((item.index, item.name.to_ascii_lowercase(), trigger, bounds))
+            })
+            .collect()
+    };
+    let mut extra_shots = 0;
+    for (index, name, trigger, bounds) in triggers {
+        let enter = format!("{name}_hit");
+        let leave = format!("{name}_unhit");
+        let extent = (bounds.max - bounds.min) * 0.5;
+        for axis in [Vec3::Y, -Vec3::Y, -Vec3::X, Vec3::X] {
+            {
+                let trace = log.0.lock().unwrap();
+                if trace.events.contains(&enter) && trace.events.contains(&leave) {
+                    break;
+                }
+            }
+            let half = extent.dot(axis).abs();
+            let mut center = bounds.center();
+            center.z = (bounds.min.z + 25.0).min(center.z);
+            let entry = center - axis * (half + 5.0);
+            let speed = ((2.0 * half + 20.0) / 3.0).clamp(24.0, 75.0);
+            shoot_until_clear(
+                &mut game,
+                (index, entry, axis * speed),
+                &mut obs,
+                &mut tick,
+                &rest,
+                Some(trigger),
+            )?;
+            extra_shots += 1;
+        }
+    }
     let trace = log.0.lock().unwrap();
     let mut parts = Vec::new();
     let mut bound = BTreeSet::new();
@@ -480,6 +556,7 @@ fn probe(
         "circus_rotor": rotor, "gameplay_errors": gameplay_errors, "new_errors_during_shots": trace.errors.difference(&gameplay_errors).collect::<Vec<_>>(),
         "output_changes": obs.output_changes, "checkpoints": checkpoints,
         "rom_present": present, "machine_running": board.is_running(), "ticks": tick,
+        "probe_release_items": obs.probe_releases, "trigger_retries":extra_shots, "retry_handlers": trace.events.difference(&first_pass).collect::<Vec<_>>(),
         "physics_profile": scene.physics.profile.label(), "source_items": vpx.gameitems.len(), "static_meshes": scene.meshes.len(), "animated_meshes": rest.len(),
         "moved_meshes": obs.moving_parts.len(), "parts": parts, "unbound_items":unbound, "completed_part_handlers": trace.events,
         "audio_peak": obs.audio_peak, "sound_requests": obs.sound_requests, "max_balls": obs.max_balls,

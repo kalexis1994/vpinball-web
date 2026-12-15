@@ -19,6 +19,22 @@ Las 14 mesas del lote eligieron 10.8. Con los scripts empaquetados coincidieron 
 
 Para verificar la selección de 10.9 en Edge se usó una copia temporal de F-14 con `PHPR=1`. Tanto la original como la copia aceptaron crédito, iniciaron la partida con `f14_l1` y superaron la prueba de lanzamiento. Todavía falta validar una mesa diseñada específicamente para 10.9.
 
+### Segunda etapa de física · Flippers
+
+El motor ahora subdivide el paso cuando el flipper llega a un tope, fija el ángulo exacto y devuelve el 30 % del momento angular en sentido contrario por encima del umbral de VPX. El perfil 10.8 conserva la inercia de una varilla. El 10.9 calcula la de la figura delimitada por las dos circunferencias y sus tangentes. Para radios 21,5 y 13 y longitud 130, la relación entre ambas inercias es 0,89736. La propiedad `Mass` de VBScript usa el modelo activo.
+
+En 10.9 el giro de la bola ya no le quita apoyo a la cara del flipper. El cálculo incluye la aceleración de la cara en movimiento y el par que puede resistir la bobina en el tope. En ambos perfiles se considera la sacudida del gabinete al calcular el contacto con el flipper. La geometría de la punta sigue teniendo la limitación de VPX para contactos en reposo.
+
+Las pruebas de `cargo test -p vpw-physics --test flipper_profiles` cubren la inercia, el impulso y retroceso, la fricción estática y dinámica, el apoyo y la llegada a cero en ambos sentidos. La referencia fue el código y los casos de prueba de VPX, sin ejecutar el binario nativo.
+
+#### Cómo interpretar la cobertura posterior al cambio de flippers
+
+Con los nuevos topes, el recorrido original de 12 segundos y el primer barrido de piezas dejaron de cubrir 12 eventos de LOTR y `sw41_unhit` en Circus. La prueba conserva ese recorrido y añade tiros en cuatro direcciones para sensores sin entrada o salida observada. El informe registra su cantidad en `trigger_retries` y los eventos que aparecieron solo durante esa etapa en `retry_handlers`. Para comparar la cobertura del ensayo anterior hay que restar esos eventos de `completed_part_handlers`.
+
+En los tiros adicionales, el ensayo sigue la bola hasta que sale del sensor o cumple 240 ms. Si a los 120 ms un kicker retiene esa misma bola de prueba dentro del sensor, el ensayo la expulsa por la ruta física del kicker. `probe_release_items` contiene los índices de los sensores que necesitaron esa intervención. En esta corrida sucedió únicamente con `sw19` de LOTR. Se verificó la salida del sensor, pero queda pendiente verificar la liberación autónoma del bloqueo por la ROM.
+
+En las cinco mesas con ROM, el conjunto de manejadores de piezas ejecutados, contado por mesa, pasó de 268 a 357 incluyendo los tiros adicionales. La prueba en Edge verificó el lanzamiento de F-14 en ambos perfiles. En la partida de Terminator 2 con `t2_l8` la placa sirvió tres bolas y registró 1.294.740 puntos al terminar.
+
 ## 1. Qué se actualizó
 
 | Repositorio hermano | Revisión anterior | Revisión local actual | Diferencia de historial |
