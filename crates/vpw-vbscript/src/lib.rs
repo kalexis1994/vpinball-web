@@ -66,3 +66,20 @@ pub use error::{Error, Result};
 pub use interp::Interpreter;
 pub use object::{Host, Object};
 pub use value::Value;
+
+/// Script fixture directory for native examples and integration tests.
+/// Prefer the adjacent Visual Pinball checkout, including pre-10.9 layouts.
+/// Standalone checkouts can still exercise the scripts shipped in the web app.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn reference_scripts() -> &'static str {
+    [
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../../vpinball/src/scripts"),
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../../vpinball/scripts"),
+    ]
+    .into_iter()
+    .find(|path| std::path::Path::new(path).join("core.vbs").is_file())
+    .unwrap_or(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../web/src/scripts"
+    ))
+}

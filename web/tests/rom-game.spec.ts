@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { createReadStream, readdirSync, readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -8,6 +10,8 @@ test('import a real table and its ROM, start the machine and play', async ({ pag
   if (!table || !rom) throw new Error('Provide both VPW_TABLE and VPW_ROM.');
   test.setTimeout(180_000);
   const set = basename(rom).replace(/\.zip$/i, '').toLowerCase();
+  const scripts = process.env.VPW_TEST_SCRIPTS;
+  const verifyScripts = scripts ? await useScriptDirectory(page, resolve(scripts)) : undefined;
   await page.goto('/');
   await page.getByRole('button', { name: /^Content/i }).click();
   await page.locator('input[type=file]').setInputFiles([resolve(table), resolve(rom)]);
@@ -26,6 +30,7 @@ test('import a real table and its ROM, start the machine and play', async ({ pag
     const loop = await read();
     return loop?.romRunning && loop.romName.toLowerCase() === set && loop.fps > 0;
   }, { timeout: 90_000 }).toBe(true);
+  verifyScripts?.();
   // Exercise the same pause control as a phone, including adapters without
   // GPU timestamps. Avoid mistaking CPU submission time for GPU time.
   const panel = page.getByRole('complementary', { name: 'Performance monitor' });
@@ -52,8 +57,12 @@ test('import a real table and its ROM, start the machine and play', async ({ pag
     await playTerminator2(page);
     return;
   }
+  // Other VPX layouts can use the same firmware with different ramp heights.
+  const f14 = set === 'f14_l1' && await isF14Fixture(table);
+  if (f14) await launchF14(page);
   const before = (await read()).handlerCalls;
-  for (const key of ['5', '1', 'Space', 'z', 'm']) {
+  const keys = f14 ? ['z', 'm'] : ['5', '1', 'Space', 'z', 'm'];
+  for (const key of keys) {
     await page.keyboard.down(key);
     await page.waitForTimeout(key === 'Space' ? 600 : 100);
     await page.keyboard.up(key);
@@ -62,6 +71,83 @@ test('import a real table and its ROM, start the machine and play', async ({ pag
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: /resume/i })).toBeVisible();
 });
+
+// Compare a reference checkout in the Vite test server without changing the
+// bundle on disk. Both the bake worker and the player import this module.
+async function useScriptDirectory(page: Page, dir: string) {
+  const files = readdirSync(dir).filter(name => /\.vbs$/i.test(name));
+  expect(files.map(name => name.toLowerCase())).toContain('core.vbs');
+  const libraries = files.map(name => [name, readFileSync(resolve(dir, name), 'utf8')]);
+  let requests = 0;
+  await page.route(/\/src\/lib\/scripts\.ts(\?.*)?$/, route => {
+    requests++;
+    return route.fulfill({
+      contentType: 'text/javascript',
+      body: `export const LIBRARIES = Object.fromEntries(${JSON.stringify(libraries)});
+             export function provideLibraries(add) {
+               for (const [name, text] of Object.entries(LIBRARIES)) add(name, text);
+             }`,
+    });
+  });
+  console.log('Testing', files.length, 'scripts from', dir);
+  return () => expect(requests, 'Vite script library override was not loaded').toBeGreaterThan(0);
+}
+
+async function isF14Fixture(path: string) {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  return hash.digest('hex') === '6ad08131f0fb6f9ac9c349a4247038872c3008bab455c8631e5a04642ecf7adf';
+}
+
+// Check the ROM's own display and the ball's flight after a full pull.
+// A running CPU and active timers alone can also mean attract mode.
+async function launchF14(page: Page) {
+  const read = () => page.evaluate(async () => {
+    const { displays, loopStats, plungerPull } = await import('/src/lib/player.ts');
+    const [top, bottom] = await displays();
+    return { top, bottom, balls: (await loopStats()).balls, pull: plungerPull() };
+  });
+  await expect.poll(async () => {
+    const { top } = await read();
+    // The display spells CREDITS as CREDIT5 even at zero credits.
+    if (/CREDIT[5S]\s+[1-9]/.test(top)) return true;
+    await page.keyboard.press('5', { delay: 150 });
+    return false;
+  }, { intervals: [2000], timeout: 45_000 }).toBe(true);
+  await page.keyboard.press('1', { delay: 350 });
+  await expect.poll(async () => {
+    const s = await read();
+    return s.bottom.includes('bALL') && s.balls === 1;
+  }, { timeout: 30_000 }).toBe(true);
+
+  // Let the ball roll from the trough to the rod before drawing it back.
+  const samples = () => page.evaluate(async () => {
+    const { telemetryHeld } = await import('/src/lib/player.ts');
+    return (await telemetryHeld())[0];
+  });
+  // The player has recorded a sample every 20 ms since the table loaded.
+  const served = await samples();
+  await expect.poll(samples, { timeout: 30_000 }).toBeGreaterThan(served + 150);
+  const pull = await samples();
+  await page.keyboard.down('Space');
+  await expect.poll(samples, { intervals: [100], timeout: 15_000 }).toBeGreaterThan(pull + 45);
+  await expect.poll(async () => (await read()).pull, { timeout: 15_000 }).toBeGreaterThan(0.95);
+  const release = await samples();
+  await page.keyboard.up('Space');
+  await expect.poll(samples, { timeout: 30_000 }).toBeGreaterThan(release + 75);
+  const flight = await page.evaluate(async first => {
+    const { __vpw } = window as unknown as { __vpw: { call(op: string, args: unknown[]): Promise<string> } };
+    const dump = JSON.parse(await __vpw.call('telemetryDump', [30, 'F-14 launch']));
+    const offset = dump.samplesHeld - dump.samples.balls.length;
+    const balls: number[][] = dump.samples.balls.slice(first - 1 - offset).flat();
+    const y = balls.map(b => b[1]);
+    return { startY: y[0], minY: Math.min(...y), maxZ: Math.max(...balls.map(b => b[2])) };
+  }, release);
+  console.log('F-14 launch', flight);
+  expect(flight.startY).toBeGreaterThan(1800);
+  expect(flight.minY).toBeLessThan(600);
+  expect(flight.maxZ).toBeGreaterThan(60);
+}
 
 // Addresses from tomlogic/pinball-memory-maps, maps/williams/wpc/t2_l8.map.json.
 // Read the firmware through the same save path the player uses between visits.

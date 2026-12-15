@@ -14,8 +14,6 @@ use std::rc::Rc;
 use vpw_game::controller::{RomDir, RomSource};
 use vpw_game::{Game, LibraryDir, Resources, ScriptLibrary};
 
-const SCRIPTS: &str = "../../../vpinball/scripts";
-
 /// Two channels of sixteen-bit samples, in the only container everything reads.
 fn write_wav(path: &str, samples: &[u8], rate: u32) {
     let mut out = Vec::with_capacity(samples.len() + 44);
@@ -99,7 +97,8 @@ fn main() {
     let bytes = std::fs::read(&table).expect("could not read the table");
     let vpx = vpin::vpx::from_bytes(&bytes).expect("could not parse the .vpx");
     let mut scene = vpw_table::geometry::extract(&vpx);
-    let libraries: Rc<dyn ScriptLibrary> = Rc::new(LibraryDir(Path::new(SCRIPTS).into()));
+    let script_dir = vpw_vbscript::reference_scripts();
+    let libraries: Rc<dyn ScriptLibrary> = Rc::new(LibraryDir(Path::new(script_dir).into()));
     let source: Rc<dyn RomSource> = Rc::new(RomDir(PathBuf::from(&roms)));
     let mut game = Game::load(
         &vpx,

@@ -13,7 +13,6 @@ use std::rc::Rc;
 
 use vpw_game::{Game, LibraryDir, NoLibraries, Resources, ScriptLibrary};
 
-const SCRIPTS: &str = "../vpinball/scripts";
 const ROMS: &str = "web/debug-assets/roms";
 
 fn main() {
@@ -23,8 +22,9 @@ fn main() {
     let vpx = vpin::vpx::from_bytes(&bytes).expect("could not parse the .vpx");
     let mut scene = vpw_table::geometry::extract(&vpx);
 
-    let libraries: Rc<dyn ScriptLibrary> = if Path::new(SCRIPTS).is_dir() {
-        Rc::new(LibraryDir(Path::new(SCRIPTS).into()))
+    let script_dir = vpw_vbscript::reference_scripts();
+    let libraries: Rc<dyn ScriptLibrary> = if Path::new(script_dir).is_dir() {
+        Rc::new(LibraryDir(Path::new(script_dir).into()))
     } else {
         Rc::new(NoLibraries)
     };

@@ -47,9 +47,8 @@ fn loaded() -> Option<Game> {
     let bytes = table_bytes()?;
     let vpx = vpin::vpx::from_bytes(&bytes).expect("a readable .vpx");
     let mut scene = vpw_table::geometry::extract(&vpx);
-    let libraries: Rc<dyn ScriptLibrary> = Rc::new(LibraryDir(
-        std::path::Path::new("../../../vpinball/scripts").into(),
-    ));
+    let libraries: Rc<dyn ScriptLibrary> =
+        Rc::new(LibraryDir(vpw_vbscript::reference_scripts().into()));
     let roms: Rc<dyn RomSource> = Rc::new(RomDir("../../web/debug-assets/roms".into()));
     let mut game = Game::load(&vpx, &mut scene, Resources::new(libraries).with_roms(roms))
         .expect("the table should load");

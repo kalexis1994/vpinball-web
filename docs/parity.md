@@ -1,230 +1,289 @@
 # Translation parity ledger
 
-Generated, not written by hand — regenerate with `tools/parity.py` after
-any change to either side. It answers one question: **which of the
-original's runtime functions this port has a counterpart for**, and which
-it has never mentioned.
+Regenerate with `python tools/parity.py` from the project root.
+The scan checks selected C and C++ function names against all Rust text
+under `crates/`, including comments, tests and examples. Renamed functions
+can be missed and unrelated substrings can match. Review both implementations
+and run behavioral tests before drawing conclusions about fidelity.
 
-The point is coverage rather than findings. Chasing a symptom can only
-find code that is *wrong*; it can never find code that is *absent*,
-because a function nobody translated produces no failure to point at —
-only a table that feels off. Every row here is either accounted for or it
-is not.
-
-A name being present is evidence somebody has been there, **not** that the
-translation is right. Verifying a row means reading both sides and marking
-it.
-
-Editor, serialisation, mesh generation and UI entry points are filtered
-out: this is a player and does not have them.
+- vpinball `ccd2a43ac65f409d777fcd34e94ba3f7e902dec4`
+- pinmame `a979b50bba88f04df97d0d314cb398347d61080a`
 
 | | |
 |---|---|
-| runtime functions in the files this port claims | 322 |
-| named somewhere in the port | 209 (64%) |
-| never mentioned | 113 |
+| function names scanned | 398 |
+| textual matches | 220 (55%) |
+| no textual match | 178 |
 
-## PhysicsEngine.cpp — 4/17
+## PhysicsEngine.cpp — 6/37
 
-Never mentioned in the port:
+Names without a textual match
 
-- [ ] `PhysicsEngine::ReleaseVHO` (PhysicsEngine.cpp:88)
-- [ ] `PhysicsEngine::AddCollider` (PhysicsEngine.cpp:134)
-- [ ] `PhysicsEngine::RemoveCollider` (PhysicsEngine.cpp:151)
-- [ ] `PhysicsEngine::CollectColliders` (PhysicsEngine.cpp:161)
-- [ ] `PhysicsEngine::AddCabinetBoundingHitShapes` (PhysicsEngine.cpp:170)
-- [ ] `PhysicsEngine::RecordContact` (PhysicsEngine.cpp:217)
-- [ ] `PhysicsEngine::GetUIQuadTree` (PhysicsEngine.cpp:230)
-- [ ] `PhysicsEngine::GetUIHitObjects` (PhysicsEngine.cpp:237)
-- [ ] `PhysicsEngine::RayCast` (PhysicsEngine.cpp:242)
-- [ ] `PhysicsEngine::ResetPerFrameStats` (PhysicsEngine.cpp:267)
-- [ ] `PhysicsEngine::OnFinishFrame` (PhysicsEngine.cpp:288)
-- [ ] `PhysicsEngine::StartPhysics` (PhysicsEngine.cpp:293)
-- [ ] `PhysicsEngine::GetPerfInfo` (PhysicsEngine.cpp:740)
+- [ ] `PhysicsEngine::ResolvePhysicProfile` (PhysicsEngine.cpp:73)
+- [ ] `PhysicsEngine::ReleaseVHO` (PhysicsEngine.cpp:96)
+- [ ] `PhysicsEngine::AddStaticColliders` (PhysicsEngine.cpp:169)
+- [ ] `PhysicsEngine::ReleaseStaticColliders` (PhysicsEngine.cpp:180)
+- [ ] `PhysicsEngine::RegisterHitObject` (PhysicsEngine.cpp:191)
+- [ ] `PhysicsEngine::UnregisterHitObject` (PhysicsEngine.cpp:201)
+- [ ] `PhysicsEngine::FlushStaticQuadTree` (PhysicsEngine.cpp:211)
+- [ ] `PhysicsEngine::AddCollider` (PhysicsEngine.cpp:220)
+- [ ] `PhysicsEngine::RemoveCollider` (PhysicsEngine.cpp:234)
+- [ ] `PhysicsEngine::CollectColliders` (PhysicsEngine.cpp:245)
+- [ ] `PhysicsEngine::AddCabinetBoundingHitShapes` (PhysicsEngine.cpp:258)
+- [ ] `PhysicsEngine::RecordContact` (PhysicsEngine.cpp:326)
+- [ ] `PhysicsEngine::GetUIQuadTree` (PhysicsEngine.cpp:339)
+- [ ] `PhysicsEngine::GetUIHitObjects` (PhysicsEngine.cpp:346)
+- [ ] `PhysicsEngine::RayCast` (PhysicsEngine.cpp:348)
+- [ ] `PhysicsEngine::ResetPerFrameStats` (PhysicsEngine.cpp:374)
+- [ ] `PhysicsEngine::OnFinishFrame` (PhysicsEngine.cpp:395)
+- [ ] `PhysicsEngine::StartPhysics` (PhysicsEngine.cpp:400)
+- [ ] `PhysicsEngine::SkipTime` (PhysicsEngine.cpp:421)
+- [ ] `PhysicsEngine::GetPerfInfo` (PhysicsEngine.cpp:914)
+- [ ] `PhysicsEngine::OnBallWallHit` (PhysicsEngine.cpp:955)
+- [ ] `PhysicsEngine::GetCabinetAcceleration` (PhysicsEngine.cpp:961)
+- [ ] `PhysicsEngine::GetFrameAcceleration` (PhysicsEngine.cpp:963)
+- [ ] `PhysicsEngine::GetBallControl` (PhysicsEngine.cpp:970)
+- [ ] `PhysicsEngine::GetPlungerHandler` (PhysicsEngine.cpp:972)
+- [ ] `PhysicsEngine::GetLaunchBallAction` (PhysicsEngine.cpp:974)
+- [ ] `PhysicsEngine::PlayBallBallRumble` (PhysicsEngine.cpp:976)
+- [ ] `PhysicsEngine::PlaySlingshotRumble` (PhysicsEngine.cpp:982)
+- [ ] `PhysicsEngine::PlayFlipperContactRumble` (PhysicsEngine.cpp:988)
+- [ ] `PhysicsEngine::PlayPlungerRumble` (PhysicsEngine.cpp:994)
+- [ ] `PhysicsEngine::PlayPlungerLaunchRumble` (PhysicsEngine.cpp:1000)
 
-## bumper.cpp — 5/7
+## bumper.cpp — 6/8
 
-Never mentioned in the port:
+Names without a textual match
 
-- [ ] `Bumper::UpdateSkirt` (bumper.cpp:414)
-- [ ] `Bumper::PlayHit` (bumper.cpp:1124)
+- [ ] `Bumper::UpdateSkirt` (bumper.cpp:378)
+- [ ] `Bumper::PlayHit` (bumper.cpp:1033)
 
-## collide.cpp — 18/18
+## collide.cpp — 18/20
 
-Every runtime function has a counterpart by name.
+Names without a textual match
 
-## collideex.cpp — 29/29
+- [ ] `MoverObject::SetPhysics` (collide.cpp:20)
+- [ ] `HitObject::SetPhysics` (collide.cpp:26)
 
-Every runtime function has a counterpart by name.
+## collideex.cpp — 30/42
 
-## core.c — 13/59
+Names without a textual match
 
-Never mentioned in the port:
+- [ ] `HitGate::GetLaminaShape` (collideex.cpp:131)
+- [ ] `SwingLamina::IsInsideZone` (collideex.cpp:232)
+- [ ] `SwingLamina::UpdateZone` (collideex.cpp:243)
+- [ ] `SwingLamina::EvalContact` (collideex.cpp:265)
+- [ ] `SwingLamina::SolveContact` (collideex.cpp:283)
+- [ ] `SwingLamina::SweepsBall` (collideex.cpp:417)
+- [ ] `SwingLamina::HitTestContact` (collideex.cpp:450)
+- [ ] `GateMoverObject::ClampAppliedAngle` (collideex.cpp:511)
+- [ ] `GateMoverObject::UpdateZoneExtents` (collideex.cpp:521)
+- [ ] `GateMoverObject::IsInCrossingRegion` (collideex.cpp:523)
+- [ ] `GateMoverObject::PushDirection` (collideex.cpp:532)
+- [ ] `GateMoverObject::TrackAxisCrossings` (collideex.cpp:545)
 
-- [ ] `OnStateChange` (core.c:69)
-- [ ] `vp_getSolMask64` (core.c:70)
-- [ ] `vp_getDip` (core.c:71)
-- [ ] `vp_setDIP` (core.c:72)
-- [ ] `saturatedByte` (core.c:112)
-- [ ] `drawChar` (core.c:122)
-- [ ] `core_initDisplaySize` (core.c:123)
-- [ ] `TRAFO_AA` (core.c:255)
-- [ ] `core_dmd_render_internal` (core.c:984)
-- [ ] `core_dmd_send_libpinmame` (core.c:1038)
-- [ ] `core_dmd_send_vpm` (core.c:1060)
-- [ ] `core_dmd_send_dmddevice` (core.c:1164)
-- [ ] `core_dmd_capture_frame` (core.c:1178)
-- [ ] `core_dmd_video_update` (core.c:1248)
-- [ ] `core_seg_send_dmddevice` (core.c:1542)
-- [ ] `core_seg_render_dmd` (core.c:1554)
-- [ ] `core_display_video_update` (core.c:1601)
-- [ ] `updateDisplay` (core.c:1615)
-- [ ] `core_textOut` (core.c:1895)
-- [ ] `core_setLamp` (core.c:2092)
-- [ ] `core_setLampBlank` (core.c:2099)
-- [ ] `core_setSw` (core.c:2136)
-- [ ] `core_updInvSw` (core.c:2155)
-- [ ] `core_getPulsedSol` (core.c:2230)
-- [ ] `core_getAllSol` (core.c:2242)
-- [ ] `core_getAllPhysicSols` (core.c:2286)
-- [ ] `core_getDip` (core.c:2349)
-- [ ] `core_findSize` (core.c:2689)
-- [ ] `core_nvram` (core.c:2743)
-- [ ] `core_update_pwm_output_nop` (core.c:2797)
-- [ ] `core_update_pwm_output_pulse` (core.c:2802)
-- [ ] `core_update_pwm_output_custom` (core.c:2808)
-- [ ] `core_update_pwm_output_sol_2_state` (core.c:2819)
-- [ ] `cube` (core.c:2852)
-- [ ] `core_update_pwm_output_led` (core.c:2990)
-- [ ] `core_set_pwm_output_bulb` (core.c:3250)
-- [ ] `core_set_pwm_output_led_vfd` (core.c:3265)
-- [ ] `core_set_pwm_output_types` (core.c:3275)
-- [ ] `core_update_pwm_outputs` (core.c:3286)
-- [ ] `core_write_pwm_output` (core.c:3331)
-- [ ] `core_write_pwm_output_8b` (core.c:3346)
-- [ ] `core_write_masked_pwm_output_8b` (core.c:3363)
-- [ ] `core_write_pwm_output_lamp_matrix` (core.c:3381)
-- [ ] `core_sound_throttle_adj` (core.c:3913)
-- [ ] `core_get_dmd_data` (core.c:3961)
-- [ ] `machine_add_timer` (core.c:3978)
+## core.c — 13/82
 
-## flipper.cpp — 8/10
+Names without a textual match
 
-Never mentioned in the port:
+- [ ] `OnStateChange` (core.c:73)
+- [ ] `vp_getSolMask64` (core.c:74)
+- [ ] `vp_getDip` (core.c:75)
+- [ ] `vp_setDIP` (core.c:76)
+- [ ] `saturatedByte` (core.c:117)
+- [ ] `drawChar` (core.c:127)
+- [ ] `core_initDisplaySize` (core.c:128)
+- [ ] `TRAFO_AA` (core.c:260)
+- [ ] `core_dmd_has_16_shades` (core.c:1006)
+- [ ] `core_dmd_render_internal` (core.c:1012)
+- [ ] `core_dmd_send_libpinmame` (core.c:1066)
+- [ ] `core_dmd_send_vpm` (core.c:1088)
+- [ ] `core_dmd_send_dmddevice` (core.c:1192)
+- [ ] `core_dmd_capture_frame` (core.c:1224)
+- [ ] `core_dmd_video_update` (core.c:1341)
+- [ ] `core_seg_send_dmddevice` (core.c:1674)
+- [ ] `core_seg_render_dmd` (core.c:1686)
+- [ ] `core_display_video_update` (core.c:1737)
+- [ ] `updateDisplay` (core.c:1751)
+- [ ] `core_textOut` (core.c:2045)
+- [ ] `core_setLamp` (core.c:2242)
+- [ ] `core_setLampBlank` (core.c:2249)
+- [ ] `core_setSw` (core.c:2288)
+- [ ] `core_updInvSw` (core.c:2310)
+- [ ] `core_setHostSw` (core.c:2354)
+- [ ] `swlog_readEvent` (core.c:2373)
+- [ ] `swlog_readNext` (core.c:2382)
+- [ ] `swlog_tick` (core.c:2390)
+- [ ] `swlog_start` (core.c:2418)
+- [ ] `swlog_stop` (core.c:2458)
+- [ ] `core_inputlog_open` (core.c:2472)
+- [ ] `core_inputlog_close` (core.c:2495)
+- [ ] `core_getPulsedSol` (core.c:2574)
+- [ ] `core_getFlipSolBits` (core.c:2589)
+- [ ] `core_getAllSol` (core.c:2600)
+- [ ] `core_getAllSolHigh` (core.c:2648)
+- [ ] `core_getAllPhysicSols` (core.c:2661)
+- [ ] `core_getDip` (core.c:2727)
+- [ ] `core_publish_pwm_outputs` (core.c:2813)
+- [ ] `core_findSize` (core.c:3099)
+- [ ] `core_nvram` (core.c:3169)
+- [ ] `core_update_pwm_output_nop` (core.c:3228)
+- [ ] `core_update_pwm_output_pulse` (core.c:3233)
+- [ ] `core_update_pwm_output_custom` (core.c:3239)
+- [ ] `core_update_pwm_output_sol_2_state` (core.c:3250)
+- [ ] `cube` (core.c:3283)
+- [ ] `core_update_pwm_output_led` (core.c:3418)
+- [ ] `core_set_pwm_output_bulb` (core.c:3681)
+- [ ] `core_set_pwm_output_led_vfd` (core.c:3697)
+- [ ] `core_set_pwm_output_driver_value` (core.c:3714)
+- [ ] `core_is_pwm_output_driver_value` (core.c:3721)
+- [ ] `core_set_pwm_output_types` (core.c:3726)
+- [ ] `core_get_pwm_output_type` (core.c:3732)
+- [ ] `core_replace_lost_pwm_flips` (core.c:3744)
+- [ ] `core_integrate_pwm_outputs` (core.c:3786)
+- [ ] `core_dmd_publish` (core.c:3787)
+- [ ] `core_sync_pwm_binary_outputs` (core.c:3788)
+- [ ] `core_want_pwm_outputs` (core.c:3801)
+- [ ] `core_update_pwm_outputs` (core.c:3812)
+- [ ] `core_pwm_output_is_on` (core.c:3848)
+- [ ] `core_get_pwm_output` (core.c:3857)
+- [ ] `core_flip_pwm_output` (core.c:3922)
+- [ ] `core_write_pwm_output` (core.c:3932)
+- [ ] `core_write_pwm_output_8b` (core.c:3945)
+- [ ] `core_write_masked_pwm_output_8b` (core.c:3958)
+- [ ] `core_write_pwm_output_lamp_matrix` (core.c:3972)
+- [ ] `core_sound_throttle_adj` (core.c:4608)
+- [ ] `core_get_dmd_data` (core.c:4656)
+- [ ] `machine_add_timer` (core.c:4673)
 
-- [ ] `Flipper::UpdatePhysicsSettings` (flipper.cpp:193)
-- [ ] `Flipper::SetVertices` (flipper.cpp:272)
+## flipper.cpp — 9/11
 
-## gate.cpp — 8/11
+Names without a textual match
 
-Never mentioned in the port:
+- [ ] `Flipper::UpdatePhysicsSettings` (flipper.cpp:212)
+- [ ] `Flipper::GetVertices` (flipper.cpp:301)
 
-- [ ] `Gate::SetGateType` (gate.cpp:33)
-- [ ] `Gate::GetOpenAngle` (gate.cpp:145)
-- [ ] `Gate::GetCloseAngle` (gate.cpp:169)
+## gate.cpp — 9/13
 
-## hitball.cpp — 14/15
+Names without a textual match
 
-Never mentioned in the port:
+- [ ] `Gate::SetGateType` (gate.cpp:34)
+- [ ] `Gate::GetOpenAngle` (gate.cpp:149)
+- [ ] `Gate::GetCloseAngle` (gate.cpp:174)
+- [ ] `Gate::AddBracketColliders` (gate.cpp:321)
 
-- [ ] `HitBall::GetOldPosition` (hitball.cpp:34)
+## hitball.cpp — 15/17
 
-## hitflipper.cpp — 10/22
+Names without a textual match
 
-Never mentioned in the port:
+- [ ] `HitBall::GetOldPosition` (hitball.cpp:38)
+- [ ] `HitBall::ApplyRotationalFriction` (hitball.cpp:445)
 
-- [ ] `HitFlipper::UpdatePhysicsFromFlipper` (hitflipper.cpp:131)
-- [ ] `ClampDegrees` (hitflipper.cpp:141)
-- [ ] `FlipperMoverObject::SetStartAngle` (hitflipper.cpp:253)
-- [ ] `FlipperMoverObject::SetEndAngle` (hitflipper.cpp:265)
-- [ ] `FlipperMoverObject::GetReturnRatio` (hitflipper.cpp:277)
-- [ ] `FlipperMoverObject::GetStrength` (hitflipper.cpp:282)
-- [ ] `FlipperMoverObject::GetMass` (hitflipper.cpp:287)
-- [ ] `FlipperMoverObject::SetMass` (hitflipper.cpp:292)
-- [ ] `FlipperMoverObject::SetSolenoidState` (hitflipper.cpp:429)
-- [ ] `FlipperMoverObject::GetStrokeRatio` (hitflipper.cpp:438)
-- [ ] `FlipperMoverObject::GetHitTime` (hitflipper.cpp:471)
-- [ ] `HitFlipper::HitTestFlipperEnd` (hitflipper.cpp:536)
+## hitflipper.cpp — 11/24
 
-## hitplunger.cpp — 8/9
+Names without a textual match
 
-Never mentioned in the port:
+- [ ] `FlipperMoverObject::UpdateInertia` (hitflipper.cpp:86)
+- [ ] `FlipperMoverObject::ComputeInertiaShape` (hitflipper.cpp:108)
+- [ ] `HitFlipper::UpdatePhysicsFromFlipper` (hitflipper.cpp:175)
+- [ ] `ClampDegrees` (hitflipper.cpp:187)
+- [ ] `FlipperMoverObject::SetStartAngle` (hitflipper.cpp:299)
+- [ ] `FlipperMoverObject::SetEndAngle` (hitflipper.cpp:311)
+- [ ] `FlipperMoverObject::GetReturnRatio` (hitflipper.cpp:323)
+- [ ] `FlipperMoverObject::GetStrength` (hitflipper.cpp:328)
+- [ ] `FlipperMoverObject::SetMass` (hitflipper.cpp:341)
+- [ ] `FlipperMoverObject::SetSolenoidState` (hitflipper.cpp:488)
+- [ ] `FlipperMoverObject::GetStrokeRatio` (hitflipper.cpp:497)
+- [ ] `FlipperMoverObject::GetHitTime` (hitflipper.cpp:530)
+- [ ] `HitFlipper::HitTestFlipperEnd` (hitflipper.cpp:595)
 
-- [ ] `PlungerMoverObject::SetObjects` (hitplunger.cpp:92)
+## hitplunger.cpp — 8/11
 
-## hittarget.cpp — 9/11
+Names without a textual match
 
-Never mentioned in the port:
+- [ ] `PlungerMoverObject::SetObjects` (hitplunger.cpp:94)
+- [ ] `HitPlunger::PlayContactRumble` (hitplunger.cpp:746)
+- [ ] `HitPlunger::OnBallWallHit` (hitplunger.cpp:762)
 
-- [ ] `HitTarget::SetMeshType` (hittarget.cpp:39)
-- [ ] `HitTarget::TransformVertices` (hittarget.cpp:423)
+## hittarget.cpp — 9/12
 
-## kicker.cpp — 17/17
+Names without a textual match
 
-Every runtime function has a counterpart by name.
+- [ ] `HitTarget::SetMeshType` (hittarget.cpp:40)
+- [ ] `HitTarget::TransformVertices` (hittarget.cpp:431)
+- [ ] `HitTarget::GetEditorWireframe` (hittarget.cpp:452)
+
+## kicker.cpp — 18/19
+
+Names without a textual match
+
+- [ ] `Kicker::ForgetBall` (kicker.cpp:617)
 
 ## quadtree.cpp — 8/17
 
-Never mentioned in the port:
+Names without a textual match
 
-- [ ] `HitQuadtree::Finalize` (quadtree.cpp:183)
-- [ ] `HitQuadtree::AllocFourNodes` (quadtree.cpp:199)
-- [ ] `HitQuadtree::InitSseArrays` (quadtree.cpp:217)
-- [ ] `HitQuadtreeNode::CreateNextLevel` (quadtree.cpp:264)
-- [ ] `HitQuadtreeNode::HitTestXRay` (quadtree.cpp:617)
-- [ ] `HitQuadtreeNode::DumpTree` (quadtree.cpp:660)
-- [ ] `HitQuadtree::HitTestXRay` (quadtree.cpp:686)
-- [ ] `EmbreeBoundsFuncBalls` (quadtree.cpp:691)
-- [ ] `EmbreeCollideBalls` (quadtree.cpp:709)
+- [ ] `HitQuadtree::Finalize` (quadtree.cpp:185)
+- [ ] `HitQuadtree::AllocFourNodes` (quadtree.cpp:201)
+- [ ] `HitQuadtree::InitSseArrays` (quadtree.cpp:219)
+- [ ] `HitQuadtreeNode::CreateNextLevel` (quadtree.cpp:266)
+- [ ] `HitQuadtreeNode::HitTestXRay` (quadtree.cpp:672)
+- [ ] `HitQuadtreeNode::DumpTree` (quadtree.cpp:715)
+- [ ] `HitQuadtree::HitTestXRay` (quadtree.cpp:741)
+- [ ] `EmbreeBoundsFuncBalls` (quadtree.cpp:746)
+- [ ] `EmbreeCollideBalls` (quadtree.cpp:764)
 
-## ramp.cpp — 13/20
+## ramp.cpp — 13/21
 
-Never mentioned in the port:
+Names without a textual match
 
-- [ ] `Ramp::AssignHeightToControlPoint` (ramp.cpp:309)
-- [ ] `Ramp::AddJoint` (ramp.cpp:766)
-- [ ] `Ramp::AddJoint2D` (ramp.cpp:771)
-- [ ] `Ramp::AddWallLineSeg` (ramp.cpp:776)
-- [ ] `Ramp::IsHabitrail` (ramp.cpp:1008)
-- [ ] `Ramp::PrepareHabitrail` (ramp.cpp:1186)
-- [ ] `Ramp::GenerateVertexBuffer` (ramp.cpp:2307)
+- [ ] `Ramp::AssignHeightToControlPoint` (ramp.cpp:169)
+- [ ] `Ramp::AddJoint` (ramp.cpp:655)
+- [ ] `Ramp::AddJoint2D` (ramp.cpp:660)
+- [ ] `Ramp::AddWallLineSeg` (ramp.cpp:668)
+- [ ] `Ramp::AddWallQuad` (ramp.cpp:700)
+- [ ] `Ramp::IsHabitrail` (ramp.cpp:950)
+- [ ] `Ramp::PrepareHabitrail` (ramp.cpp:1138)
+- [ ] `Ramp::GenerateVertexBuffer` (ramp.cpp:2225)
 
-## rubber.cpp — 14/15
+## rubber.cpp — 14/17
 
-Never mentioned in the port:
+Names without a textual match
 
-- [ ] `Rubber::GetCentralCurve` (rubber.cpp:457)
+- [ ] `Rubber::GetEditorWireframe` (rubber.cpp:113)
+- [ ] `Rubber::GetEditorOutline` (rubber.cpp:334)
+- [ ] `Rubber::GetCentralCurve` (rubber.cpp:349)
 
 ## s11.c — 2/6
 
-Never mentioned in the port:
+Names without a textual match
 
 - [ ] `s11_irqline` (s11.c:101)
 - [ ] `s11_piaMainIrq` (s11.c:121)
-- [ ] `s11_sw2m` (s11.c:817)
-- [ ] `s11_m2sw` (s11.c:820)
+- [ ] `s11_sw2m` (s11.c:821)
+- [ ] `s11_m2sw` (s11.c:824)
 
-## spinner.cpp — 5/10
+## spinner.cpp — 6/11
 
-Never mentioned in the port:
+Names without a textual match
 
-- [ ] `Spinner::GetAngleMax` (spinner.cpp:39)
-- [ ] `Spinner::SetAngleMax` (spinner.cpp:41)
-- [ ] `Spinner::GetAngleMin` (spinner.cpp:66)
-- [ ] `Spinner::SetAngleMin` (spinner.cpp:68)
-- [ ] `Spinner::UpdatePlate` (spinner.cpp:400)
+- [ ] `Spinner::GetAngleMax` (spinner.cpp:32)
+- [ ] `Spinner::SetAngleMax` (spinner.cpp:34)
+- [ ] `Spinner::GetAngleMin` (spinner.cpp:59)
+- [ ] `Spinner::SetAngleMin` (spinner.cpp:61)
+- [ ] `Spinner::UpdatePlate` (spinner.cpp:411)
 
-## surface.cpp — 11/13
+## surface.cpp — 11/12
 
-Never mentioned in the port:
+Names without a textual match
 
-- [ ] `Surface::InitTarget` (surface.cpp:80)
-- [ ] `Surface::PlaySlingshotHit` (surface.cpp:1737)
+- [ ] `Surface::PlaySlingshotHit` (surface.cpp:1509)
 
-## trigger.cpp — 13/16
+## trigger.cpp — 14/18
 
-Never mentioned in the port:
+Names without a textual match
 
-- [ ] `Trigger::InitShape` (trigger.cpp:113)
-- [ ] `Trigger::GetPointCenter` (trigger.cpp:780)
-- [ ] `Trigger::PutPointCenter` (trigger.cpp:785)
+- [ ] `Trigger::SetupMeshData` (trigger.cpp:35)
+- [ ] `Trigger::GetWireOutline` (trigger.cpp:51)
+- [ ] `Trigger::InitShape` (trigger.cpp:72)
+- [ ] `Trigger::UpdateMesh` (trigger.cpp:251)

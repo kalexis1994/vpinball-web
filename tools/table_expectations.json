@@ -2,7 +2,8 @@
   "6ad08131f0fb6f9ac9c349a4247038872c3008bab455c8631e5a04642ecf7adf": {
     "table": "F-14 Tomcat",
     "set": "f14_l1",
-    "handlers": ["sw25_hit", "displaytimer_timer", "pinmametimer_timer"],
+    "start_switch": 3,
+    "handlers": ["sw22_hit", "sw25_hit", "displaytimer_timer", "pinmametimer_timer"],
     "outputs": ["display_lit", "audio_peak", "moved_meshes"]
   },
   "41026827ebad5fe7b88c28e7ad99e700078dfa0eb32ac4c69d4c54d383185013": {
@@ -16,6 +17,13 @@
     "set": "sprk_103",
     "handlers": ["leftbumper_hit", "pinmametimer_timer"],
     "outputs": ["display_lit", "audio_peak", "moved_meshes"]
+  },
+  "2bde4336a56d54ea34dc93d5248faf33338a57cb8328c202f93d93c262305c26": {
+    "table": "Terminator 2",
+    "set": "t2_l8",
+    "start_switch": 13,
+    "handlers": ["pinmametimer_timer"],
+    "outputs": ["firmware_live", "display_lit"]
   },
   "eb7a8ff6085162843125839917eb3b6c610f6ae2cdf9e5d6e1694812725881dc": {
     "table": "Circus",

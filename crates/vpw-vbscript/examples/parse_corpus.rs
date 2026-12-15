@@ -1,7 +1,7 @@
 //! Parses every `.vbs` in a directory and reports what failed.
 //!
 //! ```text
-//! cargo run -p vpw-vbscript --example parse_corpus -- ../vpinball/scripts
+//! cargo run -p vpw-vbscript --example parse_corpus -- ../vpinball/src/scripts
 //! ```
 fn main() {
     let dir = std::env::args().nth(1).expect("usage: parse_corpus <dir>");

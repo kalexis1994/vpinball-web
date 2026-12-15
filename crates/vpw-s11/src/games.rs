@@ -101,11 +101,22 @@ pub fn bulb_outputs(set: &str) -> &'static [(u8, Drive)] {
     const GI: Drive = Drive::GENERAL_ILLUMINATION;
     const FLASH: Drive = Drive::FLASHER;
     let set = set.to_ascii_lowercase();
-    // F-14 Tomcat. `s11.c:985`. Its playfield and backbox GI are 10 and 11;
-    // solenoid 14 is the A/C mux relay, a real relay, and the table has the
-    // playfield lighting hanging off it.
+    // F-14 (PinMAME s11.c, 673d19e): 10 ejects the center-left saucer.
+    // Relay 14 switches drivers 1-8 to the C-side flashers on 25-32.
     if set.starts_with("f14") {
-        return &[(9, FLASH), (10, GI), (11, GI), (15, FLASH)];
+        return &[
+            (9, FLASH),
+            (11, GI),
+            (15, FLASH),
+            (25, FLASH),
+            (26, FLASH),
+            (27, FLASH),
+            (28, FLASH),
+            (29, FLASH),
+            (30, FLASH),
+            (31, FLASH),
+            (32, FLASH),
+        ];
     }
     // Big Guns. `s11.c:930`.
     if set.starts_with("bguns") {
@@ -201,6 +212,29 @@ fn parse_row(line: &'static str) -> Option<Game> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn f14_center_left_eject_is_a_coil_and_only_11_is_gi() {
+        for set in ["f14_l1", "F14_P3", "f14_p4", "f14_p5"] {
+            let bulbs = bulb_outputs(set);
+            assert!(!bulbs.iter().any(|(n, _)| *n == 10 || *n == 14));
+            assert_eq!(wiring(set).mux, Some(14));
+            let gi: Vec<_> = bulbs
+                .iter()
+                .filter(|(_, drive)| drive.reversed && drive.alternating)
+                .map(|(n, _)| *n)
+                .collect();
+            assert_eq!(gi, [11]);
+            for n in [9, 15].into_iter().chain(25..=32) {
+                assert!(
+                    bulbs
+                        .iter()
+                        .any(|(number, drive)| *number == n && drive.kind == Drive::FLASHER.kind)
+                );
+            }
+        }
+        assert!(bulb_outputs("bguns_l8").iter().any(|(n, _)| *n == 10));
+    }
 
     #[test]
     fn the_manifest_has_the_families_it_claims() {

@@ -430,6 +430,21 @@ impl Plunger {
 
     // ---------------------------------------------------------- collisions ---
 
+    // Both candidate selection and collision response must use the speed
+    // transferred to this ball. A zero-time hit that cannot change velocity
+    // would otherwise keep winning over a simultaneous playfield contact.
+    fn impact_velocity(ball: &Ball, coll: &CollisionEvent, hit_vel: Vec2) -> Option<f32> {
+        let n = coll.hit_normal;
+        let dot = (ball.vel.x - hit_vel.x) * n.x + (ball.vel.y - hit_vel.y) * n.y;
+        if dot < -C_LOWNORMVEL {
+            Some(dot)
+        } else if dot <= C_LOWNORMVEL && coll.hit_distance < -C_EMBEDDED {
+            Some(-C_EMBEDSHOT)
+        } else {
+            None
+        }
+    }
+
     /// When it is going to hit the ball (`HitPlunger::HitTest`).
     ///
     /// The fixed parts —the bottom and the sides— are tested like any other
@@ -469,6 +484,7 @@ impl Plunger {
                             .iter()
                             .filter_map(|j| j.hit_test(&relative_ball, dtime)),
                     )
+                    .filter(|c| Self::impact_velocity(ball, c, Vec2::new(0.0, impulse)).is_some())
                     .map(|c| (c, impulse)),
             )
             .filter(|(c, _)| c.hit_time >= 0.0 && c.hit_time <= dtime);
@@ -507,18 +523,9 @@ impl Plunger {
     /// Resolves the hit (`HitPlunger::Collide`, `hitplunger.cpp:715`).
     pub fn collide(&mut self, ball: &mut Ball, coll: &CollisionEvent, scatter: f32) {
         let n = coll.hit_normal;
-        let mut dot = (ball.vel.x - coll.hit_vel.x) * n.x + (ball.vel.y - coll.hit_vel.y) * n.y;
-
-        if dot >= -C_LOWNORMVEL {
-            if dot > C_LOWNORMVEL {
-                return;
-            }
-            if coll.hit_distance < -C_EMBEDDED {
-                dot = -C_EMBEDSHOT;
-            } else {
-                return;
-            }
-        }
+        let Some(dot) = Self::impact_velocity(ball, coll, coll.hit_vel) else {
+            return;
+        };
 
         let hdist = -C_DISP_GAIN * coll.hit_distance;
         if hdist > 1.0e-4 {
@@ -600,6 +607,45 @@ mod tests {
             auto_plunger: false,
             material: Material::default(),
         })
+    }
+
+    #[test]
+    fn moving_tip_and_both_joints_ignore_hits_without_a_response() {
+        let mut p = plunger();
+        p.speed = -10.0;
+        // At the joints, a 15-20-25 triangle puts the ball on the circle.
+        for (x, dy) in [(12.5, 25.0), (-15.0, 20.0), (40.0, 20.0)] {
+            let mut ball = Ball::new(Vec3::new(x, p.pos - dy, 25.0), 25.0);
+            ball.vel.y = -5.0;
+            let hit = p.hit_test(&ball, 0.1).expect("normal launch");
+            assert_eq!(hit.hit_time, 0.0);
+            assert_eq!(hit.hit_vel.y, -10.0);
+            let mut launched = ball.clone();
+            p.clone().collide(&mut launched, &hit, 0.0);
+            assert!(launched.vel.y < ball.vel.y);
+
+            // Geometry closes at 5, but the effective tip speed is only -2.5.
+            ball.mass = 4.0;
+            assert!(p.hit_test(&ball, 0.1).is_none(), "false hit at x={x}");
+            ball.vel.y = -1.0;
+            let hit = p.hit_test(&ball, 0.1).expect("heavy ball still closing");
+            assert_eq!(hit.hit_vel.y, -2.5);
+        }
+    }
+
+    #[test]
+    fn a_touching_ball_at_tip_speed_needs_penetration_to_get_a_push() {
+        let mut p = plunger();
+        p.speed = -10.0;
+        p.momentum_xfer = 0.25;
+        let mut ball = Ball::new(Vec3::new(12.5, p.pos - 25.0, 25.0), 25.0);
+        ball.vel.y = -2.5;
+        assert!(p.hit_test(&ball, 0.1).is_none());
+        ball.pos.y += 0.25;
+        let hit = p.hit_test(&ball, 0.1).expect("embedded at equal speed");
+        assert!(hit.hit_distance < 0.0);
+        p.collide(&mut ball, &hit, 0.0);
+        assert!(ball.vel.y < -2.5);
     }
 
     /// The bug this guards against was visible from the player's seat: after

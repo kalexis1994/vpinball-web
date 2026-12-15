@@ -17,7 +17,6 @@ use vpw_game::sound::Request;
 use vpw_game::{AUDIO_RATE, Game, LibraryDir, Resources, ScriptLibrary};
 
 const TABLE: &str = "../../web/debug-assets/f14.vpx";
-const SCRIPTS: &str = "../../../vpinball/scripts";
 const ROMS: &str = "../../web/debug-assets/roms";
 
 fn table() -> Option<vpin::vpx::VPX> {
@@ -31,12 +30,13 @@ fn table() -> Option<vpin::vpx::VPX> {
 
 fn game() -> Option<Game> {
     let vpx = table()?;
-    if !Path::new(SCRIPTS).is_dir() {
-        eprintln!("skipped: {SCRIPTS} is not there");
+    let script_dir = vpw_vbscript::reference_scripts();
+    if !Path::new(script_dir).is_dir() {
+        eprintln!("skipped: {script_dir} is not there");
         return None;
     }
     let mut scene = vpw_table::geometry::extract(&vpx);
-    let libraries: Rc<dyn ScriptLibrary> = Rc::new(LibraryDir(Path::new(SCRIPTS).into()));
+    let libraries: Rc<dyn ScriptLibrary> = Rc::new(LibraryDir(Path::new(script_dir).into()));
     let mut resources = Resources::new(libraries);
     if Path::new(ROMS).is_dir() {
         let roms: Rc<dyn RomSource> = Rc::new(RomDir(PathBuf::from(ROMS)));

@@ -95,8 +95,23 @@ def scan(path, temporary, test):
                 test(None, label, str(exc))
 
 
-def browser_run(table, rom):
+def unmet_expectations(contract, row):
+    missing = sorted(set(contract["handlers"]) - set(row["completed_part_handlers"]))
+    missing.extend(key for key in contract["outputs"] if not row[key])
+    if contract.get("set") != row.get("loaded_set"):
+        missing.append("expected ROM set")
+    switch = contract.get("start_switch")
+    if switch is not None and switch not in row.get("start_switches", []):
+        missing.append(f"Start did not close switch {switch}")
+    return missing
+
+
+def browser_run(table, rom, scripts):
     env = dict(os.environ, VPW_TABLE=str(table.resolve()), VPW_ROM=str(Path(rom).resolve()))
+    if scripts.resolve() != (ROOT / "web/src/scripts").resolve():
+        env["VPW_TEST_SCRIPTS"] = str(scripts.resolve())
+    else:
+        env.pop("VPW_TEST_SCRIPTS", None)
     run = subprocess.run(
         ["node", "node_modules/@playwright/test/cli.js", "test", "tests/rom-game.spec.ts", "--workers=1"],
         cwd=ROOT / "web", env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -160,7 +175,7 @@ def main():
             if row.get("firmware_live"):
                 row["firmware"] = "running"
                 if args.browser:
-                    row["browser"] = browser_run(path, requests[row["loaded_set"]])
+                    row["browser"] = browser_run(path, requests[row["loaded_set"]], args.scripts)
                     if row["browser"]["status"] == "failed":
                         row["status"] = "failed"
             elif any(name.lower() in unsupported_wpc for name in requests):
@@ -174,10 +189,7 @@ def main():
             else:
                 row["firmware"] = "unverified"
             if contract and "parts" in row and row["firmware"] != "missing":
-                missing = sorted(set(contract["handlers"]) - set(row["completed_part_handlers"]))
-                missing.extend(key for key in contract["outputs"] if not row[key])
-                if contract.get("set") != row.get("loaded_set"):
-                    missing.append("expected ROM set")
+                missing = unmet_expectations(contract, row)
                 row["unmet_expectations"] = missing
                 if missing:
                     row["status"] = "failed"

@@ -1,8 +1,8 @@
 # Visual Pinball's script library
 
-These are Visual Pinball's own `scripts/*.vbs`, copied verbatim from
-[vpinball/vpinball](https://github.com/vpinball/vpinball). They are GPL-3.0,
-the same licence as this project.
+This is the script library shipped by the player. The upstream
+[Visual Pinball](https://github.com/vpinball/vpinball) checkout now stores it
+under `src/scripts`. The local `wpc.vbs` handles empty switch defaults for T2.
 
 They are here because a table's script is **not self-contained**: it opens by
 pulling in `core.vbs` and the library for its machine — `s11.vbs` for a Williams
@@ -13,8 +13,7 @@ handed to the player before any table is loaded (see `web/src/lib/player.ts`).
 
 Without them a table loads and a ball rolls around, and nothing scores.
 
-To refresh them from a checkout of the original:
-
-```bash
-cp ../vpinball/scripts/*.vbs web/src/scripts/
-```
+Compare both directories before refreshing. Run the same VPX corpus with
+`tools/table_corpus.py` and `--scripts ../vpinball/src/scripts`, then with
+`--scripts web/src/scripts`. Check the ROM state during start and play,
+especially the switch defaults in `wpc.vbs`, before replacing any files.

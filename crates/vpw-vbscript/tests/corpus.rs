@@ -1,42 +1,31 @@
-//! The parser, against every script Visual Pinball ships.
-//!
-//! Seventy files and twelve thousand lines of VBScript written by other people
-//! over twenty years, including `core.vbs` — the three-thousand-line library
-//! that every table loads. It is the only test here that can say the parser
-//! handles *real* VBScript rather than the VBScript I happened to think of.
-//!
-//! The scripts are not in this repository: they belong to Visual Pinball, which
-//! is cloned next to it as the port's reference. If it is not there the tests
-//! skip themselves, the same way the tests that need a real ROM do.
+//! Test the parser with the current or legacy Visual Pinball checkout.
+//! With no reference clone, exercise the bundled library.
 //!
 //! ```text
 //! git clone --filter=blob:none --sparse https://github.com/vpinball/vpinball ../vpinball
-//! git -C ../vpinball sparse-checkout add /scripts
+//! git -C ../vpinball sparse-checkout add src/scripts
 //! ```
 
 use std::path::{Path, PathBuf};
 
-/// Where the reference clone lives, relative to this crate.
-const SCRIPTS: &str = "../../../vpinball/scripts";
-
-fn scripts() -> Option<Vec<PathBuf>> {
-    let dir = Path::new(SCRIPTS);
-    if !dir.is_dir() {
-        eprintln!("skipped: {SCRIPTS} is not there");
-        return None;
-    }
+fn scripts(dir: &Path) -> Vec<PathBuf> {
+    eprintln!("Testing scripts from {}", dir.display());
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
-        .ok()?
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
+        .expect("could not open the script directory")
+        .map(|e| e.expect("could not read directory entry").path())
         .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("vbs")))
         .collect();
     files.sort();
-    if files.is_empty() {
-        eprintln!("skipped: no .vbs files in {SCRIPTS}");
-        return None;
-    }
-    Some(files)
+    assert!(
+        dir.join("core.vbs").is_file(),
+        "missing core.vbs in {}",
+        dir.display()
+    );
+    files
+}
+
+fn reference() -> Vec<PathBuf> {
+    scripts(Path::new(vpw_vbscript::reference_scripts()))
 }
 
 /// Reads a script. They are not all UTF-8 — some carry a stray byte in a
@@ -48,10 +37,18 @@ fn read(path: &Path) -> String {
 
 #[test]
 fn every_script_visual_pinball_ships_parses() {
-    let Some(files) = scripts() else { return };
+    check_scripts(&reference());
+}
 
+#[test]
+fn every_script_the_web_player_ships_parses() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/src/scripts");
+    check_scripts(&scripts(&dir));
+}
+
+fn check_scripts(files: &[PathBuf]) {
     let mut failures = Vec::new();
-    for path in &files {
+    for path in files {
         if let Err(e) = vpw_vbscript::parser::parse(&read(path)) {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             failures.push(format!("{name}: {e}"));
@@ -70,7 +67,7 @@ fn every_script_visual_pinball_ships_parses() {
 fn the_corpus_is_big_enough_to_mean_something() {
     // A guard against the test above quietly passing on an empty or truncated
     // checkout and looking like coverage it does not have.
-    let Some(files) = scripts() else { return };
+    let files = reference();
     let lines: usize = files.iter().map(|p| read(p).lines().count()).sum();
     assert!(
         files.len() >= 50 && lines >= 10_000,
@@ -84,16 +81,8 @@ fn core_vbs_parses_and_declares_what_tables_expect() {
     // `core.vbs` is the library every table loads. If it parses but comes out
     // empty, the test above would still pass, so this one checks that the tree
     // actually has the things in it that tables reach for.
-    let Some(files) = scripts() else { return };
-    let Some(core) = files.iter().find(|p| {
-        p.file_name()
-            .is_some_and(|n| n.eq_ignore_ascii_case("core.vbs"))
-    }) else {
-        eprintln!("skipped: core.vbs is not in the checkout");
-        return;
-    };
-
-    let program = vpw_vbscript::parser::parse(&read(core)).expect("core.vbs has to parse");
+    let core = Path::new(vpw_vbscript::reference_scripts()).join("core.vbs");
+    let program = vpw_vbscript::parser::parse(&read(&core)).expect("core.vbs has to parse");
 
     let mut classes = Vec::new();
     let mut procs = Vec::new();

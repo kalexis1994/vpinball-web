@@ -34,6 +34,7 @@ generation, the UI, and the COM property accessors. This is a player.
 import collections
 import pathlib
 import re
+import subprocess
 
 # The files of the original this port claims to translate. Adding a crate means
 # adding its counterparts here; a file absent from this list is simply not
@@ -130,29 +131,28 @@ def main() -> None:
     out = [
         "# Translation parity ledger",
         "",
-        "Generated, not written by hand — regenerate with `tools/parity.py` after",
-        "any change to either side. It answers one question: **which of the",
-        "original's runtime functions this port has a counterpart for**, and which",
-        "it has never mentioned.",
+        "Regenerate with `python tools/parity.py` from the project root.",
+        "The scan checks selected C and C++ function names against all Rust text",
+        "under `crates/`, including comments, tests and examples. Renamed functions",
+        "can be missed and unrelated substrings can match. Review both implementations",
+        "and run behavioral tests before drawing conclusions about fidelity.",
         "",
-        "The point is coverage rather than findings. Chasing a symptom can only",
-        "find code that is *wrong*; it can never find code that is *absent*,",
-        "because a function nobody translated produces no failure to point at —",
-        "only a table that feels off. Every row here is either accounted for or it",
-        "is not.",
-        "",
-        "A name being present is evidence somebody has been there, **not** that the",
-        "translation is right. Verifying a row means reading both sides and marking",
-        "it.",
-        "",
-        "Editor, serialisation, mesh generation and UI entry points are filtered",
-        "out: this is a player and does not have them.",
+    ]
+    for repo in ("vpinball", "pinmame"):
+        checkout = root.parent / repo
+        rev = "unversioned"
+        if (checkout / ".git").exists():
+            rev = subprocess.check_output(
+                ["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True
+            ).strip()
+        out.append(f"- {repo} `{rev}`")
+    out += [
         "",
         "| | |",
         "|---|---|",
-        f"| runtime functions in the files this port claims | {total} |",
-        f"| named somewhere in the port | {found} ({100 * found // total}%) |",
-        f"| never mentioned | {total - found} |",
+        f"| function names scanned | {total} |",
+        f"| textual matches | {found} ({100 * found // total}%) |",
+        f"| no textual match | {total - found} |",
         "",
     ]
     for name in sorted(rows):
@@ -160,16 +160,16 @@ def main() -> None:
         out.append(f"## {name} — {len(rows[name]) - len(missing)}/{len(rows[name])}")
         out.append("")
         if not missing:
-            out.append("Every runtime function has a counterpart by name.")
+            out.append("Every scanned name has a textual match.")
             out.append("")
             continue
-        out.append("Never mentioned in the port:")
+        out.append("Names without a textual match")
         out.append("")
         out += [f"- [ ] `{full}` ({name}:{line})" for full, line, _ in missing]
         out.append("")
 
     (root / "docs" / "parity.md").write_text("\n".join(out), encoding="utf-8")
-    print(f"docs/parity.md: {total} functions, {found} with a counterpart, {total - found} without")
+    print(f"docs/parity.md: {total} functions, {found} with a textual match, {total - found} without")
 
 
 if __name__ == "__main__":

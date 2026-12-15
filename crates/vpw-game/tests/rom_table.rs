@@ -18,7 +18,6 @@ use vpw_game::controller::{Machine, RomDir, RomSource};
 use vpw_game::{Game, LibraryDir, Resources, ScriptLibrary};
 
 const TABLE: &str = "../../web/debug-assets/f14.vpx";
-const SCRIPTS: &str = "../../../vpinball/scripts";
 const ROMS: &str = "../../web/debug-assets/roms";
 
 /// F-14's set, as its script spells it: `Const cGameName = "f14_l1"`.
@@ -97,10 +96,11 @@ fn load_with_rom() -> Option<Game> {
         eprintln!("skipped: {TABLE} is not there");
         return None;
     }
-    if !Path::new(SCRIPTS).is_dir() {
+    let script_dir = vpw_vbscript::reference_scripts();
+    if !Path::new(script_dir).is_dir() {
         // Without `core.vbs` the script never gets as far as `Controller.Run`,
         // so there is nothing for this test to look at.
-        eprintln!("skipped: {SCRIPTS} is not there");
+        eprintln!("skipped: {script_dir} is not there");
         return None;
     }
 
@@ -108,7 +108,7 @@ fn load_with_rom() -> Option<Game> {
     let vpx = vpin::vpx::from_bytes(&bytes).expect("could not parse the .vpx");
     let mut scene = vpw_table::geometry::extract(&vpx);
 
-    let libraries: Rc<dyn ScriptLibrary> = Rc::new(LibraryDir(Path::new(SCRIPTS).into()));
+    let libraries: Rc<dyn ScriptLibrary> = Rc::new(LibraryDir(Path::new(script_dir).into()));
     let roms: Rc<dyn RomSource> = Rc::new(RomDir(dir));
     let mut game = Game::load(&vpx, &mut scene, Resources::new(libraries).with_roms(roms))
         .unwrap_or_else(|e| panic!("the table failed to load: {e}"));
@@ -363,6 +363,75 @@ fn the_saucer_catches_the_ball_and_the_machine_puts_it_into_play() {
         fastest_after > 15.0,
         "the machine should have ejected the ball; the fastest it moved was {fastest_after:.1}"
     );
+}
+
+/// Place the served ball over the center-left saucer. Leave switch 22,
+/// coil 10 and bsLC.SolOut entirely to physics, the ROM and the table script.
+#[test]
+fn f14_center_left_eject_runs_from_switch_22_through_coil_10() {
+    let Some(mut game) = load_with_rom() else {
+        return;
+    };
+    run(&mut game, 4000);
+    press(&mut game, "Digit5", 60, 2500);
+    press(&mut game, "Digit1", 60, 3000);
+    let center = kicker_position(&game, "sw22").expect("center-left saucer");
+    assert!(!game.machine().switch_closed(22));
+    assert!(!game.machine().solenoid_fired(10));
+    {
+        let mut engine = game.engine.borrow_mut();
+        assert_eq!(engine.balls.len(), 1, "the ROM must serve a ball");
+        let ball = &mut engine.balls[0];
+        assert!(!ball.locked);
+        ball.pos = center + vpw_math::Vec3::Z * 30.0;
+        ball.vel = -vpw_math::Vec3::Z * 5.0;
+    }
+
+    let mut caught = None;
+    let mut closed = None;
+    let mut fired = None;
+    let mut released = None;
+    let mut pulses = 0;
+    let mut previous = false;
+    for t in 0..4000 {
+        tick(&mut game, t);
+        let coil = game.machine().solenoid_fired(10);
+        if coil && !previous {
+            pulses += 1;
+            fired.get_or_insert(t);
+        }
+        previous = coil;
+        if game.machine().switch_closed(22) {
+            closed.get_or_insert(t);
+        }
+        let engine = game.engine.borrow();
+        if let Some(ball) = engine.balls.first() {
+            if ball.locked {
+                caught.get_or_insert(t);
+            } else if caught.is_some() && released.is_none() {
+                assert!(
+                    ball.vel.length() > 15.0,
+                    "expected a kick, got {:?}",
+                    ball.vel
+                );
+                released = Some(t);
+            }
+        }
+        if released.is_some_and(|time| t >= time + 250) {
+            break;
+        }
+    }
+    eprintln!(
+        "sw22 capture {caught:?}, switch {closed:?}, coil 10 {fired:?}, release {released:?}, pulses {pulses}"
+    );
+    let caught = caught.expect("the ball was never captured");
+    let closed = closed.expect("switch 22 never closed");
+    let fired = fired.expect("coil 10 never fired");
+    let released = released.expect("the ball stayed in the saucer");
+    assert!(caught <= closed && closed <= fired && fired <= released);
+    assert_eq!(pulses, 1);
+    assert!(!game.machine().switch_closed(22));
+    assert!(!game.machine().solenoid_fired(10));
 }
 
 /// Where a named kicker sits, from the physics rather than from the file.

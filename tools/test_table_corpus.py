@@ -30,6 +30,14 @@ class CorpusTests(unittest.TestCase):
             self.assertEqual(data["counts"], {"passed": 2, "incomplete": 0, "failed": 1})
             self.assertEqual(sorted(len(r["sources"]) for r in data["tables"]), [1, 1, 2])
 
+    def test_activity_after_a_fallback_ball_cannot_mask_a_missed_start(self):
+        contract = {"set": "t2_l8", "handlers": [], "outputs": ["firmware_live"], "start_switch": 13}
+        row = {"loaded_set": "t2_l8", "completed_part_handlers": [], "firmware_live": True,
+               "switch_bits": "0000000000001000", "fallback_ball": True, "start_switches": [12]}
+        self.assertEqual(corpus.unmet_expectations(contract, row), ["Start did not close switch 13"])
+        row["start_switches"].append(13)
+        self.assertEqual(corpus.unmet_expectations(contract, row), [])
+
     def test_baseline_detects_silent_functional_regressions(self):
         previous = {"status": "passed", "completed_part_handlers": ["left_hit", "right_hit"],
                     "audio_peak": 0.8, "firmware_live": True, "rom_hashes": {"game": "123"}}

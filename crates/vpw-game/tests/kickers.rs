@@ -29,18 +29,14 @@ use vpw_game::{Game, LibraryDir, Resources, ScriptLibrary};
 use vpw_physics::engine::Shape;
 
 const TABLE: &str = "../../web/debug-assets/f14.vpx";
-const SCRIPTS: &str = "../../../vpinball/scripts";
 
 /// The table and Visual Pinball's libraries, or `None` if either is missing.
-///
-/// Neither is in the repository — the table because it is a hundred megabytes,
-/// the libraries because they belong to Visual Pinball — so these skip rather
-/// than fail on a machine that does not have them.
 fn loaded() -> Option<Game> {
     let table = Path::new(TABLE);
-    let scripts = PathBuf::from(SCRIPTS);
+    let script_dir = vpw_vbscript::reference_scripts();
+    let scripts = PathBuf::from(script_dir);
     if !table.is_file() || !scripts.is_dir() {
-        eprintln!("skipped: needs {TABLE} and {SCRIPTS}");
+        eprintln!("skipped: needs {TABLE} and {script_dir}");
         return None;
     }
     let bytes = std::fs::read(table).expect("the table will not open");

@@ -367,6 +367,10 @@ fn probe(
             return Err("Circus cold boot did not reach the display".into());
         }
     }
+    // Observe the Start key before fallback ball creation or targeted shots.
+    let mut before_start = 0u64;
+    let mut start_edges = 0u64;
+    let mut added_ball = false;
     let ready = tick;
     while tick - ready < play_ticks {
         let elapsed = tick - ready;
@@ -375,10 +379,14 @@ fn probe(
                 game.key("Digit5", elapsed == 2000);
             }
             4000 | 4060 => {
+                if elapsed == 4000 {
+                    before_start = game.machine().switch_matrix();
+                }
                 game.key("Digit1", elapsed == 4000);
             }
             6000 => {
                 if game.engine.borrow().balls.is_empty() {
+                    added_ball = true;
                     game.new_ball();
                 }
             }
@@ -396,6 +404,9 @@ fn probe(
             }
         }
         obs.tick(&mut game, tick, &rest)?;
+        if (4000..4060).contains(&elapsed) {
+            start_edges |= game.machine().switch_matrix() & !before_start;
+        }
         let phase = match elapsed {
             1999 => Some("before_coin"),
             3999 => Some("after_coin"),
@@ -474,6 +485,8 @@ fn probe(
         "source_items": vpx.gameitems.len(), "static_meshes": scene.meshes.len(), "animated_meshes": rest.len(),
         "moved_meshes": obs.moving_parts.len(), "parts": parts, "unbound_items":unbound, "completed_part_handlers": trace.events,
         "audio_peak": obs.audio_peak, "sound_requests": obs.sound_requests, "max_balls": obs.max_balls,
+        "start_switches": (1..=64).filter(|n| start_edges & (1u64 << (n - 1)) != 0).collect::<Vec<_>>(),
+        "fallback_ball": added_ball,
         "switch_bits": format!("{:016x}", obs.switch_bits), "coil_bits": obs.coil_bits,
         "lamps_seen": obs.lamps, "display_lit": obs.display_lit,
         "errors": trace.errors, "warnings": trace.warnings, "messages": game.take_messages()}),

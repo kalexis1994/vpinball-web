@@ -7,14 +7,13 @@
 //! differently.
 //!
 //! It needs a real `.vpx`, which is a hundred megabytes and is not in the
-//! repository, and Visual Pinball's script library next to it. Without either
-//! the tests skip themselves, the same way the ones that need a ROM do.
+//! repository. Use a sibling checkout to test with upstream scripts.
 //!
 //! ```text
 //! # a table, from wherever you keep yours
 //! cp "F-14 Tomcat (Williams 1987) 1.0.vpx" web/debug-assets/f14.vpx
-//! # and the library every table shares
-//! git -C ../vpinball sparse-checkout add /scripts
+//! # optional upstream scripts
+//! git -C ../vpinball sparse-checkout add src/scripts
 //! ```
 
 use std::path::Path;
@@ -22,7 +21,6 @@ use std::path::Path;
 use vpw_game::{Game, LibraryDir, Resources, ScriptLibrary};
 
 const TABLE: &str = "../../web/debug-assets/f14.vpx";
-const SCRIPTS: &str = "../../../vpinball/scripts";
 const ROMS: &str = "../../web/debug-assets/roms";
 
 struct Loaded {
@@ -39,10 +37,11 @@ fn load() -> Option<Loaded> {
     let vpx = vpin::vpx::from_bytes(&bytes).expect("could not parse the .vpx");
     let mut scene = vpw_table::geometry::extract(&vpx);
 
-    let libraries: std::rc::Rc<dyn ScriptLibrary> = if Path::new(SCRIPTS).is_dir() {
-        std::rc::Rc::new(LibraryDir(Path::new(SCRIPTS).into()))
+    let script_dir = vpw_vbscript::reference_scripts();
+    let libraries: std::rc::Rc<dyn ScriptLibrary> = if Path::new(script_dir).is_dir() {
+        std::rc::Rc::new(LibraryDir(Path::new(script_dir).into()))
     } else {
-        eprintln!("note: {SCRIPTS} is not there, so the table runs without core.vbs");
+        eprintln!("note: {script_dir} is not there, so the table runs without core.vbs");
         std::rc::Rc::new(vpw_game::NoLibraries)
     };
 

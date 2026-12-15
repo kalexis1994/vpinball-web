@@ -46,9 +46,8 @@ fn table() -> Option<(vpin::vpx::VPX, vpw_table::geometry::Scene)> {
 /// The table with its ROM, sitting in attract mode.
 fn loaded() -> Option<Game> {
     let (vpx, mut scene) = table()?;
-    let libraries: Rc<dyn ScriptLibrary> = Rc::new(LibraryDir(
-        std::path::Path::new("../../../vpinball/scripts").into(),
-    ));
+    let libraries: Rc<dyn ScriptLibrary> =
+        Rc::new(LibraryDir(vpw_vbscript::reference_scripts().into()));
     let roms: Rc<dyn RomSource> = Rc::new(RomDir("../../web/debug-assets/roms".into()));
     let mut game = Game::load(&vpx, &mut scene, Resources::new(libraries).with_roms(roms))
         .expect("the table should load");

@@ -435,7 +435,7 @@ published tables end to end:
 cargo run --release -p vpw-vbscript --example parse_table -- table.vpx
 
 # And run it, with the libraries it depends on
-cargo run --release -p vpw-vbscript --example run_table -- table.vpx ../vpinball/scripts/core.vbs
+cargo run --release -p vpw-vbscript --example run_table -- table.vpx ../vpinball/src/scripts/core.vbs
 ```
 
 The bugs that found were ones no invented test would have: a table whose script
@@ -455,7 +455,7 @@ list with a very long tail, and what is implemented is the head of it.
 
 ```bash
 # Load a table, play it, and say what happened
-cargo run --release -p vpw-game --example play -- table.vpx ../vpinball/scripts 10
+cargo run --release -p vpw-game --example play -- table.vpx ../vpinball/src/scripts 10
 ```
 
 It prints what the table said on start-up, how many script calls ran, and which
