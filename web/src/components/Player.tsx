@@ -590,7 +590,7 @@ function PerformanceMonitor({ loop: l }: { loop: Loop }) {
   const cpu = l.stepMs + l.syncMs + l.renderMs;
   return (
     <aside className="perf-monitor" aria-label="Performance monitor">
-      <strong>{Math.round(l.fps)} fps · {Math.round(l.tps)} Hz physics · Q{l.qualityTier}</strong>
+      <strong>{Math.round(l.fps)} fps · {Math.round(l.tps)} Hz physics {l.physicsProfile} · Q{l.qualityTier}</strong>
       <div>{l.sceneWidth}×{l.sceneHeight} · {l.msaa}× MSAA · transient {l.transient ? 'on' : 'off'}</div>
       <div>CPU {ms(cpu)} ms · game {ms(l.stepMs)} · sync {ms(l.syncMs)} · draw {ms(l.renderMs)}</div>
       <div>GPU {ms(l.gpuMs)} ms · scene {ms(l.gpuSceneMs)} · mirror {ms(l.gpuReflectionMs)} · post {ms(l.gpuPostMs)}</div>

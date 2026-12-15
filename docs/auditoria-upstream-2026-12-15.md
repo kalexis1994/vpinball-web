@@ -4,6 +4,21 @@
 
 **Decisión recomendada.** Mantener por ahora los scripts empaquetados. Corregir primero el lanzador y la salida 10 de F-14 con pruebas específicas. Incorporar la selección del perfil antes de cambiar la respuesta de todas las bolas. Para las mesas existentes, conservar el comportamiento que VPX asigna a 10.8.
 
+### Avances posteriores a la auditoría
+
+Las mediciones de las secciones siguientes corresponden a la revisión de partida. El commit `1ae0dec` corrigió el lanzador y la salida 10 de F-14. El jugador y las pruebas locales ahora leen `PHPR` de `GameStg/GameData`. El valor 1 selecciona 10.9. El valor 0, la ausencia del campo o un identificador desconocido seleccionan 10.8. El monitor de rendimiento muestra el perfil activo. La lectura complementaria es necesaria mientras `vpin` 0.27 descarte esa etiqueta.
+
+La primera etapa cubre masa de bolas creadas desde VBScript, apoyos, fricción, rebotes y contactos entre bolas. Se puede repetir con `cargo test -p vpw-physics --test profiles` y `cargo test -p vpw-table --lib profile::tests`. Queda pendiente comparar las geometrías y los flippers de 10.9 con VPX nativo.
+
+Dos decisiones de compatibilidad afectan al perfil 10.8 del port.
+
+* Las sacudidas afectan la velocidad de la bola. Solo 10.9 incorpora además la aceleración proyectada en el cálculo de apoyo. Aplicarla en 10.8 alteró la secuencia del rotor de Circus.
+* Si la varilla alcanza a la bola tras un intervalo positivo sin transferir otro impulso, 10.8 conserva ese instante para limitar el recorrido. Así se recuperan `lock1_hit` y `lock1_unhit` en LOTR. Ambos perfiles descartan impactos sin efecto de tiempo cero y conservan los contactos de apoyo.
+
+Las 14 mesas del lote eligieron 10.8. Con los scripts empaquetados coincidieron los eventos de piezas, interruptores, bobinas, lámparas y puntos de control con la referencia previa. Cinco ejecutaron firmware real. El ensayo corto de `t2_l8` volvió a insertar una bola de prueba. En una partida independiente en Edge, la ROM sirvió las tres bolas sin ayuda y terminó con 3.174.170 puntos según la RAM de la placa WPC.
+
+Para verificar la selección de 10.9 en Edge se usó una copia temporal de F-14 con `PHPR=1`. Tanto la original como la copia aceptaron crédito, iniciaron la partida con `f14_l1` y superaron la prueba de lanzamiento. Todavía falta validar una mesa diseñada específicamente para 10.9.
+
 ## 1. Qué se actualizó
 
 | Repositorio hermano | Revisión anterior | Revisión local actual | Diferencia de historial |

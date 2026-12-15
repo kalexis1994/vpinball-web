@@ -19,8 +19,7 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let table = args.next().expect("usage: probe <table.vpx> <expr>...");
     let bytes = std::fs::read(&table).expect("could not read the table");
-    let vpx = vpin::vpx::from_bytes(&bytes).expect("could not parse the .vpx");
-    let mut scene = vpw_table::geometry::extract(&vpx);
+    let (vpx, mut scene) = vpw_table::read_for_play(&bytes).expect("could not parse the .vpx");
 
     let script_dir = vpw_vbscript::reference_scripts();
     let libraries: Rc<dyn ScriptLibrary> = if Path::new(script_dir).is_dir() {

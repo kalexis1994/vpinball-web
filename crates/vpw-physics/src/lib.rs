@@ -6,7 +6,24 @@
 //! starting point for the port and also where most of the performance wins
 //! are.
 //!
-//! Status: only the constants are ported. See `docs/porting-plan.md`.
+//! See `docs/porting-plan.md` for the original plan.
+
+/// Per-table behavior persisted in the VPX GameData PHPR record.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum PhysicsProfile {
+    #[default]
+    V10_8,
+    V10_9,
+}
+
+impl PhysicsProfile {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::V10_8 => "10.8",
+            Self::V10_9 => "10.9",
+        }
+    }
+}
 
 pub mod ball;
 pub mod collision;

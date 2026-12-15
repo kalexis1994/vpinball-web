@@ -1521,6 +1521,7 @@ pub struct LoopStats {
     /// ladder already at the bottom*", which are different bug reports.
     #[wasm_bindgen(js_name = qualityTier, readonly)]
     pub quality_tier: usize,
+    physics_profile: &'static str,
     /// The set that is running, or empty. Answers "which machine is this".
     rom_name: String,
     /// What the machine or the script last said about itself: why a ROM would
@@ -1530,6 +1531,11 @@ pub struct LoopStats {
 
 #[wasm_bindgen]
 impl LoopStats {
+    #[wasm_bindgen(getter, js_name = physicsProfile)]
+    pub fn physics_profile(&self) -> String {
+        self.physics_profile.to_owned()
+    }
+
     /// A `String` cannot be a `wasm_bindgen` field, so these are getters. See
     /// the fields for what they are.
     #[wasm_bindgen(getter, js_name = romName)]
@@ -1624,6 +1630,10 @@ pub fn loop_stats() -> Option<LoopStats> {
                     .as_ref()
                     .is_some_and(|t| t.machine().sound_stats().0),
                 sound_rate: s.sound_rate,
+                physics_profile: player
+                    .table
+                    .as_ref()
+                    .map_or("", |t| t.engine.borrow().physics_profile().label()),
                 rom_name: player
                     .table
                     .as_ref()
@@ -2040,6 +2050,7 @@ pub fn camera_orbit(_dx: f32, _dy: f32) {
 /// back to guessing from names and colours.
 fn observe_groups(
     vpx: &vpin::vpx::VPX,
+    physics: vpw_table::geometry::TablePhysics,
     candidates: &[String],
     observe_seconds: f32,
 ) -> Vec<Vec<String>> {
@@ -2049,6 +2060,7 @@ fn observe_groups(
     // A scene of its own: `Game::load` takes the moving parts out of the one
     // it is given, and the bake wants the scene whole.
     let mut scene = vpw_table::geometry::extract(vpx);
+    scene.physics = physics;
     let resources = Resources::new(Rc::new(PageLibraries))
         .with_roms(Rc::new(PageRoms))
         .with_clock(Rc::new(PageClock));
@@ -2069,15 +2081,14 @@ fn observe_groups(
 
 #[wasm_bindgen(js_name = bakeGi)]
 pub fn bake_gi(bytes: &[u8], observe_seconds: f32) -> Result<JsValue, JsValue> {
-    let vpx = vpin::vpx::from_bytes(bytes)
+    let (vpx, scene) = vpw_table::read_for_play(bytes)
         .map_err(|e| JsValue::from_str(&format!("could not read the .vpx: {e}")))?;
-    let scene = vpw_table::geometry::extract(&vpx);
 
     // The machine's own answer first: run it and watch what switches
     // together. Names and colours only when there is nothing to watch —
     // no ROM handed over, or a game that will not start.
     let candidates = vpw_render::bake::field_scale_candidates(&scene);
-    let observed = observe_groups(&vpx, &candidates, observe_seconds);
+    let observed = observe_groups(&vpx, scene.physics, &candidates, observe_seconds);
     let groups = if observed.is_empty() {
         log::trace!("bake: grouping by names and colours (no machine to watch)");
         vpw_render::bake::gi_groups(&scene)
@@ -2332,6 +2343,7 @@ pub fn load_table(bytes: &[u8]) -> Result<SceneStats, JsValue> {
         .map_err(|e| JsValue::from_str(&format!("could not read the .vpx: {e}")))?;
     let t1 = clock_ms();
     let mut scene = vpw_table::geometry::extract(&vpx);
+    scene.physics.profile = vpw_table::physics_profile(bytes);
     let t2 = clock_ms();
 
     PLAYER.with(|p| {

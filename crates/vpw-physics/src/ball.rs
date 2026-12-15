@@ -32,6 +32,8 @@ pub struct Ball {
     /// would mix two balls up if a drained one's number came round again.
     /// Zero until [`crate::Engine::add_ball`] gives it one.
     pub id: u32,
+    /// Copied from the owning engine on insertion, including balls served by scripts.
+    pub physics_profile: crate::PhysicsProfile,
     pub pos: Vec3,
     pub vel: Vec3,
     /// The velocity it had a moment ago, kept only for the kicker.
@@ -90,6 +92,7 @@ impl Default for Ball {
     fn default() -> Self {
         Self {
             id: 0,
+            physics_profile: crate::PhysicsProfile::default(),
             pos: Vec3::ZERO,
             vel: Vec3::ZERO,
             old_vel: Vec3::ZERO,
@@ -257,14 +260,9 @@ impl Ball {
     }
 }
 
-/// How much two balls bounce off each other.
-///
-/// It is a constant and does not come from any material: in the original it is
-/// hand-written in `HitBall::Collide` (`hitball.cpp:635`). It makes sense —two
-/// steel balls bounce like two steel balls, not like whatever wall happens to
-/// be next to them— but it is worth making it visible that this is a decision
-/// and not an oversight.
-const BALL_TO_BALL_RESTITUTION: f32 = 0.8;
+// VPX physconst.h, collision constants independent of the wall material.
+pub(crate) const BALL_FRICTION: f32 = 0.1;
+const RESTING_IMPACT: f32 = 0.25;
 
 /// When two balls are going to touch, if they touch at all.
 ///
@@ -272,11 +270,8 @@ const BALL_TO_BALL_RESTITUTION: f32 = 0.8;
 /// points **from `a` towards `b`**.
 ///
 /// The general case is a quadratic: two spheres moving at constant velocity
-/// touch when the distance between their centers equals the sum of the radii,
-/// and that gives a second-degree equation in time. The other case —already
-/// overlapping— is solved like a wall's: if they come in fast or are deeply
-/// embedded, time zero; otherwise the time is spread out inside the contact
-/// band so it does not compete with zero-time events.
+/// touch when the distance between their centers equals the sum of the radii.
+/// A slow pair within the touch layer becomes a sustained contact in both profiles.
 ///
 /// The original also has a path for two balls exactly center on center that
 /// has been **disabled** for years, with a comment wondering whether it was
@@ -305,11 +300,7 @@ pub fn hit_test_balls(a: &Ball, b: &Ball, dtime: f32) -> Option<CollisionEvent> 
         if bnd < b.radius * -2.0 {
             return None; // too deeply embedded: discard it
         }
-        if bnv.abs() > C_CONTACTVEL || bnd <= -PHYS_TOUCH {
-            0.0
-        } else {
-            bnd * (1.0 / (2.0 * PHYS_TOUCH)) + 0.5
-        }
+        0.0
     } else {
         let aa = dv.length_squared();
         if aa < 1.0e-8 {
@@ -331,8 +322,7 @@ pub fn hit_test_balls(a: &Ball, b: &Ball, dtime: f32) -> Option<CollisionEvent> 
     }
 
     // Where `b` ends up relative to `a` at the instant of the hit.
-    let hit_pos = b.pos + dv * hittime;
-    let normal = hit_pos - a.pos;
+    let normal = -(d + dv * hittime);
     if normal.length_squared() <= f32::MIN_POSITIVE {
         return None;
     }
@@ -341,13 +331,9 @@ pub fn hit_test_balls(a: &Ball, b: &Ball, dtime: f32) -> Option<CollisionEvent> 
         hit_time: hittime,
         hit_normal: normal.normalize(),
         hit_distance: bnd,
-        // The original has ball-to-ball contacts **turned off**
-        // (`BALL_CONTACTS` in `physconst.h:67`, "not working anymore?!?").
-        // Same case as `C_DYNAMIC`: we do not port something the original
-        // disabled for being unstable.
-        is_contact: false,
+        is_contact: bnd <= PHYS_TOUCH && bnd > -0.5 && bnv.abs() <= C_CONTACTVEL,
         hit_flag: false,
-        hit_org_normal_velocity: 0.0,
+        hit_org_normal_velocity: bnv,
         hit_vel: Vec2::ZERO,
     })
 }
@@ -381,6 +367,21 @@ fn solve_quadratic(a: f32, b: f32, c: f32) -> Option<(f32, f32)> {
 /// A ball captured in a kicker has **infinite mass**: it does not move, and the
 /// other one bounces off it as off a wall.
 pub fn collide_balls(a: &mut Ball, b: &mut Ball, coll: &CollisionEvent) {
+    collide_balls_in_gravity(a, b, coll, crate::constants::GRAVITYCONST);
+}
+
+pub(crate) fn collide_balls_in_gravity(
+    a: &mut Ball,
+    b: &mut Ball,
+    coll: &CollisionEvent,
+    gravity: f32,
+) {
+    let modern = a.physics_profile == crate::PhysicsProfile::V10_9;
+    let resting = if modern {
+        RESTING_IMPACT.max(1.4 * gravity * PHYS_FACTOR)
+    } else {
+        RESTING_IMPACT
+    };
     let normal = coll.hit_normal;
     let mut dot = (b.vel - a.vel).dot(normal);
 
@@ -395,33 +396,59 @@ pub fn collide_balls(a: &mut Ball, b: &mut Ball, coll: &CollisionEvent) {
         }
     }
 
-    // Positional separation, for the low velocities where the impulse alone is
-    // not enough. The original corrects each ball with a different value and
-    // leaves a note saying the second one is noisy and should be investigated
-    // (`hitball.cpp:625`). Here the same correction is split half and half,
-    // which is symmetric and what the `* 0.5` on both sides meant to say.
-    let mut sep = -C_DISP_GAIN * coll.hit_distance;
-    if sep > 1.0e-4 {
-        sep = sep.min(C_DISP_LIMIT);
-        match (a.locked, b.locked) {
-            (true, true) => {}
-            // Against a locked ball, the moving one takes the whole shift.
-            (true, false) => b.pos += normal * sep,
-            (false, true) => a.pos -= normal * sep,
-            (false, false) => {
-                b.pos += normal * (sep * 0.5);
-                a.pos -= normal * (sep * 0.5);
-            }
-        }
-    }
-
     let inv_mass_a = if a.locked { 0.0 } else { 1.0 / a.mass };
     let inv_mass_b = if b.locked { 0.0 } else { 1.0 / b.mass };
     if inv_mass_a + inv_mass_b <= 0.0 {
         return; // two locked balls: there is nothing to resolve
     }
 
-    let impulse = -(1.0 + BALL_TO_BALL_RESTITUTION) * dot / (inv_mass_a + inv_mass_b);
+    let inv_sum = inv_mass_a + inv_mass_b;
+    let impact = -dot > resting;
+    // Do not turn a shallow resting overlap into a fresh bounce every tick.
+    if impact || coll.hit_distance < -0.5 {
+        let sep = (-C_DISP_GAIN * coll.hit_distance).min(C_DISP_LIMIT);
+        if sep > 1.0e-4 {
+            // VPX 10.9 weights the correction by inverse mass. Preserve the
+            // port's symmetric split for two free balls on legacy tables.
+            let (wa, wb) = if modern || a.locked || b.locked {
+                (inv_mass_a / inv_sum, inv_mass_b / inv_sum)
+            } else {
+                (0.5, 0.5)
+            };
+            a.pos -= normal * (sep * wa);
+            b.pos += normal * (sep * wb);
+        }
+    }
+
+    let restitution = if !impact {
+        0.0
+    } else if modern {
+        0.9
+    } else {
+        0.8
+    };
+    let impulse = -(1.0 + restitution) * dot / inv_sum;
     a.vel -= normal * (impulse * inv_mass_a);
     b.vel += normal * (impulse * inv_mass_b);
+
+    if !modern {
+        return;
+    }
+    // Tangential slip at the common surface includes both balls' spin.
+    let ra = normal * a.radius;
+    let rb = -normal * b.radius;
+    let slip = b.surface_velocity(rb) - a.surface_velocity(ra);
+    let tangent = slip - normal * slip.dot(normal);
+    let speed = tangent.length();
+    if speed > crate::constants::C_PRECISION {
+        // For a solid sphere r²/I = 2.5/m, including zero for a locked ball.
+        let jt = (speed / (3.5 * inv_sum)).min(BALL_FRICTION * impulse.abs());
+        let push = tangent * (jt / speed);
+        if !a.locked {
+            a.apply_surface_impulse(ra.cross(push), push);
+        }
+        if !b.locked {
+            b.apply_surface_impulse(rb.cross(-push), -push);
+        }
+    }
 }

@@ -453,9 +453,10 @@ impl Game {
         } else {
             DEFAULT_TABLE_GRAVITY_VPU
         };
-        let mut engine = Engine::new(
+        let mut engine = Engine::with_profile(
             collision.shapes.clone(),
             Engine::gravity_from_slope(table.slope_deg, strength),
+            table.profile,
         );
         engine.slope_rad = table.slope_deg.to_radians();
         for trigger in vpw_table::physics::triggers(vpx) {

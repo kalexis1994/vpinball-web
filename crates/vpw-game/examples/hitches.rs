@@ -30,8 +30,7 @@ fn main() {
     let seconds: f64 = args.next().and_then(|s| s.parse().ok()).unwrap_or(30.0);
 
     let bytes = std::fs::read(&path).expect("could not read the table");
-    let vpx = vpin::vpx::from_bytes(&bytes).expect("could not parse the .vpx");
-    let mut scene = vpw_table::geometry::extract(&vpx);
+    let (vpx, mut scene) = vpw_table::read_for_play(&bytes).expect("could not parse the .vpx");
 
     let libraries: Rc<dyn ScriptLibrary> = Rc::new(LibraryDir(scripts.into()));
     let rom_source: Rc<dyn RomSource> = Rc::new(RomDir(roms.into()));

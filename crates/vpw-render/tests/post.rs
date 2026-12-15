@@ -122,6 +122,7 @@ fn one_bright_light(intensity: f32, alpha: f32) -> Scene {
         // Nothing here rolls a ball, so the numbers the table would give the
         // physics are the engine's own.
         physics: vpw_table::geometry::TablePhysics {
+            profile: Default::default(),
             slope_deg: 6.0,
             gravity: 0.0,
             default_scatter_deg: 0.0,

@@ -52,8 +52,7 @@ fn main() {
     let roms = args.next().expect("a roms directory");
 
     let bytes = std::fs::read(&path).expect("could not read the table");
-    let vpx = vpin::vpx::from_bytes(&bytes).expect("could not parse the .vpx");
-    let mut scene = vpw_table::geometry::extract(&vpx);
+    let (vpx, mut scene) = vpw_table::read_for_play(&bytes).expect("could not parse the .vpx");
     let libraries: Rc<dyn ScriptLibrary> = Rc::new(LibraryDir(scripts.into()));
     let source: Rc<dyn RomSource> = Rc::new(RomDir(roms.into()));
     let mut game = Game::load(

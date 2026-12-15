@@ -41,7 +41,7 @@ test('import a real table and its ROM, start the machine and play', async ({ pag
   };
   await expect(panel).toHaveCount(0);
   await toggle();
-  await expect(panel).toContainText('Hz physics');
+  await expect(panel).toContainText(/Hz physics 10\.[89]/);
   await expect.poll(async () => (await read()).renderMs).toBeGreaterThan(0);
   const sample = await read();
   expect(sample.sceneWidth).toBeGreaterThan(0);
@@ -59,7 +59,10 @@ test('import a real table and its ROM, start the machine and play', async ({ pag
   }
   // Other VPX layouts can use the same firmware with different ramp heights.
   const f14 = set === 'f14_l1' && await isF14Fixture(table);
-  if (f14) await launchF14(page);
+  if (f14) {
+    expect(sample.physicsProfile).toBe('10.8');
+    await launchF14(page);
+  }
   const before = (await read()).handlerCalls;
   const keys = f14 ? ['z', 'm'] : ['5', '1', 'Space', 'z', 'm'];
   for (const key of keys) {

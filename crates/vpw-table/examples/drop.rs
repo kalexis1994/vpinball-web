@@ -88,7 +88,7 @@ fn main() {
     println!("building       {building:?}");
 
     let gravity = Engine::gravity_from_slope(g.angle_tilt_max, DEFAULT_TABLE_GRAVITY);
-    let mut engine = Engine::new(shapes, gravity);
+    let mut engine = Engine::with_profile(shapes, gravity, vpw_table::physics_profile(&bytes));
     engine.slope_rad = g.angle_tilt_max.to_radians();
 
     // Drop the ball right at the top, in the middle of the table.

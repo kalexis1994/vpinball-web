@@ -93,6 +93,7 @@ fn scene(window: [f32; 4]) -> Scene {
         built_head: false,
         meshes: vec![floor],
         physics: TablePhysics {
+            profile: Default::default(),
             slope_deg: 6.0,
             gravity: 0.0,
             default_scatter_deg: 0.0,

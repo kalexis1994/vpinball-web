@@ -135,6 +135,7 @@ fn scene_with(state: f32, name: &str, wall: bool) -> Scene {
         built_head: true,
         meshes,
         physics: TablePhysics {
+            profile: Default::default(),
             slope_deg: 6.0,
             gravity: 0.0,
             default_scatter_deg: 0.0,

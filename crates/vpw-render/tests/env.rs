@@ -128,6 +128,7 @@ fn floor_under(env_image: &str, images: Vec<Image>) -> Scene {
         lights: Vec::new(),
         flashers: Vec::new(),
         physics: vpw_table::geometry::TablePhysics {
+            profile: Default::default(),
             slope_deg: 6.0,
             gravity: 0.0,
             default_scatter_deg: 0.0,

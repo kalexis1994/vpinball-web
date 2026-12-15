@@ -45,6 +45,7 @@ export interface Loop {
   fps: number;
   /** Physics ticks per second. The target is 1000. */
   tps: number;
+  physicsProfile: string;
   balls: number;
   tilt: boolean;
   /** Tilt warnings so far. The fourth one ends the ball. */
@@ -107,6 +108,7 @@ export function loopStats(l: Wasm.LoopStats): Loop {
     lightsReused: l.lightsReused,
     fps: l.fps,
     tps: l.physicsTicksPerSecond,
+    physicsProfile: l.physicsProfile,
     balls: l.balls,
     tilt: l.tilt,
     warnings: l.warnings,

@@ -100,6 +100,7 @@ fn floor_scene() -> Scene {
         score_windows: Default::default(),
         head_windows: Vec::new(),
         physics: vpw_table::geometry::TablePhysics {
+            profile: Default::default(),
             slope_deg: 6.0,
             gravity: 1.76,
             default_scatter_deg: 0.0,

@@ -598,6 +598,8 @@ pub struct Scene {
 /// that plays like itself and one that plays like every other table.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TablePhysics {
+    /// Only the byte-aware loader can recover PHPR from a VPX file.
+    pub profile: vpw_physics::PhysicsProfile,
     /// The playfield's slope in degrees, already interpolated.
     ///
     /// A table gives a **range** and the difficulty picks a point in it:
@@ -1145,6 +1147,7 @@ fn table_physics(vpx: &VPX) -> TablePhysics {
     // clamped rather than trusted.
     let difficulty = g.global_difficulty.clamp(0.0, 1.0);
     TablePhysics {
+        profile: Default::default(),
         slope_deg: g.angle_tilt_min + (g.angle_tilt_max - g.angle_tilt_min) * difficulty,
         gravity: g.gravity,
         default_scatter_deg: g.default_scatter,

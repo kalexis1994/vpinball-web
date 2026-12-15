@@ -92,6 +92,7 @@ fn scene() -> Scene {
         meshes: vec![floor, head.mesh(), head.display_mesh()],
         // (the head is rebuilt in `camera` from the same bounds)
         physics: TablePhysics {
+            profile: Default::default(),
             slope_deg: 6.0,
             gravity: 0.0,
             default_scatter_deg: 0.0,

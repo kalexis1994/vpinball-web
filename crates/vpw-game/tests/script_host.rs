@@ -9,6 +9,32 @@ fn game(script: &str) -> Game {
 }
 
 #[test]
+fn a_script_created_ball_inherits_the_table_profile_and_its_requested_mass() {
+    use vpin::vpx::gameitem::{GameItemEnum, kicker::Kicker};
+    use vpw_physics::PhysicsProfile;
+    let mut table = vpin::vpx::VPX::default();
+    table.gameitems.push(GameItemEnum::Kicker(Kicker {
+        name: "Saucer".into(),
+        ..Kicker::default()
+    }));
+    for profile in [PhysicsProfile::V10_8, PhysicsProfile::V10_9] {
+        let mut scene = vpw_table::geometry::extract(&table);
+        scene.physics.profile = profile;
+        let mut game =
+            Game::load(&table, &mut scene, Resources::new(Rc::new(NoLibraries))).unwrap();
+        game.script_mut()
+            .load("Dim orb : Set orb = Saucer.CreateSizedBallWithMass(18, 4)")
+            .unwrap();
+        let engine = game.engine.borrow();
+        assert_eq!(engine.physics_profile(), profile);
+        let ball = &engine.balls[0];
+        assert_eq!(ball.physics_profile, profile);
+        assert_eq!(ball.mass, 4.0);
+        assert_eq!(ball.radius, 18.0);
+    }
+}
+
+#[test]
 fn rearming_a_timer_does_not_replay_the_previous_batch() {
     use vpin::vpx::gameitem::{GameItemEnum, timer::Timer};
 

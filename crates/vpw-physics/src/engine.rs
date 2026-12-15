@@ -16,7 +16,7 @@
 //! together, forces a minimum advance.
 
 use crate::Aabb;
-use crate::ball::{Ball, collide_balls, hit_test_balls};
+use crate::ball::{Ball, collide_balls_in_gravity, hit_test_balls};
 use crate::collision::{CollisionEvent, Material};
 use crate::constants::{PHYS_FACTOR, STATICCNTS, STATICTIME};
 use crate::flipper::Flipper;
@@ -223,7 +223,7 @@ struct Contact {
     ball: usize,
     /// Which shape the ball is resting on. The flipper resolves its own
     /// contacts and needs to know it is the one being leant on.
-    shape: Option<usize>,
+    target: Target,
     coll: CollisionEvent,
     friction: f32,
 }
@@ -267,6 +267,7 @@ pub struct Engine {
     /// What happened in the last step, for the game to read.
     events: Vec<Event>,
     pub gravity: Vec3,
+    physics_profile: crate::PhysicsProfile,
     /// An acceleration imposed from outside, in VP units. It is **added** to
     /// the cabinet's: it is useful for forcing a constant acceleration from a
     /// test, or for the day there is a real accelerometer.
@@ -287,6 +288,7 @@ pub struct Engine {
     /// Nearest hit per ball for the current sub-cycle.
     chosen: Vec<Option<(Target, CollisionEvent)>>,
     contacts: Vec<Contact>,
+    contact_delta: Vec<Vec3>,
     #[cfg(not(target_arch = "wasm32"))]
     profile_queries: bool,
     /// State of the scatter generator. It is kept here so the simulation is
@@ -297,6 +299,18 @@ pub struct Engine {
 impl Engine {
     /// Builds the engine over a set of shapes.
     pub fn new(shapes: Vec<Shape>, gravity: Vec3) -> Self {
+        Self::with_profile(shapes, gravity, crate::PhysicsProfile::default())
+    }
+
+    pub fn physics_profile(&self) -> crate::PhysicsProfile {
+        self.physics_profile
+    }
+
+    pub fn with_profile(
+        shapes: Vec<Shape>,
+        gravity: Vec3,
+        physics_profile: crate::PhysicsProfile,
+    ) -> Self {
         let mut entries = Vec::new();
         let mut unbounded = Vec::new();
         let mut movers = Vec::new();
@@ -334,6 +348,7 @@ impl Engine {
             triggers: Vec::new(),
             events: Vec::new(),
             gravity,
+            physics_profile,
             external_accel: Vec3::ZERO,
             nudge: Nudge::default(),
             slope_rad: 0.0,
@@ -342,6 +357,7 @@ impl Engine {
             candidates: Vec::new(),
             chosen: Vec::new(),
             contacts: Vec::new(),
+            contact_delta: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
             profile_queries: std::env::var("VPW_PHYSPROF").is_ok(),
             rng: 0x2545_F491,
@@ -359,6 +375,7 @@ impl Engine {
         // Its own number, counting up and never reused. See [`Ball::id`].
         self.next_ball_id += 1;
         ball.id = self.next_ball_id;
+        ball.physics_profile = self.physics_profile;
         self.balls.push(ball);
         self.balls.len() - 1
     }
@@ -712,7 +729,18 @@ impl Engine {
         }
         #[cfg(not(target_arch = "wasm32"))]
         let t0 = std::time::Instant::now();
-        self.simulate_cycle(PHYS_FACTOR);
+        let frame = Vec3::new(
+            -acceleration.x,
+            -acceleration.y * self.slope_rad.cos(),
+            -acceleration.y * self.slope_rad.sin(),
+        );
+        // Both profiles already apply cabinet motion to ball velocity. Keep the
+        // legacy support force for 10.8 to preserve nudge trajectories (Circus).
+        let support_acceleration = match self.physics_profile {
+            crate::PhysicsProfile::V10_8 => self.gravity,
+            crate::PhysicsProfile::V10_9 => self.gravity + frame,
+        };
+        self.simulate_with_acceleration(PHYS_FACTOR, support_acceleration);
         #[cfg(not(target_arch = "wasm32"))]
         prof_add(0, t0);
 
@@ -860,7 +888,15 @@ impl Engine {
     }
 
     /// Advances `dtime` resolving hits in order (`PhysicsEngine.cpp:428`).
-    pub fn simulate_cycle(&mut self, mut dtime: f32) {
+    pub fn simulate_cycle(&mut self, dtime: f32) {
+        self.simulate_with_acceleration(dtime, self.gravity);
+    }
+
+    fn simulate_with_acceleration(&mut self, mut dtime: f32, acceleration: Vec3) {
+        let modern = self.physics_profile == crate::PhysicsProfile::V10_9;
+        if modern {
+            self.contact_delta.resize(self.balls.len(), Vec3::ZERO);
+        }
         let mut static_cnts = STATICCNTS;
         // Hit resolution needs mutable access to the engine. Keep the storage
         // local until all sub-cycles are done, then return it for the next tick.
@@ -891,6 +927,15 @@ impl Engine {
                         continue;
                     };
                     if coll.hit_time < 0.0 || coll.hit_time > limit {
+                        continue;
+                    }
+                    if coll.is_contact {
+                        self.contacts.push(Contact {
+                            ball: i,
+                            target: Target::Ball(j),
+                            coll,
+                            friction: crate::ball::BALL_FRICTION,
+                        });
                         continue;
                     }
                     limit = coll.hit_time;
@@ -1022,7 +1067,12 @@ impl Engine {
                     if lower == i {
                         c.hit_normal = -c.hit_normal;
                     }
-                    collide_balls(&mut left[lower], &mut right[0], &c);
+                    collide_balls_in_gravity(
+                        &mut left[lower],
+                        &mut right[0],
+                        &c,
+                        self.gravity.length(),
+                    );
                     continue;
                 }
                 let Target::Shape(s) = target else {
@@ -1151,27 +1201,43 @@ impl Engine {
             // `PHYS_TOUCH` (`PhysicsEngine.cpp:695`); the port does not keep a
             // collision on the ball, and having produced a contact is the same
             // question asked the other way round.
+            // Resolve ball supports first, then static contacts. Each moving
+            // ball has its own record, so the other ball is read-only here.
+            if modern {
+                self.contact_delta.fill(Vec3::ZERO);
+            }
             for c in &self.contacts {
-                let g = self.gravity;
-                // `collide.h:103`: "Ball, Spinner and Gate do nothing here,
-                // Flipper has a specialized handling". The generic one treats
-                // whatever the ball is lying on as an immovable wall, which is
-                // right for everything on a table except the one part that is
-                // itself accelerating under the ball.
-                let flipper = c.shape.and_then(|i| match self.shapes.get(i) {
-                    Some(Shape::Flipper(_)) => Some(i),
-                    _ => None,
-                });
-                match flipper {
-                    Some(i) => {
-                        let Some(Shape::Flipper(f)) = self.shapes.get_mut(i) else {
-                            continue;
-                        };
-                        f.contact(&mut self.balls[c.ball], &c.coll, hittime, g);
-                    }
-                    None => {
-                        self.balls[c.ball].handle_static_contact(&c.coll, c.friction, hittime, g);
-                    }
+                let Target::Ball(j) = c.target else { continue };
+                let [ball, other] = self.balls.get_disjoint_mut([c.ball, j]).unwrap();
+                let delta = ball.handle_contact(
+                    &c.coll,
+                    c.friction,
+                    hittime,
+                    acceleration,
+                    Some(other),
+                    Vec3::ZERO,
+                );
+                if modern {
+                    self.contact_delta[c.ball] += delta;
+                }
+            }
+            for c in &self.contacts {
+                let Target::Shape(i) = c.target else { continue };
+                let ball = &mut self.balls[c.ball];
+                if let Shape::Flipper(f) = &mut self.shapes[i] {
+                    f.contact(ball, &c.coll, hittime, acceleration);
+                } else if modern {
+                    let previous = self.contact_delta[c.ball];
+                    self.contact_delta[c.ball] += ball.handle_contact(
+                        &c.coll,
+                        c.friction,
+                        hittime,
+                        acceleration,
+                        None,
+                        previous,
+                    );
+                } else {
+                    ball.handle_static_contact(&c.coll, c.friction, hittime, acceleration);
                 }
             }
 
@@ -1253,7 +1319,7 @@ impl Engine {
         if coll.is_contact {
             contacts.push(Contact {
                 ball: ball_idx,
-                shape: Some(index),
+                target: Target::Shape(index),
                 coll,
                 friction: shape.material().friction,
             });

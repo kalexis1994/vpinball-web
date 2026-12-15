@@ -139,10 +139,12 @@ impl Ball {
             self.pos += hit_normal * hdist;
         }
 
-        let reaction_impulse = self.mass * dot.abs();
-
         let elasticity =
             elasticity_with_falloff(material.elasticity, material.elasticity_falloff, dot);
+        let mut reaction_impulse = self.mass * dot.abs();
+        if self.physics_profile == crate::PhysicsProfile::V10_9 {
+            reaction_impulse *= 1.0 + elasticity;
+        }
         // Careful: the original **reassigns** `dot` here, and further down
         // reuses it to decide whether there is scatter. It stops being the
         // approach velocity and becomes the total change in velocity, which is
@@ -196,7 +198,11 @@ impl Ball {
     /// contributes.
     pub fn surface_acceleration(&self, surf_p: Vec3, gravity: Vec3) -> Vec3 {
         let w = self.angular_velocity();
-        gravity / self.mass + w.cross(w.cross(surf_p))
+        let linear = match self.physics_profile {
+            crate::PhysicsProfile::V10_8 => gravity / self.mass,
+            crate::PhysicsProfile::V10_9 => gravity,
+        };
+        linear + w.cross(w.cross(surf_p))
     }
 
     /// Resolves a **contact**: the ball resting on something, with no hit.
@@ -214,18 +220,50 @@ impl Ball {
         dtime: f32,
         gravity: Vec3,
     ) {
-        // Should be zero, but only up to +/- C_CONTACTVEL.
-        let norm_vel = self.vel.dot(coll.hit_normal);
-        if norm_vel > C_CONTACTVEL {
-            return;
+        self.handle_contact(coll, friction, dtime, gravity, None, Vec3::ZERO);
+    }
+
+    /// VPX resolves the two sides of a resting pair separately. The returned
+    /// change is what subsequent supports can cancel in the 10.9 profile.
+    pub(crate) fn handle_contact(
+        &mut self,
+        coll: &CollisionEvent,
+        friction: f32,
+        dtime: f32,
+        gravity: Vec3,
+        other: Option<&Ball>,
+        previous: Vec3,
+    ) -> Vec3 {
+        let normal = coll.hit_normal;
+        let before = self.vel;
+        let norm_vel = before.dot(normal);
+        let approach = other.map_or(-norm_vel, |b| (b.vel - before).dot(normal));
+        if self.locked || approach <= -C_CONTACTVEL {
+            return Vec3::ZERO;
         }
-
-        let fe = gravity * self.mass;
-        let dot = fe.dot(coll.hit_normal);
-        let normal_force = (-(dot * dtime + coll.hit_org_normal_velocity)).max(0.0);
-
-        self.vel += coll.hit_normal * normal_force;
-        self.apply_friction(coll.hit_normal, dtime, friction, gravity);
+        let modern = self.physics_profile == crate::PhysicsProfile::V10_9;
+        let normal_delta = if other.is_some() {
+            // A fast hit in this subcycle must still propagate through the pair.
+            let cap =
+                C_CONTACTVEL + (-gravity.dot(normal)).max(0.0) * crate::constants::PHYS_FACTOR;
+            (-norm_vel).clamp(0.0, cap)
+        } else if modern {
+            (-(gravity.dot(normal) * dtime + coll.hit_org_normal_velocity + previous.dot(normal)))
+                .max(0.0)
+        } else {
+            (-((gravity * self.mass).dot(normal) * dtime + coll.hit_org_normal_velocity)).max(0.0)
+        };
+        self.vel += normal * normal_delta;
+        if (modern || other.is_some()) && coll.hit_distance < 0.0 {
+            self.pos += normal * (-0.5 * coll.hit_distance).min(0.02);
+        }
+        self.contact_friction(normal, dtime, friction, gravity, normal_delta, other);
+        let delta = self.vel - before;
+        if other.is_some() {
+            delta
+        } else {
+            delta - normal * delta.dot(normal)
+        }
     }
 
     /// Friction at a resting point (`hitball.cpp:320`).
@@ -235,39 +273,44 @@ impl Ball {
     /// practically still, it opposes the **acceleration** — which is what
     /// keeps a ball resting on a slope from starting to slide on its own.
     pub fn apply_friction(&mut self, hit_normal: Vec3, dtime: f32, fric_coeff: f32, gravity: Vec3) {
+        let normal_delta = (-gravity.dot(hit_normal) * dtime).max(0.0);
+        self.contact_friction(hit_normal, dtime, fric_coeff, gravity, normal_delta, None);
+    }
+
+    fn contact_friction(
+        &mut self,
+        hit_normal: Vec3,
+        dtime: f32,
+        fric_coeff: f32,
+        gravity: Vec3,
+        normal_delta: f32,
+        other: Option<&Ball>,
+    ) {
+        let legacy = self.physics_profile == crate::PhysicsProfile::V10_8;
+        let fixed = !legacy || other.is_some();
         let surf_p = hit_normal * -self.radius;
-        let surf_vel = self.surface_velocity(surf_p);
+        let mut surf_vel = self.surface_velocity(surf_p);
+        let mut other_inverse = 0.0;
+        if let Some(b) = other {
+            surf_vel -= b.surface_velocity(hit_normal * b.radius);
+            if !b.locked {
+                other_inverse = 3.5 / b.mass;
+            }
+        }
         let slip = surf_vel - hit_normal * surf_vel.dot(hit_normal);
 
-        // The cap on friction comes from how hard gravity presses against this
-        // surface.
-        //
-        // The `max(0)` is **not** in the original, and it is needed: when the
-        // normal does not oppose gravity —the glass above, the underside of a
-        // plastic— the expression comes out negative, and there C++'s `clamp`
-        // with the minimum greater than the maximum is undefined behaviour. It
-        // silently returns garbage. A negative friction does not mean
-        // anything: if the surface is not pressing, there is no friction.
-        let max_fric = (fric_coeff * self.mass * -gravity.dot(hit_normal)).max(0.0);
-
+        // 10.8 clamps a force, then integrates it. 10.9 clamps the
+        // impulse directly against the normal velocity correction.
+        let max_fric = if fixed {
+            fric_coeff.max(0.0) * self.mass * normal_delta
+        } else {
+            (fric_coeff * self.mass * -gravity.dot(hit_normal)).max(0.0)
+        };
         let slip_speed = slip.length();
-        // Which of the two regimes applies, and the first half of the question
-        // is the one that is easy to lose (`hitball.cpp:335-341`). It sits
-        // behind `C_BALL_SPIN_HACK`, which `physconst.h:89` defines, so it is
-        // live in every build the original ships.
-        //
-        // Without it a ball that is **resting on** a surface — its normal
-        // velocity nothing — and **sliding along** it goes to the dynamic
-        // branch, where friction opposes the slip velocity up to the full
-        // Coulomb cap and kills the skid within a few milliseconds. With it,
-        // that ball goes to the static branch, where friction opposes the
-        // tangential *acceleration* instead: the rolling constraint, which is
-        // what turns a skid into a roll rather than stopping it.
-        //
-        // Every shot off a flipper starts as a skid. Which branch it takes
-        // decides where it ends up.
-        let normal_vel = self.vel.dot(hit_normal);
-        let (slip_dir, numer) = if normal_vel <= 0.025 || slip_speed < C_PRECISION {
+        let slow =
+            legacy && self.vel.dot(hit_normal) <= 0.025 && (other.is_none() || hit_normal.z > 0.5);
+        let static_friction = slow || slip_speed < C_PRECISION;
+        let (slip_dir, numer) = if static_friction {
             // Static friction: it opposes the acceleration.
             let surf_acc = self.surface_acceleration(surf_p, gravity);
             let slip_acc = surf_acc - hit_normal * surf_acc.dot(hit_normal);
@@ -283,11 +326,16 @@ impl Ball {
         };
 
         let cp = surf_p.cross(slip_dir);
-        let denom = 1.0 / self.mass + slip_dir.dot((cp / self.inertia()).cross(surf_p));
-        let fric = (numer / denom).clamp(-max_fric, max_fric);
-
-        if fric.is_finite() {
-            self.apply_surface_impulse(cp * (dtime * fric), slip_dir * (dtime * fric));
+        let denom =
+            1.0 / self.mass + slip_dir.dot((cp / self.inertia()).cross(surf_p)) + other_inverse;
+        let impulse = if fixed {
+            let scale = if static_friction { dtime } else { 1.0 };
+            (scale * numer / denom).clamp(-max_fric, max_fric)
+        } else {
+            dtime * (numer / denom).clamp(-max_fric, max_fric)
+        };
+        if impulse.is_finite() {
+            self.apply_surface_impulse(cp * impulse, slip_dir * impulse);
         }
     }
 }

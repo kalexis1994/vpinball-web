@@ -484,7 +484,18 @@ impl Plunger {
                             .iter()
                             .filter_map(|j| j.hit_test(&relative_ball, dtime)),
                     )
-                    .filter(|c| Self::impact_velocity(ball, c, Vec2::new(0.0, impulse)).is_some())
+                    // Engine::test_shape sends sustained contacts to the
+                    // support solver. Only impacts go through Plunger::collide.
+                    .filter(|c| {
+                        c.is_contact
+                            // With reduced transfer a fast rod can catch up to a ball
+                            // without imparting another impulse. Legacy tables rely on
+                            // advancing to that instant and limiting the rod's travel.
+                            // Never let such an event steal a zero-time playfield hit.
+                            || (ball.physics_profile == crate::PhysicsProfile::V10_8
+                                && c.hit_time > 0.0 && c.hit_distance > 0.0)
+                            || Self::impact_velocity(ball, c, Vec2::new(0.0, impulse)).is_some()
+                    })
                     .map(|c| (c, impulse)),
             )
             .filter(|(c, _)| c.hit_time >= 0.0 && c.hit_time <= dtime);
@@ -631,6 +642,33 @@ mod tests {
             let hit = p.hit_test(&ball, 0.1).expect("heavy ball still closing");
             assert_eq!(hit.hit_vel.y, -2.5);
         }
+    }
+
+    #[test]
+    fn legacy_rod_can_catch_up_without_a_second_kick() {
+        let mut p = plunger();
+        p.speed = -46.0;
+        p.momentum_xfer = 0.7;
+        let mut ball = Ball::new(Vec3::new(12.5, p.pos - 25.08, 25.0), 25.0);
+        ball.vel.y = -45.0;
+        let hit = p.hit_test(&ball, 0.1).expect("future travel limit");
+        assert!(hit.hit_time > 0.0 && hit.hit_time < 0.1);
+        p.collide(&mut ball, &hit, 0.0);
+        assert_eq!(ball.vel.y, -45.0);
+        ball.physics_profile = crate::PhysicsProfile::V10_9;
+        assert!(p.hit_test(&ball, 0.1).is_none());
+        ball.physics_profile = crate::PhysicsProfile::V10_8;
+        ball.pos.y = p.pos - 25.0;
+        assert!(p.hit_test(&ball, 0.1).is_none());
+    }
+
+    #[test]
+    fn a_parked_tip_keeps_supporting_a_resting_ball() {
+        let p = plunger();
+        let ball = Ball::new(Vec3::new(12.5, p.pos - 25.0, 25.0), 25.0);
+        let c = p.hit_test(&ball, 0.1).expect("support at the tip");
+        assert!(c.is_contact);
+        assert_eq!(c.hit_org_normal_velocity, 0.0);
     }
 
     #[test]

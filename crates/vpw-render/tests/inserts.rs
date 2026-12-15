@@ -134,6 +134,7 @@ fn scene(image: &str, image_mode: bool, surface_image: &str, state: f32) -> Scen
         built_head: true,
         meshes: vec![floor],
         physics: TablePhysics {
+            profile: Default::default(),
             slope_deg: 6.0,
             gravity: 0.0,
             default_scatter_deg: 0.0,

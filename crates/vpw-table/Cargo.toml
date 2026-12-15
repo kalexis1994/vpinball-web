@@ -7,6 +7,7 @@ repository.workspace = true
 
 [dependencies]
 vpin = "0.27.0"
+cfb = "0.14"
 log = "0.4"
 vpw-math = { version = "0.1.0", path = "../vpw-math" }
 vpw-physics = { version = "0.1.0", path = "../vpw-physics" }

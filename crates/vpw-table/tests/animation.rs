@@ -425,6 +425,7 @@ fn the_moving_pieces_leave_the_baked_scene() {
         lights: Vec::new(),
         flashers: Vec::new(),
         physics: vpw_table::geometry::TablePhysics {
+            profile: Default::default(),
             slope_deg: 6.0,
             gravity: DEFAULT_TABLE_GRAVITY,
             default_scatter_deg: 0.0,

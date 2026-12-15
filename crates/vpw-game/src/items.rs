@@ -1263,9 +1263,6 @@ impl Item {
             // serves the ball at the start of a game, so a kicker that does not
             // answer it gives a machine that starts a game with no ball in it.
             //
-            // The radius is honoured; the mass is not, because the physics
-            // treats every ball as the same mass and a ball that weighed
-            // differently would need the whole collision response to care.
             "createball" | "createsizedball" | "createsizedballwithmass" => {
                 let radius = args
                     .first()
@@ -1274,7 +1271,17 @@ impl Item {
                     .map(|r| r as f32)
                     .filter(|r| *r > 0.0)
                     .unwrap_or(vpw_physics::constants::DEFAULT_BALL_SIZE);
-                let index = self.create_ball(radius)?;
+                let mass = if name == "createsizedballwithmass" {
+                    args.get(1)
+                        .map(Value::to_number)
+                        .transpose()?
+                        .map(|m| m as f32)
+                        .filter(|m| m.is_finite() && *m > 0.0)
+                        .unwrap_or(1.0)
+                } else {
+                    1.0
+                };
+                let index = self.create_ball(radius, mass)?;
                 // The original returns the ball it made (`kicker.cpp:663`,
                 // `*pResult = pball`) and a table does far more with it than
                 // set an image. F-14 animates its bumper popper by hand:
@@ -1337,7 +1344,7 @@ impl Item {
     ///
     /// Returns the ball's index, because the script gets the ball back and
     /// tables use it — see the caller.
-    fn create_ball(&self, radius: f32) -> Result<usize> {
+    fn create_ball(&self, radius: f32, mass: f32) -> Result<usize> {
         let Some(i) = self.shape() else {
             return Err(Error::no_such_member("CreateBall"));
         };
@@ -1351,6 +1358,7 @@ impl Item {
             k.circle.z_low + radius,
         );
         let mut ball = Ball::new(at, radius);
+        ball.mass = mass;
         // `kicker.cpp:660` serves it with a nudge along +x. It matters only
         // when the kicker turns out to be occupied and refuses to hold this
         // one: then the nudge is what rolls it back out instead of leaving it

@@ -17,6 +17,8 @@ pub mod geometry;
 pub mod light;
 pub mod meshes;
 pub mod physics;
+mod profile;
+pub use profile::{physics_profile, read_for_play};
 pub mod plunger;
 pub mod ramp;
 pub mod rom;

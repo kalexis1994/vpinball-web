@@ -307,15 +307,13 @@ fn probe(
 ) -> Result<Value, String> {
     eprintln!("parse");
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let vpx = vpin::vpx::from_bytes(&bytes).map_err(|e| e.to_string())?;
+    let (vpx, mut scene) = vpw_table::read_for_play(&bytes).map_err(|e| e.to_string())?;
     drop(bytes);
     let script = &vpx.gamedata.code.string;
     let rom = vpw_table::rom::detect(script);
     let rom_file = rom.zip_file_name();
     let present = matches!(&rom, RomRequirement::Required { game_name, .. }
         if dirs.files.contains_key(&game_name.to_ascii_lowercase()));
-    eprintln!("geometry");
-    let mut scene = vpw_table::geometry::extract(&vpx);
     for mesh in &scene.meshes {
         check_mesh(mesh)?;
     }
@@ -482,7 +480,7 @@ fn probe(
         "circus_rotor": rotor, "gameplay_errors": gameplay_errors, "new_errors_during_shots": trace.errors.difference(&gameplay_errors).collect::<Vec<_>>(),
         "output_changes": obs.output_changes, "checkpoints": checkpoints,
         "rom_present": present, "machine_running": board.is_running(), "ticks": tick,
-        "source_items": vpx.gameitems.len(), "static_meshes": scene.meshes.len(), "animated_meshes": rest.len(),
+        "physics_profile": scene.physics.profile.label(), "source_items": vpx.gameitems.len(), "static_meshes": scene.meshes.len(), "animated_meshes": rest.len(),
         "moved_meshes": obs.moving_parts.len(), "parts": parts, "unbound_items":unbound, "completed_part_handlers": trace.events,
         "audio_peak": obs.audio_peak, "sound_requests": obs.sound_requests, "max_balls": obs.max_balls,
         "start_switches": (1..=64).filter(|n| start_edges & (1u64 << (n - 1)) != 0).collect::<Vec<_>>(),

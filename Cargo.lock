@@ -2159,6 +2159,7 @@ dependencies = [
 name = "vpw-table"
 version = "0.1.0"
 dependencies = [
+ "cfb",
  "image",
  "log",
  "vpin",
