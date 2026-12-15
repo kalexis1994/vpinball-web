@@ -307,7 +307,7 @@ impl Engine {
     }
 
     pub fn with_profile(
-        shapes: Vec<Shape>,
+        mut shapes: Vec<Shape>,
         gravity: Vec3,
         physics_profile: crate::PhysicsProfile,
     ) -> Self {
@@ -316,7 +316,10 @@ impl Engine {
         let mut movers = Vec::new();
         let mut bumpers = Vec::new();
         let mut kickers = Vec::new();
-        for (i, s) in shapes.iter().enumerate() {
+        for (i, s) in shapes.iter_mut().enumerate() {
+            if let Shape::Flipper(f) = s {
+                f.set_profile(physics_profile);
+            }
             match s.bbox() {
                 Some(bbox) => entries.push(Entry { bbox, index: i }),
                 None => unbounded.push(i),
@@ -734,13 +737,7 @@ impl Engine {
             -acceleration.y * self.slope_rad.cos(),
             -acceleration.y * self.slope_rad.sin(),
         );
-        // Both profiles already apply cabinet motion to ball velocity. Keep the
-        // legacy support force for 10.8 to preserve nudge trajectories (Circus).
-        let support_acceleration = match self.physics_profile {
-            crate::PhysicsProfile::V10_8 => self.gravity,
-            crate::PhysicsProfile::V10_9 => self.gravity + frame,
-        };
-        self.simulate_with_acceleration(PHYS_FACTOR, support_acceleration);
+        self.simulate_with_frame(PHYS_FACTOR, frame);
         #[cfg(not(target_arch = "wasm32"))]
         prof_add(0, t0);
 
@@ -889,11 +886,18 @@ impl Engine {
 
     /// Advances `dtime` resolving hits in order (`PhysicsEngine.cpp:428`).
     pub fn simulate_cycle(&mut self, dtime: f32) {
-        self.simulate_with_acceleration(dtime, self.gravity);
+        self.simulate_with_frame(dtime, Vec3::ZERO);
     }
 
-    fn simulate_with_acceleration(&mut self, mut dtime: f32, acceleration: Vec3) {
+    fn simulate_with_frame(&mut self, mut dtime: f32, frame: Vec3) {
         let modern = self.physics_profile == crate::PhysicsProfile::V10_9;
+        // Keep the legacy static support force for 10.8 nudge trajectories
+        // (Circus). Moving flippers account for the frame in both profiles.
+        let acceleration = if modern {
+            self.gravity + frame
+        } else {
+            self.gravity
+        };
         if modern {
             self.contact_delta.resize(self.balls.len(), Vec3::ZERO);
         }
@@ -905,6 +909,15 @@ impl Engine {
 
         while dtime > 0.0 {
             let mut hittime = dtime;
+            // A stop changes the arm's velocity before the next ball hit.
+            // A zero-time stop is handled during displacement, never retried.
+            for i in self.flipper_indices() {
+                if let Some(t) = self.flipper(i).and_then(Flipper::stop_time)
+                    && t > 0.0
+                {
+                    hittime = hittime.min(t);
+                }
+            }
             self.contacts.clear();
 
             for (i, pick) in chosen.iter_mut().enumerate() {
@@ -1225,7 +1238,7 @@ impl Engine {
                 let Target::Shape(i) = c.target else { continue };
                 let ball = &mut self.balls[c.ball];
                 if let Shape::Flipper(f) = &mut self.shapes[i] {
-                    f.contact(ball, &c.coll, hittime, acceleration);
+                    f.contact_with_frame(ball, &c.coll, hittime, self.gravity, frame);
                 } else if modern {
                     let previous = self.contact_delta[c.ball];
                     self.contact_delta[c.ball] += ball.handle_contact(
@@ -1241,7 +1254,9 @@ impl Engine {
                 }
             }
 
-            self.damp_resting_spin();
+            if !modern {
+                self.damp_resting_spin();
+            }
 
             dtime -= hittime;
         }

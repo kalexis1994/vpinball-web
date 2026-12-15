@@ -9,6 +9,43 @@ fn game(script: &str) -> Game {
 }
 
 #[test]
+fn flipper_script_mass_uses_the_selected_inertia_model() {
+    use vpin::vpx::gameitem::{GameItemEnum, flipper::Flipper};
+    use vpw_physics::PhysicsProfile::{V10_8, V10_9};
+    let mut table = vpin::vpx::VPX::default();
+    table.gameitems.push(GameItemEnum::Flipper(Flipper {
+        name: "LeftFlipper".into(),
+        base_radius: 30.0,
+        end_radius: 15.0,
+        flipper_radius_max: 80.0,
+        mass: 1.25,
+        is_enabled: true,
+        ..Default::default()
+    }));
+    for (profile, unit) in [(V10_8, 6400.0 / 3.0), (V10_9, 1938.5)] {
+        let mut scene = vpw_table::geometry::extract(&table);
+        scene.physics.profile = profile;
+        let mut game =
+            Game::load(&table, &mut scene, Resources::new(Rc::new(NoLibraries))).unwrap();
+        game.script_mut()
+            .load(
+                "Dim result : LeftFlipper.Mass = LeftFlipper.Mass * 2 : result = LeftFlipper.Mass",
+            )
+            .unwrap();
+        let value = game
+            .script()
+            .get_global("result")
+            .unwrap()
+            .to_number()
+            .unwrap();
+        assert!((value - 2.5).abs() < 1e-5);
+        let engine = game.engine.borrow();
+        let i = engine.flipper_indices().next().unwrap();
+        assert!((engine.flipper(i).unwrap().inertia - 2.5 * unit).abs() < 0.01);
+    }
+}
+
+#[test]
 fn a_script_created_ball_inherits_the_table_profile_and_its_requested_mass() {
     use vpin::vpx::gameitem::{GameItemEnum, kicker::Kicker};
     use vpw_physics::PhysicsProfile;

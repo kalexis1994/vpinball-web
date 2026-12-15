@@ -21,14 +21,55 @@
 //! that, a shot against a flipper at rest comes out dead: the ball "lends"
 //! energy to something that cannot move.
 
-use crate::Aabb;
 use crate::ball::Ball;
 use crate::collision::{CollisionEvent, Material, elasticity_with_falloff};
 use crate::constants::{
     C_CONTACTVEL, C_DISP_GAIN, C_DISP_LIMIT, C_EMBEDDED, C_EMBEDSHOT, C_LOWNORMVEL, C_PRECISION,
     PHYS_FACTOR, PHYS_TOUCH,
 };
+use crate::{Aabb, PhysicsProfile};
 use vpw_math::{Vec2, Vec3};
+
+/// Polar moment per unit mass about the pivot, as in VPX ComputeInertiaShape.
+/// Integrate the trapezoid between the tangent chords and the two circular
+/// segments separately. Use doubles here, once per flipper at load time.
+fn shape_inertia(base: f32, tip: f32, length: f32) -> f32 {
+    let (r, t, l) = (base as f64, tip as f64, length as f64);
+    let s = (r - t) / l;
+    if s.abs() >= 1.0 {
+        // One circle encloses the other. The hull is a single disk.
+        return if r >= t {
+            0.5 * base * base
+        } else {
+            0.5 * tip * tip + length * length
+        };
+    }
+    let c = (1.0 - s * s).sqrt();
+    let (b, a) = (2.0 * r * c, 2.0 * t * c);
+    let x = r * s;
+    let h = l - (r - t) * s;
+    let area = h * (a + b) / 2.0;
+    // Integral of x² w(x) + w(x)³/12 for the linearly varying width.
+    let moment = area * x * x
+        + h * h * x * (b + 2.0 * a) / 3.0
+        + h * h * h * (b + 3.0 * a) / 12.0
+        + h * (a + b) * (a * a + b * b) / 48.0;
+    let angle = 2.0 * s.asin();
+    let segment = |radius: f64, offset: f64| {
+        let theta = std::f64::consts::PI + offset;
+        let sine = -offset.sin();
+        let r2 = radius * radius;
+        (
+            0.5 * r2 * (theta - sine),
+            0.25 * r2 * r2 * (theta - sine + (2.0 / 3.0) * sine * c * c),
+        )
+    };
+    let (ab, ib) = segment(r, angle);
+    let (at, it) = segment(t, -angle);
+    // Translate the end segment to the pivot using its first moment directly.
+    let shift = at * l * l + (4.0 / 3.0) * l * (t * c).powi(3);
+    ((moment + ib + it + shift) / (area + ab + at)) as f32
+}
 
 /// The moving state of a flipper (`FlipperMoverObject`).
 #[derive(Debug, Clone)]
@@ -51,6 +92,8 @@ pub struct Flipper {
     pub angular_momentum: f32,
     pub angle_speed: f32,
     pub inertia: f32,
+    // VPX 10.9 caches the polar moment per unit mass. None selects the 10.8 rod.
+    shape_inertia: Option<f32>,
 
     /// Force of the solenoid.
     pub strength: f32,
@@ -193,6 +236,7 @@ impl Flipper {
             angular_momentum: 0.0,
             angle_speed: 0.0,
             inertia,
+            shape_inertia: None,
             strength: d.strength,
             return_ratio: d.return_ratio,
             ramp_up: d.ramp_up,
@@ -205,6 +249,35 @@ impl Flipper {
             contact_torque: 0.0,
             material: d.material,
             zero_ang_norm,
+        }
+    }
+
+    /// Bind the mover to the table before the first simulation step.
+    pub(crate) fn set_profile(&mut self, profile: PhysicsProfile) {
+        let modern = profile == PhysicsProfile::V10_9;
+        if modern == self.shape_inertia.is_some() {
+            return;
+        }
+        let mass = self.mass();
+        self.shape_inertia =
+            modern.then(|| shape_inertia(self.base_radius, self.end_radius, self.flipper_radius));
+        self.set_mass(mass);
+        self.angular_momentum = self.angle_speed * self.inertia;
+    }
+
+    pub fn mass(&self) -> f32 {
+        match self.shape_inertia {
+            Some(shape) => self.inertia / shape,
+            None => 3.0 * self.inertia / (self.flipper_radius * self.flipper_radius),
+        }
+    }
+
+    pub fn set_mass(&mut self, mass: f32) {
+        if mass.is_finite() && mass > 0.0 {
+            self.inertia = match self.shape_inertia {
+                Some(shape) => mass * shape,
+                None => mass * self.flipper_radius * self.flipper_radius / 3.0,
+            };
         }
     }
 
@@ -264,6 +337,17 @@ impl Flipper {
     /// accelerating into each other, apply it to both, then do the same for
     /// friction along the surface.
     pub fn contact(&mut self, ball: &mut Ball, coll: &CollisionEvent, dtime: f32, gravity: Vec3) {
+        self.contact_with_frame(ball, coll, dtime, gravity, Vec3::ZERO);
+    }
+
+    pub(crate) fn contact_with_frame(
+        &mut self,
+        ball: &mut Ball,
+        coll: &CollisionEvent,
+        dtime: f32,
+        gravity: Vec3,
+        frame: Vec3,
+    ) {
         let normal = coll.hit_normal;
 
         // Magic, and the original says so: without it balls push each other
@@ -288,14 +372,22 @@ impl Flipper {
             return;
         }
 
-        let a_b = ball.surface_acceleration(r_b, gravity);
+        let a_b = ball.surface_acceleration(r_b, gravity) + frame;
         let a_f = self.surface_acceleration(r_f);
         let arel = a_b - a_f;
 
         // The normal turns with the flipper, so its own rate of change is part
         // of the relative acceleration along it.
         let normal_deriv = Vec3::new(0.0, 0.0, self.angle_speed).cross(normal);
-        let norm_acc = arel.dot(normal) + 2.0 * normal_deriv.dot(vrel);
+        let modern = self.shape_inertia.is_some();
+        let norm_acc = if modern {
+            // The face supports the center, independent of the ball's spin.
+            // The rotating normal contributes -R ω² to the gap acceleration.
+            (gravity + frame - a_f).dot(normal) + 2.0 * normal_deriv.dot(ball.vel - v_f)
+                - ball.radius * (self.angle_speed * self.angle_speed)
+        } else {
+            arel.dot(normal) + 2.0 * normal_deriv.dot(vrel)
+        };
         if norm_acc >= 0.0 {
             return; // already separating
         }
@@ -304,18 +396,30 @@ impl Flipper {
         let a_bc = normal * inv_mass;
         let cross = r_f.cross(-normal);
         let a_fc = (cross / self.inertia).cross(r_f);
-        let contact_force_acc = normal.dot(a_bc - a_fc);
+        // A coil holding the flipper against its stop can resist a finite
+        // opposing torque. A stronger push lifts it off the stop.
+        let held = modern
+            && self.in_contact
+            && (cross.z * self.contact_torque >= 0.0
+                || (-norm_acc * ball.mass) * cross.z.abs() <= self.contact_torque.abs());
+        let contact_force_acc = if held {
+            normal.dot(a_bc)
+        } else {
+            normal.dot(a_bc - a_fc)
+        };
         if contact_force_acc <= 0.0 {
             return;
         }
 
         let j = -norm_acc / contact_force_acc;
         ball.vel += normal * ((j * dtime) * inv_mass - coll.hit_org_normal_velocity);
-        self.apply_impulse(cross * (j * dtime));
+        if !held {
+            self.apply_impulse(cross * (j * dtime));
+        }
 
         // Friction along the surface, static or dynamic depending on whether
         // the two are already sliding.
-        let max_fric = j * self.material.friction;
+        let max_fric = j * self.material.friction.max(0.0);
         let slip = vrel - normal * norm_vel;
         let slip_speed = slip.length();
         let (slip_dir, numer, denom_f) = if slip_speed < C_PRECISION {
@@ -328,7 +432,7 @@ impl Flipper {
             (
                 dir,
                 -dir.dot(arel),
-                dir.dot((cross_f / -self.inertia).cross(r_f)),
+                dir.dot((cross_f / if modern { self.inertia } else { -self.inertia }).cross(r_f)),
             )
         } else {
             let dir = slip / slip_speed;
@@ -342,10 +446,16 @@ impl Flipper {
 
         let cross_b = r_b.cross(slip_dir);
         let denom_b = inv_mass + slip_dir.dot((cross_b / ball.inertia()).cross(r_b));
-        let fric = (numer / (denom_b + denom_f)).clamp(-max_fric.abs(), max_fric.abs());
-
-        ball.apply_surface_impulse(cross_b * (dtime * fric), slip_dir * (dtime * fric));
-        self.apply_impulse(r_f.cross(slip_dir) * -(dtime * fric));
+        let correction = numer / if held { denom_b } else { denom_b + denom_f };
+        let impulse = if modern && slip_speed >= C_PRECISION {
+            correction.clamp(-max_fric * dtime, max_fric * dtime)
+        } else {
+            dtime * correction.clamp(-max_fric, max_fric)
+        };
+        ball.apply_surface_impulse(cross_b * impulse, slip_dir * impulse);
+        if !held {
+            self.apply_impulse(r_f.cross(slip_dir) * -impulse);
+        }
     }
 
     /// Applies an angular impulse (`hitflipper.cpp:424`).
@@ -414,21 +524,37 @@ impl Flipper {
         self.angle_speed = self.angular_momentum / self.inertia;
     }
 
+    /// Time until the next mechanical stop, in VP time units.
+    pub fn stop_time(&self) -> Option<f32> {
+        if self.angle_speed == 0.0 {
+            return None;
+        }
+        let (min, max) = self.range();
+        let target = if self.angle_speed > 0.0 { max } else { min };
+        let time = (target - self.angle_cur) / self.angle_speed;
+        (time.is_finite() && time >= 0.0).then_some(time)
+    }
+
     /// Moves the flipper (`FlipperMoverObject::UpdateDisplacements`).
     pub fn update_displacements(&mut self, dtime: f32) {
-        self.angle_cur += self.angle_speed * dtime;
         let (min, max) = self.range();
-        self.angle_cur = self.angle_cur.clamp(min, max);
+        // Land exactly at the stop. Multiplying the event time back by the
+        // speed can undershoot zero by a few ulps and reschedule it forever.
+        if self.stop_time().is_some_and(|t| dtime >= t) {
+            self.angle_cur = if self.angle_speed > 0.0 { max } else { min };
+        } else {
+            self.angle_cur = (self.angle_cur + self.angle_speed * dtime).clamp(min, max);
+        }
 
-        // On reaching the stop, the flipper brakes dead.
+        // Below the VPX cutoff the arm settles without bouncing.
         if self.angle_speed.abs() < 0.0005 {
             return;
         }
         if (self.angle_cur == max && self.angle_speed > 0.0)
             || (self.angle_cur == min && self.angle_speed < 0.0)
         {
-            self.angular_momentum = 0.0;
-            self.angle_speed = 0.0;
+            self.angular_momentum *= -0.3;
+            self.angle_speed = self.angular_momentum / self.inertia;
         }
     }
 
@@ -779,7 +905,7 @@ impl Flipper {
             let cross_f = r_f.cross(tangent);
             kt += tangent.dot((cross_f / self.inertia).cross(r_f));
 
-            let max_fric = (self.material.friction * impulse).abs();
+            let max_fric = self.material.friction.max(0.0) * impulse.max(0.0);
             let jt = (-vt / kt).clamp(-max_fric, max_fric);
 
             if jt.is_finite() {

@@ -954,12 +954,7 @@ impl Item {
                 // multiplies it by fifty-seven.
                 "eostorqueangle" => Some(Value::Double(f.torque_damping_angle.to_degrees().into())),
                 "scatter" => Some(Value::Double(f.material.scatter.to_degrees().into())),
-                // Mass is not stored; the moment of inertia is, and it is the
-                // mass of a bar turning about one end
-                // (`FlipperMover::GetMass`, `hitflipper.cpp`).
-                "mass" => Some(Value::Double(
-                    (3.0 * f.inertia / (f.flipper_radius * f.flipper_radius)).into(),
-                )),
+                "mass" => Some(Value::Double(f.mass().into())),
                 _ => None,
             },
             _ => None,
@@ -1006,10 +1001,7 @@ impl Item {
                 f.torque_damping_angle = (value.to_number()? as f32).to_radians();
             }
             "scatter" => f.material.scatter = (value.to_number()? as f32).to_radians(),
-            "mass" => {
-                let m = value.to_number()? as f32;
-                f.inertia = m * f.flipper_radius * f.flipper_radius / 3.0;
-            }
+            "mass" => f.set_mass(value.to_number()? as f32),
             "endangle" => f.angle_end = (value.to_number()? as f32).to_radians(),
             "startangle" => f.angle_start = (value.to_number()? as f32).to_radians(),
             // The two the script uses to drive it directly.
