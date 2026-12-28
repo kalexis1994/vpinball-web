@@ -17,8 +17,18 @@
 use crate::ball::Ball;
 use crate::collision::{CollisionEvent, Material};
 use crate::constants::{C_CONTACTVEL, C_LOWNORMVEL, C_TOL_ENDPNTS, C_TOL_RADIUS, PHYS_TOUCH};
-use crate::{Aabb, aabb_of_points};
+use crate::{Aabb, PhysicsProfile, aabb_of_points};
 use vpw_math::{Mat3, Quat, Vec2, Vec3};
+
+/// VPX 10.8 delays a slow approach to a wall or polygon beyond the usual
+/// 0.1 time step. The 10.9 profile reports a resting contact immediately.
+fn legacy_touch_time(distance: f32, velocity: f32) -> f32 {
+    if distance <= 0.0 || velocity.abs() > C_CONTACTVEL {
+        0.0
+    } else {
+        distance * (1.0 / (2.0 * PHYS_TOUCH)) + 0.5
+    }
+}
 
 /// A wall: a vertical segment between two heights.
 ///
@@ -98,8 +108,6 @@ impl LineSeg {
             (ball.pos.x - self.v1.x) * self.normal.x + (ball.pos.y - self.v1.y) * self.normal.y;
         let bnd = bcpd - ball.radius;
 
-        let inside = bnd <= 0.0;
-
         // Excessive penetration: the hit is discarded. It is a guard against
         // balls that got in through an earlier bug.
         if bnd < -ball.radius || bcpd < 0.0 {
@@ -107,12 +115,10 @@ impl LineSeg {
         }
 
         let hittime = if bnd <= PHYS_TOUCH {
-            if inside || bnv.abs() > C_CONTACTVEL || bnd <= -PHYS_TOUCH {
-                0.0 // slow but embedded, or fast: resolve right now
+            if ball.physics_profile == PhysicsProfile::V10_9 {
+                0.0
             } else {
-                // Spread the time out inside the contact band so it does not
-                // compete with zero-time events.
-                bnd * (1.0 / (2.0 * PHYS_TOUCH)) + 0.5
+                legacy_touch_time(bnd, bnv)
             }
         } else if bnv.abs() > C_LOWNORMVEL {
             bnd / -bnv
@@ -140,7 +146,7 @@ impl LineSeg {
         // With 10.9's immediate HitLineZ overlap response this can wedge
         // the ball against the opposite rim. Beyond a covered face, let
         // HitLine3D compute the time and the inclined normal of the edge.
-        let exact = self.has_wall_edges && ball.physics_profile == crate::PhysicsProfile::V10_9;
+        let exact = self.has_wall_edges && ball.physics_profile == PhysicsProfile::V10_9;
         let above = if exact { 0.0 } else { ball.radius * 0.5 };
         let below = if exact && self.z_low != 0.0 {
             0.0
@@ -424,6 +430,15 @@ pub struct HitPlane {
 }
 
 impl HitPlane {
+    /// VPX HitPlane::Collide removes any penetration left after the bounded
+    /// wall displacement. Only a resolved impact can move a ball this way.
+    pub(crate) fn resolve_penetration(&self, ball: &mut Ball) {
+        let distance = self.normal.dot(ball.pos) - ball.radius - self.d;
+        if distance < 0.0 {
+            ball.pos -= self.normal * distance;
+        }
+    }
+
     /// `HitPlane::HitTest` in VPX `src/physics/collideex.cpp`.
     pub fn hit_test(&self, ball: &Ball, dtime: f32) -> Option<CollisionEvent> {
         if ball.locked {
@@ -443,9 +458,15 @@ impl HitPlane {
             return None;
         }
 
+        let modern = ball.physics_profile == PhysicsProfile::V10_9;
+        let within_reach = if modern {
+            bnd <= PHYS_TOUCH
+        } else {
+            bnd < PHYS_TOUCH
+        };
         let mut is_contact = false;
-        let hittime = if bnd < PHYS_TOUCH {
-            if bnv.abs() <= C_CONTACTVEL {
+        let hittime = if within_reach {
+            if bnv.abs() <= C_CONTACTVEL && (!modern || bnd >= -PHYS_TOUCH) {
                 is_contact = true;
                 0.0
             } else if bnd <= 0.0 {
@@ -636,17 +657,27 @@ impl HitPoly {
         // The point of the ball closest to the plane.
         let mut hit_pos = ball.pos - self.normal * ball.radius;
         let bnd = self.normal.dot(hit_pos - self.verts[0]);
-        let inside = bnd <= 0.0;
 
         if bnd < -ball.radius {
             return None; // excessive penetration
         }
 
+        // Hit3DPoly excludes the lower boundary of the contact band.
+        // HitPlane includes it. Deeper overlaps need displacement correction.
+        let modern = ball.physics_profile == PhysicsProfile::V10_9;
+        let in_contact_band = if modern {
+            bnd > -PHYS_TOUCH && bnd <= PHYS_TOUCH
+        } else {
+            bnd.abs() <= PHYS_TOUCH
+        };
+        let is_contact = bnv.abs() <= C_CONTACTVEL && in_contact_band;
         let hittime = if bnd <= PHYS_TOUCH {
-            if inside || bnv.abs() > C_CONTACTVEL || bnd <= -PHYS_TOUCH {
+            if !modern {
+                legacy_touch_time(bnd, bnv)
+            } else if is_contact || bnd <= 0.0 {
                 0.0
             } else {
-                bnd * (1.0 / (2.0 * PHYS_TOUCH)) + 0.5
+                bnd / -bnv
             }
         } else if bnv.abs() > C_LOWNORMVEL {
             bnd / -bnv
@@ -663,11 +694,10 @@ impl HitPoly {
         // counting crossings; that works because these polygons are never
         // vertical.
         hit_pos += ball.vel * hittime;
-        if !point_in_polygon(&self.verts, hit_pos) {
+        if !point_in_polygon(&self.verts, hit_pos, ball.physics_profile) {
             return None;
         }
 
-        let is_contact = bnv.abs() <= C_CONTACTVEL && bnd.abs() <= PHYS_TOUCH;
         Some(CollisionEvent {
             hit_time: hittime,
             hit_normal: self.normal,
@@ -834,14 +864,23 @@ impl HitTriangle {
     }
 }
 
-/// Crossing count over the xy plane (`collideex.cpp:620-650`).
-fn point_in_polygon(verts: &[Vec3], p: Vec3) -> bool {
+/// Crossing count over the XY plane in VPX `Hit3DPoly::HitTest`.
+fn point_in_polygon(verts: &[Vec3], p: Vec3, profile: PhysicsProfile) -> bool {
     let mut inside = false;
     let n = verts.len();
     let mut j = n - 1;
     for i in 0..n {
         let (a, b) = (verts[i], verts[j]);
-        if (a.y > p.y) != (b.y > p.y) {
+        if profile == PhysicsProfile::V10_9 {
+            // Match Hit3DPoly's half-open Y interval and operation order
+            // so adjacent faces agree on which one owns an exact edge.
+            if (p.y <= a.y) != (p.y <= b.y)
+                && p.x < a.x.max(b.x)
+                && (p.x < a.x.min(b.x) || a.x - (a.y - p.y) * (b.x - a.x) / (b.y - a.y) > p.x)
+            {
+                inside = !inside;
+            }
+        } else if (a.y > p.y) != (b.y > p.y) {
             let t = (p.y - a.y) / (b.y - a.y);
             if p.x < a.x + t * (b.x - a.x) {
                 inside = !inside;

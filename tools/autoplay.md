@@ -50,6 +50,19 @@ the contact time and inclined normal. The 10.8 profile retains the VPX
 tolerance. Run `cargo test -p vpw-table --test wall_edges` to replay
 the two-wall case without a table or ROM.
 
+## Earthshaker
+
+Set `VPW_EARTHSHAKER_TABLE` to the VPW 1.1 table and `VPW_ROMS` to the
+directory containing `esha_la3.zip`. Run `python tools/test_earthshaker.py`
+with the Rust board. The test forces profile 10.9 on seed 2. Before the
+surface contact fixes, all three balls launched but the third stopped
+making progress around 48 seconds and the ROM never reached Game Over
+within 240 seconds.
+
+Run `cargo test -p vpw-physics --test surface_profiles` without assets
+to check wall and polygon contact timing, shared edges and recovery
+from deep penetration of the playfield or glass.
+
 ## Theatre of Magic
 
 Use the complete arcade set `tom_13.zip` (1.3X) for play. PinMAME lists

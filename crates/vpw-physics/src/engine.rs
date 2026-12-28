@@ -1171,6 +1171,9 @@ impl Engine {
                     other => {
                         let material = *other.material();
                         self.balls[i].collide_3d_wall(coll.hit_normal, &material, &coll, scatter);
+                        if modern && let Shape::Plane(plane) = other {
+                            plane.resolve_penetration(&mut self.balls[i]);
+                        }
                     }
                 }
 
