@@ -45,7 +45,7 @@ use std::rc::Rc;
 
 use vpw_math::Vec3;
 use vpw_physics::ball::Ball;
-use vpw_physics::constants::{DEFAULT_BALL_SIZE, DEFAULT_TABLE_GRAVITY_VPU, PHYSICS_STEPTIME_S};
+use vpw_physics::constants::{DEFAULT_BALL_SIZE, PHYSICS_STEPTIME_S};
 use vpw_physics::engine::{Engine, Event, Shape};
 use vpw_physics::trigger::Crossing;
 use vpw_table::animation::AnimatedPart;
@@ -430,40 +430,7 @@ impl Game {
             .collect();
         let collision = vpw_table::physics::build_for_game(vpx, scene);
 
-        // The table's own slope and its own gravity, not the maximum and a
-        // constant. See `vpw_table::geometry::TablePhysics`: a table gives a
-        // range of slopes and its difficulty picks a point in it
-        // (`player.cpp:498`), and the gravity in the file is already an
-        // acceleration — the 0.97 that used to be passed here is a *multiple*
-        // of Earth's, so passing it bare made every table 1.82 times too
-        // floaty.
-        let table = scene.physics;
-        // The file's own `GRAV`, which is already an acceleration:
-        // `m_Gravity = 0.97f * GRAVITYCONST` (`pintable.cpp:3833`) is what gets
-        // stored, so it is the product and not the 0.97. Passing the bare
-        // multiple, which is what this used to do, ran every table at 1/1.82 of
-        // its weight — a ball dropped one diameter took 101 ms instead of 75,
-        // and nothing about it looked broken, it just played floaty.
-        //
-        // The fallback is the same product, for a file that stores zero.
-        //
-        // This line waited on `DoChangeBallVelocity` (`kicker.cpp:1042`), and
-        // that is worth remembering rather than deleting: weak gravity was
-        // holding a saucer together. The port used to bounce an uncaptured ball
-        // off the kicker's circle as if it were a wall, and at the right
-        // acceleration the ball arrives with enough energy to be spat back out
-        // of one. It only worked because the ball was too slow to escape.
-        let strength = if table.gravity > 0.0 {
-            table.gravity
-        } else {
-            DEFAULT_TABLE_GRAVITY_VPU
-        };
-        let mut engine = Engine::with_profile(
-            collision.shapes,
-            Engine::gravity_from_slope(table.slope_deg, strength),
-            table.profile,
-        );
-        engine.slope_rad = table.slope_deg.to_radians();
+        let mut engine = scene.physics.create_engine(collision.shapes);
         for trigger in vpw_table::physics::triggers(vpx) {
             engine.add_trigger(trigger);
         }

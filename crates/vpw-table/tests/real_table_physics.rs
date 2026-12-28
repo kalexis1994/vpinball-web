@@ -10,9 +10,10 @@
 use vpin::vpx::gameitem::GameItemEnum;
 use vpw_math::Vec3;
 use vpw_physics::ball::Ball;
-use vpw_physics::constants::{DEFAULT_BALL_SIZE, DEFAULT_TABLE_GRAVITY};
-use vpw_physics::engine::{Engine, Event, Shape};
+use vpw_physics::constants::DEFAULT_BALL_SIZE;
+use vpw_physics::engine::{Event, Shape};
 use vpw_physics::trigger::Crossing;
+use vpw_table::geometry::table_physics;
 use vpw_table::physics::Button;
 
 fn table() -> Option<vpin::vpx::VPX> {
@@ -23,7 +24,7 @@ fn table() -> Option<vpin::vpx::VPX> {
 #[test]
 fn a_real_table_generates_thousands_of_shapes() {
     let Some(vpx) = table() else {
-        eprintln!("skipped: web/debug-assets/f14.vpx is missing");
+        eprintln!("skipped: the F-14 table fixture is missing");
         return;
     };
     let shapes = vpw_table::physics::build(&vpx);
@@ -150,7 +151,7 @@ fn f14s_flippers_go_to_the_right_buttons() {
     // would tie both diverters to the left button — both are to the left of the
     // axis — and they would jerk about on every shot.
     let Some(vpx) = table() else {
-        eprintln!("skipped: web/debug-assets/f14.vpx is missing");
+        eprintln!("skipped: the F-14 table fixture is missing");
         return;
     };
     let shapes = vpw_table::physics::build(&vpx);
@@ -198,14 +199,11 @@ fn f14s_flippers_go_to_the_right_buttons() {
 
 #[test]
 fn an_f14_flipper_gets_the_ball_out_of_the_bottom() {
-    // The proof that the whole chain works: real table, flipper built from the
-    // .vpx, ball falling towards the drain, button pressed. If it goes up, it is
-    // playable.
+    // Exercise the authored flipper and the same physics settings as the game.
     let Some(vpx) = table() else {
-        eprintln!("skipped: web/debug-assets/f14.vpx is missing");
+        eprintln!("skipped: the F-14 table fixture is missing");
         return;
     };
-    let g = &vpx.gamedata;
     let shapes = vpw_table::physics::build(&vpx);
     let assignment = vpw_table::physics::assign_flippers(&vpx, &shapes);
 
@@ -225,34 +223,47 @@ fn an_f14_flipper_gets_the_ball_out_of_the_bottom() {
     let Shape::Flipper(f) = &shapes[index] else {
         unreachable!()
     };
-    let (center, radius, z) = (f.center, f.flipper_radius, f.z_low);
+    let z = f.z_low;
 
-    let gravity = Engine::gravity_from_slope(g.angle_tilt_max, DEFAULT_TABLE_GRAVITY);
-    let mut e = Engine::new(shapes.clone(), gravity);
-    e.slope_rad = g.angle_tilt_max.to_radians();
+    let physics = table_physics(&vpx);
+    let mut e = physics.create_engine(shapes);
 
-    // The ball falling right onto the tip of the flipper at rest.
+    // Roll down the playfield without starting inside the rubber. A fixed
+    // delay let the ball roll off the tip before the solenoid was energized.
     let tip = e.flipper(index).unwrap().tip_center();
     e.add_ball(Ball::new(
-        Vec3::new(tip.x, tip.y - radius * 0.35, z + DEFAULT_BALL_SIZE + 40.0),
+        Vec3::new(
+            tip.x,
+            tip.y - 4.0 * DEFAULT_BALL_SIZE,
+            z + DEFAULT_BALL_SIZE,
+        ),
         DEFAULT_BALL_SIZE,
     ));
 
-    // Let it come down and settle.
-    for _ in 0..400 {
+    e.report_hits(index, true);
+    let contact = (0..1000).any(|_| {
         e.step();
-    }
+        e.take_events()
+            .any(|event| matches!(event, Event::Hit { shape, .. } if shape == index))
+    });
+    assert!(contact, "the ball never reached the flipper");
     let before = e.balls[0].pos;
     assert!(
-        (before.x - center.x).abs() < radius * 2.0 && before.z < z + 100.0,
-        "the ball should have fallen onto the flipper: {before:?}"
+        before.truncate().distance(tip) < 2.0 * DEFAULT_BALL_SIZE,
+        "expected contact near the tip, got {before:?}"
     );
 
     // And now the button.
     e.set_flipper_solenoid(index, true);
     let mut highest = before.y;
-    for _ in 0..1500 {
+    for elapsed_ms in 1..=1500 {
         e.step();
+        if elapsed_ms == 50 {
+            assert!(
+                e.balls[0].vel.y < 0.0 && e.balls[0].pos.y < before.y,
+                "the flipper should send the ball upfield immediately"
+            );
+        }
         highest = highest.min(e.balls[0].pos.y);
     }
 
@@ -279,10 +290,9 @@ fn an_f14_trigger_reports_when_the_ball_goes_over_it() {
     // over would be a test that passes by luck: of F-14's thirteen, seven are up
     // on ramps and a ball rolling across the playfield never touches them.
     let Some(vpx) = table() else {
-        eprintln!("skipped: web/debug-assets/f14.vpx is missing");
+        eprintln!("skipped: the F-14 table fixture is missing");
         return;
     };
-    let g = &vpx.gamedata;
     let triggers = vpw_table::physics::triggers(&vpx);
     assert!(!triggers.is_empty(), "F-14 has triggers");
 
@@ -295,9 +305,8 @@ fn an_f14_trigger_reports_when_the_ball_goes_over_it() {
         .expect("F-14 has triggers at playfield level");
 
     let center = (bbox.min + bbox.max) * 0.5;
-    let gravity = Engine::gravity_from_slope(g.angle_tilt_max, DEFAULT_TABLE_GRAVITY);
-    let mut e = Engine::new(vpw_table::physics::build(&vpx), gravity);
-    e.slope_rad = g.angle_tilt_max.to_radians();
+    let physics = table_physics(&vpx);
+    let mut e = physics.create_engine(vpw_table::physics::build(&vpx));
     for t in triggers {
         e.add_trigger(t);
     }
@@ -344,17 +353,16 @@ fn f14s_triggers_never_report_the_same_thing_twice() {
     // to fix its out-of-sync state are needed: here the state is recomputed on
     // every step, so it cannot end up wrong.
     let Some(vpx) = table() else {
-        eprintln!("skipped: web/debug-assets/f14.vpx is missing");
+        eprintln!("skipped: the F-14 table fixture is missing");
         return;
     };
     let g = &vpx.gamedata;
-    let gravity = Engine::gravity_from_slope(g.angle_tilt_max, DEFAULT_TABLE_GRAVITY);
+    let physics = table_physics(&vpx);
     let mut reported = std::collections::HashSet::new();
     let mut total = 0usize;
 
     for i in 0..8 {
-        let mut e = Engine::new(vpw_table::physics::build(&vpx), gravity);
-        e.slope_rad = g.angle_tilt_max.to_radians();
+        let mut e = physics.create_engine(vpw_table::physics::build(&vpx));
         for t in vpw_table::physics::triggers(&vpx) {
             e.add_trigger(t);
         }
@@ -410,7 +418,7 @@ fn f14s_triggers_never_report_the_same_thing_twice() {
 fn f14s_triggers_get_drawn() {
     // Until now the triggers existed for the physics but not for the eye.
     let Some(vpx) = table() else {
-        eprintln!("skipped: web/debug-assets/f14.vpx is missing");
+        eprintln!("skipped: the F-14 table fixture is missing");
         return;
     };
     let scene = vpw_table::geometry::extract(&vpx);
@@ -448,13 +456,12 @@ fn a_multiball_on_a_real_table_does_not_fall_apart() {
     // things get resolved in matters, and where a ball pushed by another one can
     // end up on the wrong side of the geometry.
     let Some(vpx) = table() else {
-        eprintln!("skipped: web/debug-assets/f14.vpx is missing");
+        eprintln!("skipped: the F-14 table fixture is missing");
         return;
     };
     let g = &vpx.gamedata;
-    let gravity = Engine::gravity_from_slope(g.angle_tilt_max, DEFAULT_TABLE_GRAVITY);
-    let mut e = Engine::new(vpw_table::physics::build(&vpx), gravity);
-    e.slope_rad = g.angle_tilt_max.to_radians();
+    let physics = table_physics(&vpx);
+    let mut e = physics.create_engine(vpw_table::physics::build(&vpx));
 
     const BALLS: usize = 6;
     for i in 0..BALLS {
@@ -504,12 +511,12 @@ fn no_ball_escapes_from_a_real_table() {
     // hole in the collision geometry — an inverted normal, a missing joint —
     // shows up here.
     let Some(vpx) = table() else {
-        eprintln!("skipped: web/debug-assets/f14.vpx is missing");
+        eprintln!("skipped: the F-14 table fixture is missing");
         return;
     };
     let g = &vpx.gamedata;
     let shapes = vpw_table::physics::build(&vpx);
-    let gravity = Engine::gravity_from_slope(g.angle_tilt_max, DEFAULT_TABLE_GRAVITY);
+    let physics = table_physics(&vpx);
 
     let mut dropped = 0;
     let mut arrived = 0;
@@ -519,8 +526,7 @@ fn no_ball_escapes_from_a_real_table() {
             let x = g.left + (g.right - g.left) * (0.15 + 0.7 * i as f32 / 5.0);
             let y = g.top + (g.bottom - g.top) * (0.10 + 0.5 * j as f32 / 5.0);
 
-            let mut e = Engine::new(shapes.clone(), gravity);
-            e.slope_rad = g.angle_tilt_max.to_radians();
+            let mut e = physics.create_engine(shapes.clone());
             e.add_ball(Ball::new(Vec3::new(x, y, 60.0), DEFAULT_BALL_SIZE));
             dropped += 1;
 
@@ -596,12 +602,12 @@ fn the_physics_of_a_real_table_runs_much_faster_than_real_time() {
     // it passed without complaining. The current one leaves a factor of five of
     // margin for slower machines and still detects a regression of that size.
     let Some(vpx) = table() else {
-        eprintln!("skipped: web/debug-assets/f14.vpx is missing");
+        eprintln!("skipped: the F-14 table fixture is missing");
         return;
     };
     let g = &vpx.gamedata;
     let shapes = vpw_table::physics::build(&vpx);
-    let gravity = Engine::gravity_from_slope(g.angle_tilt_max, DEFAULT_TABLE_GRAVITY);
+    let physics = table_physics(&vpx);
 
     let start = Vec3::new((g.left + g.right) * 0.5, (g.top + g.bottom) * 0.3, 100.0);
 
@@ -652,8 +658,7 @@ fn the_physics_of_a_real_table_runs_much_faster_than_real_time() {
         // already come to rest and a cheaper loop than the first. The engine is
         // rebuilt with it: the shapes are cloned rather than read again, so this
         // is the ball's cost and not the parser's.
-        let mut e = Engine::new(shapes.clone(), gravity);
-        e.slope_rad = g.angle_tilt_max.to_radians();
+        let mut e = physics.create_engine(shapes.clone());
         e.add_ball(Ball::new(start, DEFAULT_BALL_SIZE));
 
         let at = std::time::Instant::now();
@@ -918,7 +923,7 @@ fn a_ramp_is_as_high_as_wherever_you_ask_it() {
     // units under the ramp's own floor, and the first step shoved it off the
     // ramp altogether.
     let Some(vpx) = table() else {
-        eprintln!("skipped: web/debug-assets/f14.vpx is missing");
+        eprintln!("skipped: the F-14 table fixture is missing");
         return;
     };
 
@@ -969,7 +974,7 @@ fn the_popper_puts_the_ball_on_its_ramp_and_not_in_a_corner() {
     // Telemetry from a real game shows it sitting there for the last nine and a
     // half seconds of the recording.
     let Some(vpx) = table() else {
-        eprintln!("skipped: web/debug-assets/f14.vpx is missing");
+        eprintln!("skipped: the F-14 table fixture is missing");
         return;
     };
 
@@ -989,12 +994,7 @@ fn the_popper_puts_the_ball_on_its_ramp_and_not_in_a_corner() {
         kicker.center.y,
     );
 
-    let g = &vpx.gamedata;
-    let mut engine = Engine::new(
-        vpw_table::physics::build(&vpx),
-        Engine::gravity_from_slope(g.angle_tilt_max, DEFAULT_TABLE_GRAVITY),
-    );
-    engine.slope_rad = g.angle_tilt_max.to_radians();
+    let mut engine = table_physics(&vpx).create_engine(vpw_table::physics::build(&vpx));
 
     // Served and kicked the way the table does it, rather than dropped in with
     // a velocity. It matters now that a kicker knows which balls are inside it:

@@ -9,21 +9,21 @@
 
 use vpw_math::Vec3;
 use vpw_physics::ball::Ball;
-use vpw_physics::constants::{DEFAULT_BALL_SIZE, DEFAULT_TABLE_GRAVITY};
-use vpw_physics::engine::{Engine, Shape};
+use vpw_physics::constants::DEFAULT_BALL_SIZE;
+use vpw_physics::engine::Shape;
 
 fn main() {
     let mut args = std::env::args().skip(1);
     let path = args.next().expect("usage: drop <table.vpx> [seconds]");
     let seconds: f32 = args.next().and_then(|v| v.parse().ok()).unwrap_or(10.0);
 
-    let bytes = std::fs::read(&path).expect("could not read the table");
-    let vpx = vpin::vpx::from_bytes(&bytes).expect("could not parse the .vpx");
-    let g = &vpx.gamedata;
+    let table = vpw_table::ParsedTable::from_path(std::path::Path::new(&path))
+        .expect("could not read the table");
 
     let t0 = std::time::Instant::now();
-    let profile = vpw_table::physics_profile(&bytes);
-    let shapes = vpw_table::physics::build_for_profile(&vpx, profile).shapes;
+    let (vpx, physics, collision) = table.into_physics();
+    let g = &vpx.gamedata;
+    let shapes = collision.shapes;
     let building = t0.elapsed();
 
     let (mut lines, mut circles, mut planes, mut points, mut polygons) = (0, 0, 0, 0, 0);
@@ -65,7 +65,7 @@ fn main() {
         g.right - g.left,
         g.bottom - g.top
     );
-    println!("slope          {:.1} degrees", g.angle_tilt_max);
+    println!("slope          {:.1} degrees", physics.slope_deg);
     println!();
     println!("shapes         {} in total", shapes.len());
     println!("  walls        {lines}");
@@ -88,9 +88,7 @@ fn main() {
     );
     println!("building       {building:?}");
 
-    let gravity = Engine::gravity_from_slope(g.angle_tilt_max, DEFAULT_TABLE_GRAVITY);
-    let mut engine = Engine::with_profile(shapes, gravity, profile);
-    engine.slope_rad = g.angle_tilt_max.to_radians();
+    let mut engine = physics.create_engine(shapes);
 
     // Drop the ball right at the top, in the middle of the table.
     let start = Vec3::new((g.left + g.right) * 0.5, (g.top + g.bottom) * 0.25, 200.0);

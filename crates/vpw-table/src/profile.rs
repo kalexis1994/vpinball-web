@@ -71,6 +71,16 @@ impl ParsedTable {
         })
     }
 
+    /// Build static diagnostics with the same authored settings as the game,
+    /// without generating render meshes or starting the script.
+    pub fn into_physics(self) -> (VPX, geometry::TablePhysics, crate::physics::Collision) {
+        let mut physics = geometry::table_physics(&self.vpx);
+        physics.profile = self.original;
+        let collision =
+            crate::physics::build_with_gate_depths(&self.vpx, self.original, &self.depths);
+        (self.vpx, physics, collision)
+    }
+
     /// Only explicit conversion of a legacy file applies the VPX migration
     /// wizard's gate clearance correction.
     pub fn into_scene(self, requested: Option<PhysicsProfile>) -> (VPX, Scene, PhysicsProfile) {

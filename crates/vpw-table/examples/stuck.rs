@@ -13,8 +13,8 @@
 
 use vpw_math::Vec3;
 use vpw_physics::ball::Ball;
-use vpw_physics::constants::{DEFAULT_BALL_SIZE, DEFAULT_TABLE_GRAVITY};
-use vpw_physics::engine::{Engine, Shape};
+use vpw_physics::constants::DEFAULT_BALL_SIZE;
+use vpw_physics::engine::Shape;
 
 fn kind(s: &Shape) -> &'static str {
     match s {
@@ -49,11 +49,10 @@ fn main() {
         .unwrap_or(DEFAULT_BALL_SIZE);
     let seconds: f32 = args.next().and_then(|v| v.parse().ok()).unwrap_or(3.0);
 
-    let bytes = std::fs::read(&path).expect("could not read the table");
-    let vpx = vpin::vpx::from_bytes(&bytes).expect("could not parse the .vpx");
-    let g = &vpx.gamedata;
-    let profile = vpw_table::physics_profile(&bytes);
-    let collision = vpw_table::physics::build_for_profile(&vpx, profile);
+    let table = vpw_table::ParsedTable::from_path(std::path::Path::new(&path))
+        .expect("could not read the table");
+    let (vpx, physics, collision) = table.into_physics();
+
     let shapes = collision.shapes;
 
     // Which game item each shape came from, by name: "a wall" is not something
@@ -137,9 +136,7 @@ fn main() {
     }
 
     // Now put a ball there and see whether it leaves.
-    let gravity = Engine::gravity_from_slope(g.angle_tilt_max, DEFAULT_TABLE_GRAVITY);
-    let mut engine = Engine::with_profile(shapes, gravity, profile);
-    engine.slope_rad = g.angle_tilt_max.to_radians();
+    let mut engine = physics.create_engine(shapes);
     engine.add_ball(Ball::new(at, DEFAULT_BALL_SIZE));
 
     let steps = (seconds * 1000.0) as usize;

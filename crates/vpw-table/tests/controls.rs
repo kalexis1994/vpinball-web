@@ -7,7 +7,7 @@
 
 use vpw_math::Vec3;
 use vpw_physics::ball::Ball;
-use vpw_physics::constants::{DEFAULT_BALL_SIZE, DEFAULT_TABLE_GRAVITY};
+use vpw_physics::constants::DEFAULT_BALL_SIZE;
 use vpw_physics::engine::{Engine, Shape};
 use vpw_table::controls::{Action, Controls};
 use vpw_table::physics::Button;
@@ -18,13 +18,7 @@ fn table() -> Option<vpin::vpx::VPX> {
 }
 
 fn engine(vpx: &vpin::vpx::VPX) -> Engine {
-    let g = &vpx.gamedata;
-    let mut e = Engine::new(
-        vpw_table::physics::build(vpx),
-        Engine::gravity_from_slope(g.angle_tilt_max, DEFAULT_TABLE_GRAVITY),
-    );
-    e.slope_rad = g.angle_tilt_max.to_radians();
-    e
+    vpw_table::geometry::table_physics(vpx).create_engine(vpw_table::physics::build(vpx))
 }
 
 // ----------------------------------------------------------- the mapping ---
@@ -51,7 +45,7 @@ fn any_other_key_does_nothing() {
 #[test]
 fn each_button_moves_the_flippers_on_its_side() {
     let Some(vpx) = table() else {
-        eprintln!("skipped: web/debug-assets/f14.vpx is missing");
+        eprintln!("skipped: the F-14 table fixture is missing");
         return;
     };
     let mut e = engine(&vpx);
@@ -85,7 +79,7 @@ fn each_button_moves_the_flippers_on_its_side() {
 #[test]
 fn releasing_the_key_lowers_the_flipper() {
     let Some(vpx) = table() else {
-        eprintln!("skipped: web/debug-assets/f14.vpx is missing");
+        eprintln!("skipped: the F-14 table fixture is missing");
         return;
     };
     let mut e = engine(&vpx);
@@ -115,7 +109,7 @@ fn losing_focus_releases_everything() {
     // If the window loses focus, another one gets the `keyup` and the flipper
     // stays up forever.
     let Some(vpx) = table() else {
-        eprintln!("skipped: web/debug-assets/f14.vpx is missing");
+        eprintln!("skipped: the F-14 table fixture is missing");
         return;
     };
     let mut e = engine(&vpx);
@@ -145,7 +139,7 @@ fn the_players_plunger_is_not_the_kickback() {
     // by the ROM. If space moved that one, the player would press and nothing
     // would happen where they are looking.
     let Some(vpx) = table() else {
-        eprintln!("skipped: web/debug-assets/f14.vpx is missing");
+        eprintln!("skipped: the F-14 table fixture is missing");
         return;
     };
     let e = engine(&vpx);
@@ -169,7 +163,7 @@ fn the_players_plunger_is_not_the_kickback() {
 #[test]
 fn holding_space_pulls_the_plunger() {
     let Some(vpx) = table() else {
-        eprintln!("skipped: web/debug-assets/f14.vpx is missing");
+        eprintln!("skipped: the F-14 table fixture is missing");
         return;
     };
     let mut e = engine(&vpx);
@@ -202,7 +196,7 @@ fn keyboard_repeat_does_not_restart_the_pull() {
     // repetition called `pull` again, the velocity would be zeroed and the
     // plunger would never reach the bottom.
     let Some(vpx) = table() else {
-        eprintln!("skipped: web/debug-assets/f14.vpx is missing");
+        eprintln!("skipped: the F-14 table fixture is missing");
         return;
     };
     let mut e = engine(&vpx);
@@ -236,7 +230,7 @@ fn releasing_space_fires_the_ball() {
     // The end-to-end proof of what the player asked for: hold space, let go, and
     // watch the ball leave the lane.
     let Some(vpx) = table() else {
-        eprintln!("skipped: web/debug-assets/f14.vpx is missing");
+        eprintln!("skipped: the F-14 table fixture is missing");
         return;
     };
     let mut e = engine(&vpx);
@@ -276,7 +270,7 @@ fn releasing_space_fires_the_ball() {
 #[test]
 fn a_short_pull_sends_the_ball_less_far() {
     let Some(vpx) = table() else {
-        eprintln!("skipped: web/debug-assets/f14.vpx is missing");
+        eprintln!("skipped: the F-14 table fixture is missing");
         return;
     };
     let travel = |steps_held: usize| {
@@ -317,7 +311,7 @@ fn a_short_pull_sends_the_ball_less_far() {
 #[test]
 fn the_ball_comes_out_of_the_plunger_lane() {
     let Some(vpx) = table() else {
-        eprintln!("skipped: web/debug-assets/f14.vpx is missing");
+        eprintln!("skipped: the F-14 table fixture is missing");
         return;
     };
     let e = engine(&vpx);

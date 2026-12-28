@@ -622,6 +622,26 @@ pub struct TablePhysics {
     pub difficulty: f32,
 }
 
+impl TablePhysics {
+    /// PhysicsEngine::SetGravity takes the stored GAVT acceleration in VP units.
+    /// The editor's gravity multiplier needs conversion only for the fallback.
+    pub fn create_engine(
+        self,
+        shapes: Vec<vpw_physics::engine::Shape>,
+    ) -> vpw_physics::engine::Engine {
+        use vpw_physics::engine::Engine;
+        let strength = if self.gravity > 0.0 {
+            self.gravity
+        } else {
+            vpw_physics::constants::DEFAULT_TABLE_GRAVITY_VPU
+        };
+        let gravity = Engine::gravity_from_slope(self.slope_deg, strength);
+        let mut engine = Engine::with_profile(shapes, gravity, self.profile);
+        engine.slope_rad = self.slope_deg.to_radians();
+        engine
+    }
+}
+
 impl Scene {
     pub fn total_vertices(&self) -> usize {
         self.meshes.iter().map(|m| m.vertices.len()).sum()
@@ -1148,9 +1168,9 @@ pub(crate) fn extract_with_gate_depths(
     }
 }
 
-/// The two scene lights, exactly as `Renderer.cpp:1055-1065` builds them.
-/// The table's own physics numbers. See [`TablePhysics`].
-fn table_physics(vpx: &VPX) -> TablePhysics {
+/// Physics settings available from the parsed table. The byte-aware loader
+/// additionally restores the physics profile from PHPR.
+pub fn table_physics(vpx: &VPX) -> TablePhysics {
     let g = &vpx.gamedata;
     // The original keeps the difficulty as a fraction and multiplies by a
     // hundred only for the script (`pintable.cpp:6373`). A file that stored a

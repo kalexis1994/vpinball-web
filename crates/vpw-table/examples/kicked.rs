@@ -10,8 +10,7 @@
 use vpin::vpx::gameitem::GameItemEnum as G;
 use vpw_math::Vec3;
 use vpw_physics::ball::Ball;
-use vpw_physics::constants::{DEFAULT_BALL_SIZE, DEFAULT_TABLE_GRAVITY};
-use vpw_physics::engine::Engine;
+use vpw_physics::constants::DEFAULT_BALL_SIZE;
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -23,9 +22,9 @@ fn main() {
     let force: f32 = args.next().and_then(|v| v.parse().ok()).unwrap_or(10.0);
     let seconds: f32 = args.next().and_then(|v| v.parse().ok()).unwrap_or(3.0);
 
-    let bytes = std::fs::read(&path).expect("could not read the table");
-    let vpx = vpin::vpx::from_bytes(&bytes).expect("could not parse the .vpx");
-    let g = &vpx.gamedata;
+    let table = vpw_table::ParsedTable::from_path(std::path::Path::new(&path))
+        .expect("could not read the table");
+    let (vpx, physics, collision) = table.into_physics();
 
     let mut at = None;
     for item in &vpx.gameitems {
@@ -55,8 +54,6 @@ fn main() {
         vel.x, vel.y, vel.z
     );
 
-    let profile = vpw_table::physics_profile(&bytes);
-    let collision = vpw_table::physics::build_for_profile(&vpx, profile);
     let owners = collision.owners.clone();
     let shapes = collision.shapes;
     let names: Vec<String> = owners
@@ -66,9 +63,7 @@ fn main() {
             None => "the table itself".to_string(),
         })
         .collect();
-    let gravity = Engine::gravity_from_slope(g.angle_tilt_max, DEFAULT_TABLE_GRAVITY);
-    let mut engine = Engine::with_profile(shapes, gravity, profile);
-    engine.slope_rad = g.angle_tilt_max.to_radians();
+    let mut engine = physics.create_engine(shapes);
 
     // `Kicker::CreateSizedBallWithMass` puts the ball's **centre** at the
     // surface height (`kicker.cpp:661`), so it sits sunk into the saucer. An
