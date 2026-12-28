@@ -151,11 +151,20 @@ crates/
   vpw-bench     The sound board with plain C exports, to measure wasm vs native
   vpw-vbscript  VBScript interpreter: the language a table's rules are in
   vpw-game      A table being played: physics, script and the wire between
-  vpw-player    The only wasm<->JS boundary: player + vpw-table bindings
-web/            Vite + React front end: table menu and game view
+  vpw-ui        Portable screens, widgets, navigation and spatial input
+  vpw-player    WASM bindings for the player, interface and table reader
+web/            Browser services, accessibility and Vite packaging
 ```
 
 ## The table menu
+
+The [shared Rust interface](docs/interface.md) owns the screens and draws
+through the game renderer. Run the following command to preview its palette,
+materials and controls on a native GPU without a browser or table.
+
+```bash
+cargo run --release -p vpw-render --example ui_showcase -- target/ui-kit.png
+```
 
 The menu lists the local library and lets you add `.vpx` files by button or by
 drag & drop. Adding a table parses it in a Web Worker (real tables go past
@@ -349,7 +358,7 @@ is the rung the quality ladder has dropped to.
 
 The player — the wasm module, the game loop, the renderer and the audio
 production — runs in a **Web Worker**, drawing on an `OffscreenCanvas`, so the
-simulation does not compete with React, garbage collection and the browser for
+simulation can run independently of the browser event loop and collection on
 the main thread, and parsing a 100 MB table freezes nothing. The page keeps
 what only a page can do: the DOM, the input events, the `AudioContext` a
 browser will only start from a user gesture, and IndexedDB. The samples flow

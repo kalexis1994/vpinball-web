@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { extname, join, resolve } from 'node:path';
 import { execSync } from 'node:child_process';
 import { defineConfig, type Plugin } from 'vite';
-import react from '@vitejs/plugin-react';
 
 /** Folder with the table and the ROM that `/debug` uses. Not in the repo: too big. */
 const DEBUG_DIR = resolve(__dirname, 'debug-assets');
@@ -327,7 +326,7 @@ export default defineConfig({
   // than written in: the dev server and a local `vite preview` both live at the
   // root, and hardcoding the repository name would break both.
   base: process.env.VPW_BASE ?? '/',
-  plugins: [react(), debugAssets(), telemetrySink(), pwa()],
+  plugins: [debugAssets(), telemetrySink(), pwa()],
   // `host: true` binds every interface, not just loopback, so a phone on the
   // same network can open the dev server — which is where "good performance on
   // modest devices" actually gets measured.

@@ -1,8 +1,7 @@
 // Where the player runs: in a worker when the browser can, on this thread when
 // it cannot.
 //
-// The worker is the preferred home — the simulation stops competing with React
-// and the browser for the main thread, and parsing a 111 MB table stops
+// The worker frees up the main thread for device input. Parsing a 111 MB table stops
 // freezing the page — but it needs three things not every browser grants:
 // `transferControlToOffscreen`, WebGPU inside a worker, and an animation frame
 // in a worker scope. So the choice is made once, on evidence: the page checks
@@ -160,9 +159,7 @@ class Rpc {
 }
 
 function workerHost(rpc: Rpc): PlayerHost {
-  // A canvas can only be transferred once, and React in strict mode runs every
-  // effect twice: the second start on the same element must reuse what the
-  // worker already has instead of throwing on a second transfer.
+  // A canvas can only be transferred once. Reuse it on repeated starts.
   const transferred = new WeakSet<HTMLCanvasElement>();
   let observer: ResizeObserver | null = null;
 

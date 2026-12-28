@@ -23,6 +23,7 @@ pub use timing::GpuTimes;
 pub mod scene;
 pub mod segments;
 pub mod table_renderer;
+pub mod ui;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod offscreen;

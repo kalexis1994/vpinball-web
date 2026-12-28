@@ -29,8 +29,7 @@ const SCROLLING_KEYS = new Set(['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp']);
  *
  * The keyboard goes on `window` and not on the canvas: a `<canvas>` does not
  * take focus unless it is given a `tabindex`, so keys aimed at it would end up
- * nowhere. The flip side — they also fire while a menu overlay is open — is
- * harmless, because the table under it is the thing being played either way.
+ * nowhere. The host marks the stage inert while a UI layer owns input.
  *
  * The `keyup` on `blur` matters: alt-tabbing away with a flipper held down
  * delivers the `keyup` to whatever window took the focus, and without
@@ -66,19 +65,29 @@ export function connectInput(canvas: HTMLCanvasElement): () => void {
     void host?.call('pressKey', [action.code, pressed]);
   };
 
+  // A key used to resume can be released after the dialog has closed.
+  // Never send its unmatched release to the table script.
+  const menuKeys = new Set<string>();
   const keydown = (e: KeyboardEvent) => {
     // Auto-repeat is not a new press. The controls guard against it anyway,
     // but leaving it out saves fifteen calls a second per key.
     if (e.repeat) return;
+    if (canvas.parentElement?.inert || e.key === 'Escape') {
+      menuKeys.add(e.code);
+      return;
+    }
+    menuKeys.delete(e.code);
     if (SCROLLING_KEYS.has(e.code) || actionForKey(settings().keys, e.code)) {
       e.preventDefault();
     }
     act(e.code, true);
   };
   const keyup = (e: KeyboardEvent) => {
+    if (menuKeys.delete(e.code) || canvas.parentElement?.inert || e.key === 'Escape') return;
     act(e.code, false);
   };
   const blur = () => {
+    menuKeys.clear();
     void host?.call('releaseAllKeys');
   };
 
@@ -112,6 +121,7 @@ export function connectInput(canvas: HTMLCanvasElement): () => void {
   // press, and the frame after that is nothing at all.
   const held = new Map<number, boolean>();
   let polling = 0;
+  const menuButtons = new Set<number>();
   const poll = () => {
     polling = requestAnimationFrame(poll);
     const pads = navigator.getGamepads?.() ?? [];
@@ -122,6 +132,7 @@ export function connectInput(canvas: HTMLCanvasElement): () => void {
       if (held.size > 0) {
         // Unplugged mid-game with a flipper down: let go of everything.
         held.clear();
+        menuButtons.clear();
         void host?.call('releaseAllKeys');
       }
       return;
@@ -131,6 +142,11 @@ export function connectInput(canvas: HTMLCanvasElement): () => void {
       const down = button.pressed || button.value > 0.5;
       if (down === (held.get(i) ?? false)) continue;
       held.set(i, down);
+      if (!down && menuButtons.delete(i)) continue;
+      if (canvas.parentElement?.inert) {
+        if (down) menuButtons.add(i);
+        continue;
+      }
       const action = actionForButton(map, i);
       if (!action) continue;
       if (action.id === 'newBall') {

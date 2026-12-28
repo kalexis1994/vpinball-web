@@ -26,6 +26,7 @@ struct TransmissionCache {
 }
 
 pub struct TableRenderer {
+    ui: Option<crate::ui::UiRenderer>,
     transmission: TransmissionCache,
     gpu: GpuContext,
     pipeline: TablePipeline,
@@ -137,6 +138,7 @@ impl TableRenderer {
             samples,
         );
         Ok(Self {
+            ui: None,
             backdrop: None,
             gpu,
             pipeline,
@@ -941,18 +943,116 @@ impl TableRenderer {
         out
     }
 
+    /// Reuse the frozen scene and bloom textures when only UI focus changes.
+    /// A resize invalidates those textures, so redraw the table once then.
+    pub fn present_ui(
+        &mut self,
+        ui: &vpw_ui::Frame,
+        rebuild_scene: bool,
+    ) -> Result<bool, FrameError> {
+        if rebuild_scene {
+            return self.render_frame(Some(ui));
+        }
+        let Some(frame) = self.gpu.acquire()? else {
+            return Ok(false);
+        };
+        let view = self.gpu.frame_view(&frame);
+        let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
+        self.post
+            .present_timed(&mut encoder, &view, None, self.scene_viewport(Some(ui)));
+        self.paint_ui(&mut encoder, &view, ui);
+        self.gpu.queue.submit(Some(encoder.finish()));
+        self.gpu.present(frame);
+        Ok(true)
+    }
+
+    pub fn ui_thumbnail(&mut self, key: &str, bytes: &[u8]) {
+        if bytes.len() > 16 * 1024 * 1024 {
+            return;
+        }
+        let Ok(mut reader) =
+            image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()
+        else {
+            return;
+        };
+        let mut limits = image::Limits::default();
+        limits.max_alloc = Some(64 * 1024 * 1024);
+        limits.max_image_width = Some(8192);
+        limits.max_image_height = Some(8192);
+        reader.limits(limits);
+        if let Ok(picture) = reader.decode() {
+            let thumbnail = picture.thumbnail(288, 216).into_rgba8();
+            self.ui_image(
+                key,
+                thumbnail.width(),
+                thumbnail.height(),
+                thumbnail.as_raw(),
+            );
+        }
+    }
+
+    pub fn ui_image(&mut self, key: &str, width: u32, height: u32, pixels: &[u8]) {
+        let gpu = &self.gpu;
+        let painter = self.ui.get_or_insert_with(|| {
+            crate::ui::UiRenderer::new(&gpu.device, &gpu.queue, gpu.format())
+        });
+        painter.upload(gpu, key, width, height, pixels);
+    }
+
+    fn paint_ui(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        frame: &vpw_ui::Frame,
+    ) {
+        let gpu = &self.gpu;
+        let painter = self.ui.get_or_insert_with(|| {
+            crate::ui::UiRenderer::new(&gpu.device, &gpu.queue, gpu.format())
+        });
+        painter.draw(&gpu.device, &gpu.queue, encoder, view, frame);
+    }
+
     /// Draws a frame. With no table loaded it only clears, which is still
     /// enough to tell that the chain down to WebGPU is alive.
     pub fn render(&mut self) -> Result<(), FrameError> {
+        self.render_frame(None).map(|_| ())
+    }
+
+    pub fn present_screen(&mut self, ui: &vpw_ui::Frame) -> Result<bool, FrameError> {
+        let Some(frame) = self.gpu.acquire()? else {
+            return Ok(false);
+        };
+        let view = self.gpu.frame_view(&frame);
+        let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
+        self.paint_ui(&mut encoder, &view, ui);
+        self.gpu.queue.submit(Some(encoder.finish()));
+        self.gpu.present(frame);
+        Ok(true)
+    }
+
+    fn scene_viewport(&self, ui: Option<&vpw_ui::Frame>) -> Option<[f32; 4]> {
+        let [start, end] = ui?.scene;
+        if [start, end] == [0., 1.] {
+            return None;
+        }
+        let (w, h) = self.gpu.size();
+        let height = h as f32;
+        let y = (start * height).round().clamp(0., height - 1.);
+        let bottom = (end * height).round().clamp(y + 1., height);
+        Some([0., y, w as f32, bottom - y])
+    }
+
+    pub fn render_frame(&mut self, ui: Option<&vpw_ui::Frame>) -> Result<bool, FrameError> {
         // The aspect comes from the surface; the pixel sizes in the frame
         // uniform come from the scene buffers, which the quality ladder may
         // have shrunk — screen-space lookups live in those pixels.
         let (sw, sh) = self.gpu.size();
-        let aspect = sw as f32 / sh as f32;
+        let viewport = self.scene_viewport(ui);
+        let aspect = sw as f32 / viewport.map_or(sh as f32, |v| v[3]);
         let (w, h) = self.post.scene_size();
 
         let Some(scene) = &self.scene else {
-            return self.gpu.render();
+            return self.gpu.render().map(|_| true);
         };
 
         let mut lighting = self.effective_lighting(&scene.lighting);
@@ -1018,7 +1118,7 @@ impl TableRenderer {
             .set_strength(&self.gpu.queue, scene.lighting.bloom_strength);
 
         let frame = self.gpu.acquire()?;
-        let Some(frame) = frame else { return Ok(()) };
+        let Some(frame) = frame else { return Ok(false) };
 
         // Through the sRGB view, not the surface's own format: the shader
         // works in linear light and the hardware does the encode on the way
@@ -1104,7 +1204,10 @@ impl TableRenderer {
         }
         self.post.build_bloom(&mut encoder);
         self.post
-            .present_timed(&mut encoder, &view, self.pipeline.timer.as_ref());
+            .present_timed(&mut encoder, &view, self.pipeline.timer.as_ref(), viewport);
+        if let Some(ui) = ui {
+            self.paint_ui(&mut encoder, &view, ui);
+        }
         if let Some(timer) = &self.pipeline.timer {
             timer.resolve(&mut encoder);
         }
@@ -1113,6 +1216,6 @@ impl TableRenderer {
             timer.submitted(&self.gpu.queue, transmission, reflected);
         }
         self.gpu.present(frame);
-        Ok(())
+        Ok(true)
     }
 }

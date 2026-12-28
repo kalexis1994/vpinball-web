@@ -25,7 +25,7 @@ import type { ParsedTable, RomInfo, RomStatus, TableEntry } from './types';
 
 /** A table found somewhere in what was dropped. */
 export interface FoundTable {
-  /** Stable key for React, and for the accept step. */
+  /** Stable key across preview and import. */
   id: string;
   /** Where it came from, written for a person: `pack.zip → tables/f14.vpx`. */
   origin: string;

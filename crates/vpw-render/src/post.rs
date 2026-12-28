@@ -638,6 +638,7 @@ impl Post {
         pipeline: &wgpu::RenderPipeline,
         bind: &wgpu::BindGroup,
         timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
+        viewport: Option<[f32; 4]>,
     ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some(label),
@@ -653,6 +654,9 @@ impl Post {
             })],
             ..Default::default()
         });
+        if let Some([x, y, w, h]) = viewport {
+            pass.set_viewport(x, y, w, h, 0., 1.);
+        }
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, bind, &[]);
         pass.draw(0..3, 0..1);
@@ -672,6 +676,7 @@ impl Post {
             &self.narrow_h,
             self.from_transmission.as_ref().expect("built on resize"),
             None,
+            None,
         );
         Self::quad(
             encoder,
@@ -679,6 +684,7 @@ impl Post {
             &self.transmission.view,
             &self.narrow_v,
             self.from_scratch.as_ref().expect("built on resize"),
+            None,
             None,
         );
     }
@@ -693,6 +699,7 @@ impl Post {
             &self.cut_off,
             self.from_hdr.as_ref().expect("built on resize"),
             None,
+            None,
         );
         Self::quad(
             encoder,
@@ -700,6 +707,7 @@ impl Post {
             &self.scratch.view,
             &self.wide_h,
             self.from_bloom.as_ref().expect("built on resize"),
+            None,
             None,
         );
         Self::quad(
@@ -709,12 +717,13 @@ impl Post {
             &self.wide_v,
             self.from_scratch.as_ref().expect("built on resize"),
             None,
+            None,
         );
     }
 
     /// Scene plus bloom, tone mapped, onto the screen.
     pub fn present(&self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView) {
-        self.present_timed(encoder, target, None);
+        self.present_timed(encoder, target, None, None);
     }
 
     pub(crate) fn present_timed(
@@ -722,6 +731,7 @@ impl Post {
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
         timer: Option<&crate::timing::Timer>,
+        viewport: Option<[f32; 4]>,
     ) {
         Self::quad(
             encoder,
@@ -730,6 +740,7 @@ impl Post {
             &self.composite,
             self.hdr_with_bloom.as_ref().expect("built on resize"),
             crate::timing::stamps(timer, crate::timing::Stage::Composite),
+            viewport,
         );
     }
 

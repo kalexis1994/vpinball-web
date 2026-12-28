@@ -15,6 +15,9 @@ use crate::scene::GpuScene;
 use vpw_table::geometry::Scene;
 use wgpu::util::DeviceExt;
 
+#[cfg(test)]
+mod ui_test;
+
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
 pub struct Offscreen {
@@ -547,6 +550,16 @@ impl Offscreen {
         }
         self.post.finish(&mut encoder, &view);
         self.queue.submit(Some(encoder.finish()));
+    }
+
+    /// Render the same logical UI as the player, without a window or table.
+    pub fn render_ui(&self, frame: &vpw_ui::Frame) -> Vec<u8> {
+        let mut painter = crate::ui::UiRenderer::new(&self.device, &self.queue, FORMAT);
+        let view = self.color.create_view(&Default::default());
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        painter.draw(&self.device, &self.queue, &mut encoder, &view, frame);
+        self.queue.submit(Some(encoder.finish()));
+        self.read_back()
     }
 
     /// Copies the texture back to the CPU. wgpu's copy demands rows aligned to

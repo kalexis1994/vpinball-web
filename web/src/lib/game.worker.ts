@@ -2,18 +2,8 @@
 //
 // The player, off the main thread.
 //
-// The whole of it: the wasm module, the game loop, the WebGPU renderer and the
-// audio production all live here, drawing into the `OffscreenCanvas` the page
-// transferred. What stays on the page is what only a page can do — React,
-// layout, the DOM events, the `AudioContext` a browser will only start from a
-// user gesture, and IndexedDB reads the page already owns.
-//
-// The reason is isolation, in both directions. The simulation stops competing
-// with React renders, garbage collection and whatever else the main thread is
-// doing — a busy page no longer steals physics time — and a heavy load stops
-// freezing the page: parsing a 111 MB table used to hold the main thread for
-// seconds, and here it holds nothing the user can feel.
-//
+// The WASM player, shared interface and audio production run here. The page
+// supplies an OffscreenCanvas, device events, browser audio and local storage.
 // The protocol is one request shape, `{id, op, args}`, answered by
 // `{kind: 'reply', id, ...}`. Almost every op is simply the name of a wasm
 // export; the handful that are not — the canvas, the audio port, the two calls

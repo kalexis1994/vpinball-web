@@ -274,14 +274,14 @@ export async function putThumbnail(id: string, bytes: Uint8Array, mime: string):
   });
 }
 
-/** Object URL for the thumbnail, or null if the table ships no screenshot. */
-export async function thumbnailUrl(entry: TableEntry): Promise<string | null> {
+/** Encoded thumbnail bytes, or null if the table ships no screenshot. */
+export async function readThumbnail(entry: TableEntry): Promise<ArrayBuffer | null> {
   if (!entry.thumbMime) return null;
   try {
     const blob = await transact([STORE_THUMBS], 'readonly', (tx) =>
       promisify(tx.objectStore(STORE_THUMBS).get(entry.id) as IDBRequest<Blob | undefined>),
     );
-    return blob ? URL.createObjectURL(blob) : null;
+    return blob ? await blob.arrayBuffer() : null;
   } catch {
     return null;
   }

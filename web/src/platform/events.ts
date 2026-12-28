@@ -1,0 +1,96 @@
+import type { Dispatch, Page } from './surface';
+import * as player from '../lib/player';
+import { settings, updateSettings } from '../lib/settings';
+import type { PlayerHost } from '../lib/host';
+
+export function connectEvents(host: PlayerHost, root: HTMLElement, page: () => Page | undefined, send: Dispatch, audio: () => void) {
+  const active = new Set<number>();
+  const forward = (kind: string, event: MouseEvent, pointer = 0) =>
+    void host.call('interfacePointer', [kind, pointer, event.clientX, event.clientY]);
+  root.addEventListener('contextmenu', event => event.preventDefault());
+  root.addEventListener('pointerdown', event => {
+    audio();
+    const el = event.target as HTMLElement;
+    if (!page()?.live || !['hold', 'plunger'].includes(el.dataset.control ?? '')) return;
+    event.preventDefault();
+    el.setPointerCapture(event.pointerId);
+    active.add(event.pointerId);
+    forward('down', event, event.pointerId);
+  });
+  root.addEventListener('dblclick', event => {
+    if (page()?.live) forward('double', event);
+  });
+  root.addEventListener('pointermove', event => {
+    if (active.has(event.pointerId)) forward('move', event, event.pointerId);
+  });
+  const release = (event: PointerEvent) => {
+    if (active.delete(event.pointerId)) forward('up', event, event.pointerId);
+  };
+  for (const kind of ['pointercancel', 'pointerup', 'lostpointercapture'] as const)
+    root.addEventListener(kind, release);
+  const activate = (p: Page) => {
+    // File selection requires a synchronous browser user gesture.
+    const file = root.querySelector<HTMLButtonElement>('button[data-control=file]');
+    if (file && file.dataset.action === p.focus) file.click();
+    else void send('submit');
+  };
+  window.addEventListener('keydown', event => {
+    const p = page();
+    if (!p) return;
+    audio();
+    if (event.key === 'Escape') {
+      if (!event.repeat) void send('back');
+      return;
+    }
+    if (p.live) {
+      if (event.repeat) return;
+      if (event.code === 'KeyC' && !settings().flat) {
+        const next = updateSettings({ camera: player.nextCameraView(settings().camera) });
+        void player.setCameraView(next.camera);
+        void send('settings', next);
+      }
+      if (event.code === 'KeyB') void player.mark().then(m => {
+        if (m) void send('notice', m.savedTo ?? m.name);
+      });
+      return;
+    }
+    if (p.capture) {
+      event.preventDefault();
+      if (!event.repeat) void send('bind', ['keys', event.code]);
+      return;
+    }
+    if (event.target instanceof HTMLInputElement && event.key !== 'Tab') return;
+    if (['Tab', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+      event.preventDefault();
+      void send(event.shiftKey || event.key === 'ArrowUp' ? 'previous' : 'next');
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (!event.repeat) activate(p);
+    }
+  });
+  let last: boolean[] = [];
+  function poll() {
+    requestAnimationFrame(poll);
+    const p = page();
+    if (!p || p.live) return;
+    const pad = navigator.getGamepads?.().find(device => device?.connected);
+    if (!pad) { last = []; return; }
+    const pressed = pad.buttons.map(b => b.pressed || b.value > 0.5);
+    const index = pressed.findIndex((down, i) => down && !last[i]);
+    last = pressed;
+    if (index < 0) return;
+    if (p.capture) void send('bind', ['pad', index]);
+    else if (index === 0) activate(p);
+    else if (index === 1) void send('back');
+    else if (index === 12 || index === 13) void send(index === 12 ? 'previous' : 'next');
+    else if (index === 14 || index === 15) {
+      const field = root.querySelector<HTMLInputElement>('input[type=range]:focus');
+      if (field) {
+        field.stepUp(index === 14 ? -5 : 5);
+        field.dispatchEvent(new Event('input'));
+      }
+    }
+  }
+  requestAnimationFrame(poll);
+  return () => active.clear();
+}

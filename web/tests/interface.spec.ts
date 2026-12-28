@@ -1,0 +1,45 @@
+import { expect, test } from '@playwright/test';
+
+test('the engine owns the only visible surface and persists control and mixer changes', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Settings/ }).click();
+  await expect(page.locator('canvas')).toHaveCount(1);
+  await expect(page.locator('.semantics > button').first()).toHaveCSS('opacity', '0');
+  const left = page.getByRole('button', { name: /^Left flipper/ });
+  await left.click();
+  await expect(left).toHaveText(/PRESS INPUT/);
+  await page.keyboard.press('Escape');
+  await expect(left).toHaveText(/KeyZ/);
+  await left.click();
+  await expect(left).toHaveText(/PRESS INPUT/);
+  await page.keyboard.press('a');
+  await expect(left).toHaveText(/KeyA/);
+  await page.getByRole('button', { name: 'Sound' }).click();
+  const volume = page.getByRole('slider', { name: 'Master volume' });
+  await volume.focus();
+  await page.keyboard.press('Home');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('vpw.settings')!).volume)).toBe(0);
+  await page.reload();
+  await page.getByRole('button', { name: /^Settings/ }).click();
+  await expect(left).toHaveText(/KeyA/);
+  await page.getByRole('button', { name: 'Restore defaults' }).click();
+  await expect(left).toHaveText(/KeyZ/);
+  await page.getByRole('button', { name: 'Sound' }).click();
+  await expect(volume).toHaveValue('0');
+});
+
+test('the main thread adapter supports keyboard navigation and search', async ({ page }) => {
+  await page.goto('/?host=main');
+  const content = page.getByRole('button', { name: /^Content/i });
+  await expect(content).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: /^Play/ })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(content).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.getByRole('searchbox').fill('table');
+  await expect(page.getByText('No matching files')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(content).toBeVisible();
+});

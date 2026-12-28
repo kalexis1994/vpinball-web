@@ -1,0 +1,87 @@
+use super::{Instance, UiRenderer};
+use crate::GpuContext;
+use vpw_math::Vec2;
+use vpw_ui::Rect;
+
+pub(super) struct Image {
+    texture: wgpu::Texture,
+    pub bind: wgpu::BindGroup,
+}
+
+impl Image {
+    pub fn instance(&self, rect: Rect, viewport: Vec2) -> Instance {
+        let image = Vec2::new(self.texture.width() as f32, self.texture.height() as f32);
+        let fitted = image * (rect.size / image).min_element();
+        let origin = (rect.origin + (rect.size - fitted) * 0.5) / viewport;
+        let extent = fitted / viewport;
+        Instance {
+            bounds: [origin.x, origin.y, extent.x, extent.y],
+            colour: [1.; 4],
+            glyph: [0., 0., 1., 1.],
+            shape: [fitted.x, fitted.y, 3., vpw_ui::Finish::Image as u8 as f32],
+            geometry: [0.; 4],
+        }
+    }
+}
+
+impl UiRenderer {
+    pub fn upload(&mut self, gpu: &GpuContext, key: &str, width: u32, height: u32, pixels: &[u8]) {
+        if !(1..=2048).contains(&width)
+            || !(1..=2048).contains(&height)
+            || pixels.len() != (width * height * 4) as usize
+        {
+            return;
+        }
+        let extent = wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
+        if self
+            .images
+            .get(key)
+            .is_none_or(|i| i.texture.size() != extent)
+        {
+            self.previous = None;
+            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("vpw-ui-image"),
+                size: extent,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("vpw-ui-image"),
+                layout: &self.pipeline.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(
+                            &texture.create_view(&Default::default()),
+                        ),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&crate::overlay::sprite_sampler(
+                            &gpu.device,
+                        )),
+                    },
+                ],
+            });
+            self.images.insert(key.into(), Image { texture, bind });
+        }
+        gpu.queue.write_texture(
+            self.images[key].texture.as_image_copy(),
+            pixels,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4 * width),
+                rows_per_image: Some(height),
+            },
+            extent,
+        );
+    }
+}

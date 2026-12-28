@@ -1,0 +1,73 @@
+// Browser storage adapter. Files and archive bodies never enter a UI snapshot.
+import { canReadZips } from '../lib/archive';
+import { applyPlan, planImport, type Plan } from '../lib/ingest';
+import * as storage from '../lib/library';
+import { forgetLoadedTable } from '../lib/player';
+import type { TableEntry } from '../lib/types';
+import type { Dispatch } from './surface';
+
+export class Catalog {
+  tables: TableEntry[] = [];
+  private pending: Plan | null = null;
+  private busy = false;
+
+  constructor(private dispatch: Dispatch) {}
+
+  async refresh() {
+    if (!storage.storageAvailable()) return this.dispatch('catalog', { unavailable: true });
+    const [tables, roms, usage] = await Promise.all([
+      storage.loadLibrary(), storage.listRoms(), storage.storageUsage(),
+    ]);
+    this.tables = tables;
+    return this.dispatch('catalog', {
+      tables, roms, wpc: __VPW_WPC_SETS__, looseOnly: !canReadZips(), ...usage,
+    });
+  }
+
+  async inspect(files: File[]) {
+    if (!files.length || this.busy || this.pending) return;
+    this.busy = true;
+    try {
+      const plan = await planImport(files, p => void this.dispatch('progress', p));
+      this.pending = plan;
+      await this.dispatch('review', {
+        tables: plan.tables.map(t => ({
+          name: t.parsed?.meta.tableName || t.fileName, size: t.size, origin: t.origin,
+          replaces: Boolean(t.replaces), error: t.error, rom: t.matchedRom ?? t.parsed?.meta.rom,
+          waiting: plan.waiting.includes(t),
+        })),
+        roms: plan.roms.map(r => ({
+          name: r.set, size: r.size, origin: r.origin, replaces: r.replaces,
+          unclaimed: plan.unclaimed.includes(r),
+        })),
+        adopted: plan.adopted.map(a => [a.table.tableName ?? a.table.fileName, a.set]),
+        alternates: plan.alternates.map(a => [a.rom.set, a.tableName, a.asks]),
+        errors: plan.errors,
+      });
+    } catch (e) {
+      this.pending = null;
+      await this.dispatch('error', String(e));
+    } finally { this.busy = false; }
+  }
+
+  async execute(action: string, id: string) {
+    if (action === 'cancel') { this.pending = null; return; }
+    if (action === 'apply' && this.pending) {
+      const plan = this.pending;
+      this.pending = null;
+      const failures = await applyPlan(plan, {
+        table: (file, parsed) => storage.addTable(file, parsed ?? undefined),
+        rom: storage.addRom,
+      }, progress => void this.dispatch('progress', progress));
+      forgetLoadedTable();
+      await this.refresh();
+      await this.dispatch('stored', failures);
+    }
+    if (action === 'drop-table' || action === 'drop-rom') {
+      if (action === 'drop-table') await storage.removeTable(id);
+      else await storage.removeRom(id);
+      forgetLoadedTable();
+      await this.refresh();
+    }
+  }
+}

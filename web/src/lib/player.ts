@@ -1,16 +1,7 @@
 // The page's side of the player, wherever the player runs.
 //
-// Everything here goes through the host (`host.ts`): a worker with the wasm
-// module in it when the browser can, this thread when it cannot. The functions
-// keep the shapes the components already use, so nothing above this file knows
-// there are two homes.
-//
-// The memoisation is the other half of the job. React in strict mode mounts
-// every effect **twice** in development; with nothing to stop it, that means
-// downloading the table twice —111 MB each time— and parsing it twice. The
-// player is a real singleton — one wasm instance in one home — so starting it
-// and loading a table into it are operations that only make sense once, and
-// this module keeps those promises around and reuses them.
+// The worker and the main thread expose the same operations through host.ts.
+// Share in-flight requests to avoid loading large tables twice.
 
 import { getHost, type PlayerHost } from './host';
 import { connectInput } from './input';
@@ -200,13 +191,8 @@ let canvasEl: HTMLCanvasElement | null = null;
 /**
  * The player's canvas, the same element every time.
  *
- * The element belongs to the player, not to React: the game view appends it on
- * the way in and detaches it on the way out, and a return trip gets the very
- * same node back. That is not a nicety — on the WebGL backend the graphics
- * context is married to the canvas it was created from and can never present
- * to another, and on the worker path a canvas's control can only be
- * transferred once. A fresh element per visit meant a fresh surface per visit,
- * which WebGPU tolerated and WebGL answered with a crash.
+ * Reuse the same surface across the menu and the table. A WebGL context
+ * belongs to one canvas and a worker transfer can only happen once.
  */
 export function playerCanvas(): HTMLCanvasElement {
   if (!canvasEl) {
@@ -234,11 +220,7 @@ export function startPlayer(canvas: HTMLCanvasElement): Promise<void> {
     await provideHostLibraries(h);
     return h;
   })();
-  // One start at a time. React in strict mode runs the effect twice, and two
-  // starts in flight both find no player yet and both build a renderer — the
-  // "already on this canvas" answer only exists once the first has finished.
-  // Chaining through the previous start, whatever became of it, is what lets
-  // the second call see the first one's work.
+  // Serialize starts so concurrent callers share one renderer.
   const attach = async () => {
     const playerHost = await ready!;
     await playerHost.start(canvas);
@@ -629,26 +611,6 @@ export function nextCameraView(from: CameraView): CameraView {
   return CAMERA_VIEWS[(i + 1) % CAMERA_VIEWS.length];
 }
 
-/**
- * The machine's score display, drawn at the size asked for.
- *
- * The **same drawing** that goes onto the head in the 3D scene: one module knows
- * how a digit is shaped and both destinations ask it, so the two can never be
- * showing different things.
- *
- * Empty when the machine has not said anything new since the last call at this
- * size — the caller keeps what it already drew rather than being handed a
- * megabyte of unchanged pixels ten times a second.
- */
-export async function displayImage(
-  width: number,
-  height: number,
-  refresh = false,
-): Promise<Uint8Array | null> {
-  if (!started) return null;
-  const rgba = await (await host()).call<Uint8Array>('displayImage', [width, height, refresh]);
-  return rgba.length > 0 ? rgba : null;
-}
 
 /** Where the playfield is on screen: `[left, top, width, height]`, in
  * fractions of the canvas, or `null` when there is no table. What the score

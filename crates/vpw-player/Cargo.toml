@@ -7,6 +7,8 @@ edition = "2024"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+serde_json = "1"
+vpw-ui = { path = "../vpw-ui" }
 console_error_panic_hook = "0.1.7"
 
 js-sys = "0.3.104"

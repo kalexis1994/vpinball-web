@@ -1,0 +1,203 @@
+//! Portable screen state, navigation, focus and semantic controls. Platform
+//! effects are returned to the caller so rendering never performs file I/O.
+mod cabinet;
+pub use cabinet::CabinetAction;
+mod home;
+mod hud;
+mod library;
+mod model;
+mod page;
+mod runtime;
+mod settings;
+pub use model::{Catalog, Model, Review};
+pub use page::{Node, Page};
+pub use runtime::Runtime;
+use serde_json::{Value, json};
+use vpw_math::Vec2;
+
+#[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Screen {
+    #[default]
+    Home,
+    Play,
+    Content,
+    Review,
+    Settings,
+    Loading,
+    Game,
+    Pause,
+}
+
+pub struct Interface {
+    pub model: Model,
+    pub screen: Screen,
+    pub size: Vec2,
+    focus: String,
+    tab: String,
+    index: usize,
+    capture: Option<String>,
+}
+
+impl Default for Interface {
+    fn default() -> Self {
+        Self {
+            model: Default::default(),
+            screen: Screen::Home,
+            size: Vec2::new(800., 600.),
+            focus: String::new(),
+            tab: "keys".into(),
+            index: 0,
+            capture: None,
+        }
+    }
+}
+
+impl Interface {
+    pub fn show(&mut self, screen: Screen) {
+        self.screen = screen;
+        self.focus.clear();
+        self.index = 0;
+        self.capture = None;
+        if screen != Screen::Play && screen != Screen::Content {
+            self.model.search.clear();
+        }
+        if screen == Screen::Pause {
+            self.focus = "resume".into();
+        }
+    }
+    pub fn page(&self) -> Page {
+        use Screen::*;
+        let name = match self.screen {
+            Home => "Pinball",
+            Play => "Play",
+            Content => "Content",
+            Review => "Review import",
+            Settings => "Settings",
+            Game => "Game",
+            Pause => "Paused",
+            Loading => "Loading",
+        };
+        let mut page = Page::new(self.size, &self.focus, name);
+        let m = &self.model;
+        match self.screen {
+            Home => home::draw(&mut page, m),
+            Content | Review | Play => library::draw(&mut page, m, self.index, self.screen == Play),
+            Settings => {
+                settings::draw(&mut page, m, &self.tab, self.capture.as_deref(), self.index)
+            }
+            Pause => hud::pause(&mut page, m),
+            Game => hud::live(&mut page, m),
+            Loading => hud::loading(&mut page, m),
+        }
+        page
+    }
+    pub fn step(&mut self, page: &Page, forward: bool) {
+        let controls: Vec<_> = page.nodes.iter().filter(|n| n.interactive()).collect();
+        if controls.is_empty() {
+            return;
+        }
+        let len = controls.len();
+        let next = match controls.iter().position(|n| n.id == self.focus) {
+            Some(i) if forward => (i + 1) % len,
+            Some(i) => (i + len - 1) % len,
+            None if forward => 0,
+            None => len - 1,
+        };
+        self.focus = controls[next].id.clone();
+    }
+    pub fn focus(&mut self, id: &str) {
+        self.focus = id.to_owned();
+    }
+    pub fn binding(&mut self, source: &str, value: Value) -> Value {
+        if self.tab == source
+            && let Some(key) = self.capture.take()
+        {
+            settings::bind(&mut self.model.settings, source, &key, value);
+            return json!(["settings", self.model.settings]);
+        }
+        Value::Null
+    }
+    pub fn activate(&mut self, id: &str, amount: Option<f64>) -> Value {
+        use Screen::*;
+        if self.capture.is_some() {
+            self.capture = None;
+            return Value::Null;
+        }
+        let (kind, arg) = id.split_once(':').unwrap_or((id, ""));
+        let index = arg.parse::<usize>().ok();
+        match kind {
+            "play" => self.show(Play),
+            "content" => self.show(Content),
+            "settings" => self.show(Settings),
+            "next" => {
+                self.index += 1;
+                self.focus.clear();
+            }
+            "prev" => {
+                self.index = self.index.saturating_sub(1);
+                self.focus.clear();
+            }
+            "back" | "cancel" => match self.screen {
+                Review => {
+                    self.model.review = None;
+                    self.show(Content);
+                    return json!(["cancel"]);
+                }
+                Pause => self.show(Game),
+                Game => self.show(Pause),
+                Loading => {}
+                _ => self.show(Home),
+            },
+            "tab" if settings::TABS.iter().any(|(id, _)| *id == arg) => {
+                self.tab = arg.into();
+                self.index = 0;
+                self.focus.clear();
+            }
+            "bind" => self.capture = Some(arg.into()),
+            "set" => {
+                settings::change(&mut self.model.settings, arg, amount);
+                return json!(["settings", self.model.settings]);
+            }
+            "launch" | "drop-table" => {
+                if let Some(t) = index.and_then(|i| self.model.catalog.tables.get(i)) {
+                    let id = t.id.clone();
+                    if kind == "launch" {
+                        self.model.title = t.title().to_owned();
+                        self.model.progress = "Reading table".into();
+                        self.show(Loading);
+                    }
+                    return json!([kind, id]);
+                }
+            }
+            "drop-rom" => {
+                if let Some(set) = index.and_then(|i| self.model.catalog.roms.get(i)) {
+                    return json!(["drop-rom", set]);
+                }
+            }
+            "apply" if self.screen == Review => {
+                self.model.progress = "Saving files".into();
+                self.show(Loading);
+                return json!(["apply"]);
+            }
+            "dismiss" => {
+                if !self.model.errors.is_empty() {
+                    self.model.errors.remove(0);
+                }
+            }
+            "pause" => self.show(Pause),
+            "resume" => self.show(Game),
+            "monitor" => {
+                self.model.monitor = !self.model.monitor;
+                return json!(["monitor", self.model.monitor]);
+            }
+            "quit" => {
+                self.show(Loading);
+                self.model.progress = "Saving machine state".into();
+                return json!(["quit"]);
+            }
+            "update" => return json!(["update"]),
+            _ => {}
+        }
+        Value::Null
+    }
+}

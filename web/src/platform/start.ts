@@ -1,0 +1,67 @@
+import { Catalog } from './catalog';
+import { Session } from './session';
+import { Surface, type Page, type Dispatch } from './surface';
+import { connectEvents } from './events';
+import { getHost } from '../lib/host';
+import { playerCanvas, setPerformanceMonitor, startPlayer } from '../lib/player';
+import { settings, updateSettings, type Settings } from '../lib/settings';
+
+export async function start(root: HTMLElement) {
+  const stage = document.createElement('div');
+  const canvas = playerCanvas();
+  stage.append(canvas);
+  root.append(stage);
+  stage.inert = true;
+  let page: Page | undefined;
+  let update: (() => void) | undefined;
+  window.addEventListener('vpw-update', event => {
+    update = (event as CustomEvent<() => void>).detail;
+    if (page) void send('update');
+  });
+  await startPlayer(canvas);
+  const host = await getHost();
+  const size = () => ({ width: canvas.clientWidth, height: canvas.clientHeight });
+
+  const send: Dispatch = async (event, data = null) => {
+    const response = await host.call<string>('interfaceEvent', [event, JSON.stringify(data)]);
+    if (!response) return;
+    const next: Page = JSON.parse(response);
+    if (page?.live && !next.live) clearPointers();
+    if (page?.monitor !== next.monitor) void setPerformanceMonitor(next.monitor);
+    page = next;
+    session.visibility(next.live);
+    stage.inert = !next.live;
+    surface.show(next, event === 'next' || event === 'previous');
+    if (!next.effect) return;
+    const [command, value] = next.effect;
+    try {
+      switch (command) {
+        case 'launch': await session.launch(catalog.tables.find(t => t.id === value)); break;
+        case 'settings': updateSettings(value as Settings); break;
+        case 'monitor': break;
+        case 'update': update?.(); break;
+        case 'quit':
+          await session.quit();
+          await catalog.refresh();
+          break;
+        default: await catalog.execute(command, String(value));
+      }
+    } catch (error) { await send('error', String(error)); }
+  };
+
+  const catalog = new Catalog(send);
+  const session = new Session(send);
+  const surface = new Surface(root, send, () => catalog.tables, files => {
+    if (page?.nodes.some(n => n.role === 'file')) void catalog.inspect(files);
+  });
+  const clearPointers = connectEvents(host, root, () => page, send, () => session.audioGesture());
+  const params = new URLSearchParams(location.search);
+  await send('init', { ...size(), settings: settings(), touch: navigator.maxTouchPoints > 0,
+    monitor: params.get('perf') === '1' });
+  new ResizeObserver(() => void send('resize', size())).observe(canvas);
+  if (update) await send('update');
+  try {
+    await catalog.refresh();
+    if (import.meta.env.DEV && location.pathname.replace(/\/$/, '') === '/debug') await session.debug();
+  } catch (error) { await send('error', String(error)); }
+}

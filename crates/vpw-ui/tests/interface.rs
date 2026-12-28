@@ -1,0 +1,181 @@
+use serde_json::{Value, json};
+use vpw_math::Vec2;
+use vpw_ui::interface::{CabinetAction::*, Runtime, Screen};
+
+fn send(ui: &mut Runtime, kind: &str, args: Value) -> Value {
+    let reply = ui.dispatch(kind, args).unwrap();
+    serde_json::from_str(&reply).unwrap()
+}
+
+fn start() -> Runtime {
+    let mut ui = Runtime::default();
+    send(
+        &mut ui,
+        "init",
+        json!({"width":390,"height":844,"touch":true,
+        "settings":{"camera":"overhead","scoreDock":"top","keys":{"leftFlipper":"KeyZ","rightFlipper":"KeyM"}}}),
+    );
+    ui
+}
+
+fn center(ui: &Runtime, id: &str) -> Vec2 {
+    let page = ui.page.as_ref().unwrap();
+    let b = page
+        .nodes
+        .iter()
+        .find(|node| node.id == id)
+        .unwrap()
+        .bounds();
+    let point = b.origin + b.size * 0.5;
+    assert_eq!(page.hit(point).unwrap().id, id);
+    point
+}
+
+#[test]
+fn bound_keys_do_not_duplicate_and_escape_cancels_capture() {
+    let mut ui = start();
+    send(&mut ui, "activate", json!(["settings"]));
+    assert_eq!(
+        send(&mut ui, "activate", json!(["bind:leftFlipper"]))["capture"],
+        true
+    );
+    send(&mut ui, "back", Value::Null);
+    assert_eq!(ui.state.screen, Screen::Settings);
+    send(&mut ui, "activate", json!(["bind:leftFlipper"]));
+    let effect = send(&mut ui, "bind", json!(["keys", "KeyM"]));
+    assert_eq!(
+        effect["effect"][1]["keys"],
+        json!({"leftFlipper":"KeyM","rightFlipper":""})
+    );
+}
+
+#[test]
+fn import_is_explicit_and_stale_actions_are_ignored() {
+    let mut ui = start();
+    send(&mut ui, "activate", json!(["content"]));
+    let plan = json!({"tables":[{"name":"One","rom":{"status":"none"}}]});
+    assert_eq!(send(&mut ui, "review", plan.clone())["modal"], true);
+    assert_eq!(
+        send(&mut ui, "back", Value::Null)["effect"],
+        json!(["cancel"])
+    );
+    assert!(ui.state.model.review.is_none());
+    assert!(
+        ui.dispatch("activate", json!(["apply"]))
+            .unwrap()
+            .is_empty()
+    );
+    send(&mut ui, "review", plan);
+    assert_eq!(
+        send(&mut ui, "activate", json!(["apply"]))["effect"],
+        json!(["apply"])
+    );
+    assert_eq!(ui.state.screen, Screen::Loading);
+    send(&mut ui, "stored", json!([]));
+    assert_eq!(ui.state.screen, Screen::Content);
+}
+
+#[test]
+fn filtering_a_paged_catalog_keeps_original_table_identity() {
+    let mut ui = start();
+    let items: Vec<_> = (0..100)
+        .map(|i| json!({"id":format!("id-{i}"),"fileName":format!("table-{i}.vpx")}))
+        .collect();
+    send(&mut ui, "catalog", json!({"tables":items}));
+    send(&mut ui, "activate", json!(["play"]));
+    send(&mut ui, "activate", json!(["next"]));
+    assert_eq!(ui.page.as_ref().unwrap().index, 1);
+    send(&mut ui, "search", json!("TABLE-91"));
+    assert_eq!(ui.page.as_ref().unwrap().index, 0);
+    center(&ui, "launch:91");
+    assert_eq!(
+        send(&mut ui, "activate", json!(["launch:91"]))["effect"],
+        json!(["launch", "id-91"])
+    );
+}
+
+#[test]
+fn simultaneous_flippers_and_plunger_keep_independent_capture() {
+    let mut ui = start();
+    send(&mut ui, "game", Value::Null);
+    let left = center(&ui, "KeyZ");
+    let right = center(&ui, "KeyM");
+    let rod = center(&ui, "plunger");
+    assert_eq!(ui.pointer("down", 1, left), Some(Key("KeyZ".into(), true)));
+    assert_eq!(ui.pointer("down", 2, left), None);
+    assert_eq!(ui.pointer("down", 3, right), Some(Key("KeyM".into(), true)));
+    assert_eq!(ui.pointer("down", 4, rod), Some(Pull(0.)));
+    assert_eq!(ui.pointer("move", 4, rod + Vec2::Y * 48.), Some(Pull(0.5)));
+    assert_eq!(ui.pointer("up", 1, right), None);
+    assert_eq!(ui.pointer("up", 4, left), Some(Release));
+    assert_eq!(ui.pointer("up", 2, right), Some(Key("KeyZ".into(), false)));
+    send(&mut ui, "back", Value::Null);
+    assert!(ui.state.model.held.is_empty());
+    assert_eq!(ui.pointer("up", 3, right), None);
+}
+
+#[test]
+fn dock_and_pause_preserve_scene_interval() {
+    for dock in ["top", "bottom", "hidden"] {
+        let mut ui = start();
+        ui.state.model.settings["scoreDock"] = json!(dock);
+        send(&mut ui, "game", Value::Null);
+        let page = ui.page.as_ref().unwrap();
+        let scene = page.frame.scene;
+        if let Some([_, y, _, h]) = page.score {
+            assert!(y + h <= scene[0] * 844. + 0.01 || y >= scene[1] * 844. - 0.01);
+        } else {
+            assert_eq!(dock, "hidden");
+            assert_eq!(scene, [0., 1.]);
+        }
+        send(&mut ui, "back", Value::Null);
+        assert_eq!(ui.page.as_ref().unwrap().frame.scene, scene);
+        assert_eq!(send(&mut ui, "next", Value::Null)["focus"], "monitor");
+        assert_eq!(
+            send(&mut ui, "activate", json!(["monitor"]))["monitor"],
+            true
+        );
+    }
+}
+
+#[test]
+fn controls_stay_in_bounds_and_reachable_on_small_and_wide_panels() {
+    let mut ui = start();
+    ui.state.model.update = true;
+    ui.state.model.catalog.roms = (0..50).map(|i| format!("rom-{i}")).collect();
+    for (w, h) in [
+        (320, 568),
+        (375, 740),
+        (720, 320),
+        (844, 390),
+        (960, 540),
+        (1280, 720),
+        (1920, 1080),
+    ] {
+        ui.state.size = Vec2::new(w as f32, h as f32);
+        for screen in [
+            Screen::Home,
+            Screen::Content,
+            Screen::Play,
+            Screen::Settings,
+            Screen::Game,
+            Screen::Pause,
+        ] {
+            ui.state.show(screen);
+            let page = ui.state.page();
+            for node in page.nodes.iter().filter(|n| n.interactive()) {
+                let b = node.bounds();
+                assert!(
+                    b.origin.min_element() >= 0.
+                        && (b.origin + b.size).cmple(page.frame.size).all(),
+                    "{w}x{h} {screen:?} {node:?}"
+                );
+                assert_eq!(
+                    page.hit(b.origin + b.size * 0.5).unwrap().id,
+                    node.id,
+                    "{w}x{h} {screen:?}"
+                );
+            }
+        }
+    }
+}

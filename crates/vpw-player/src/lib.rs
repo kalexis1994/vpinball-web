@@ -7,6 +7,7 @@
 // that `cargo test --workspace` and `cargo clippy` keep working on the rest.
 #![cfg(target_arch = "wasm32")]
 
+mod interface;
 pub mod table_api;
 
 use std::cell::RefCell;
@@ -205,6 +206,9 @@ struct Player {
     adaptive: bool,
     /// Whether the game is held still. See [`set_paused`].
     paused: bool,
+    interface: vpw_ui::interface::Runtime,
+    next_score: f64,
+    coin_release_ms: Option<f64>,
 }
 
 /// The rungs of the quality ladder, as fractions of the canvas size.
@@ -387,11 +391,9 @@ impl Player {
     }
 
     fn frame(&mut self, now_ms: f64) {
-        // Paused: the clocks are held exactly as they are for a table nobody
-        // is looking at, and for the same reason. Nothing is drawn either,
-        // which is what leaves the last frame standing on the canvas — the
-        // pause menu wants the table behind it, stopped, not black.
+        // Hold both clocks. UI invalidation never steps the table or its ROM.
         if self.paused {
+            self.paint_interface();
             self.last_ms = now_ms;
             self.finished_ms = clock_ms();
             return;
@@ -408,6 +410,15 @@ impl Player {
             self.renderer.resize(w, h);
         }
 
+        if self
+            .coin_release_ms
+            .is_some_and(|deadline| now_ms >= deadline)
+        {
+            self.coin_release_ms = None;
+            if let Some(table) = self.table.as_mut() {
+                table.key("Digit5", false);
+            }
+        }
         // Two clocks, because they answer different questions. `now_ms` is the
         // animation frame's own timestamp: when the frame was **due**. This one
         // is when we actually got to run. The gap between them is how busy the
@@ -474,7 +485,14 @@ impl Player {
         }
 
         let t3 = clock_ms();
-        if let Err(e) = self.renderer.render() {
+        self.refresh_score(now_ms);
+        let overlay = self
+            .interface
+            .page
+            .as_ref()
+            .filter(|p| p.live)
+            .map(|p| &p.frame);
+        if let Err(e) = self.renderer.render_frame(overlay) {
             log::error!("the frame render failed: {e}");
         }
         let render_ms = (clock_ms() - t3) as f32;
@@ -1004,54 +1022,49 @@ pub fn press_key(code: &str, pressed: bool) {
 ///
 /// The **same drawing** that goes onto the head in the scene — one module knows
 /// how a digit is shaped, and both destinations ask it. What differs is only
-/// where the pixels land: on a texture in the 3D scene, or on a canvas the page
-/// puts wherever it likes when the head is not in shot.
+/// where the pixels land, either on the backbox or in a UI texture.
 ///
 /// Returns **empty** when the machine has not said anything new since the last
 /// call at this size. A megabyte of unchanged pixels ten times a second is a
 /// megabyte of unchanged pixels: the caller keeps what it already drew.
 #[wasm_bindgen(js_name = displayImage)]
 pub fn display_image(width: u32, height: u32, refresh: bool) -> Vec<u8> {
-    with_player(|player| {
-        let Some(table) = player.table.as_ref() else {
-            return Vec::new();
-        };
-        // A machine says its score one of two ways, and the floating panel
-        // deserves both: a row of segments, or a panel of dots. The dots are
-        // digested rather than kept — four thousand bytes against a frame
-        // time — and either way an unchanged display costs nothing to ask.
-        //
-        // `refresh` bypasses the unchanged-answer skip for a caller that has
-        // nothing on its canvas yet. The skip remembers only that *somebody*
-        // was told, and in development React mounts every component twice: the
-        // first mount's poll collects the picture, dies, and the mount that
-        // stays would otherwise wait for the machine to change a display that
-        // — on a game-over screen — holds still for minutes.
-        let (dots, dw, dh) = table.machine().dmd();
-        if !dots.is_empty() {
-            let digest: Vec<u16> = dots
-                .chunks(64)
-                .map(|c| c.iter().map(|&d| u16::from(d)).sum())
-                .collect();
-            let asked = (digest, width, height);
-            if !refresh && player.display_sent.as_ref() == Some(&asked) {
-                return Vec::new();
-            }
-            player.display_sent = Some(asked);
-            return dot_raster(&dots, dw, dh, (width, height)).rgba;
-        }
-        let segments = table.machine().segments();
-        if segments.is_empty() {
-            return Vec::new();
-        }
-        let asked = (segments.clone(), width, height);
+    with_player(|player| display_pixels(player, width, height, refresh)).unwrap_or_default()
+}
+
+fn display_pixels(player: &mut Player, width: u32, height: u32, refresh: bool) -> Vec<u8> {
+    let Some(table) = player.table.as_ref() else {
+        return Vec::new();
+    };
+    // A machine says its score one of two ways, and the floating panel
+    // deserves both: a row of segments, or a panel of dots. The dots are
+    // digested rather than kept — four thousand bytes against a frame
+    // time — and either way an unchanged display costs nothing to ask.
+    //
+    // Force a refresh when mounting a new score surface.
+    let (dots, dw, dh) = table.machine().dmd();
+    if !dots.is_empty() {
+        let digest: Vec<u16> = dots
+            .chunks(64)
+            .map(|c| c.iter().map(|&d| u16::from(d)).sum())
+            .collect();
+        let asked = (digest, width, height);
         if !refresh && player.display_sent.as_ref() == Some(&asked) {
             return Vec::new();
         }
         player.display_sent = Some(asked);
-        segment_raster(&segments, (width, height)).rgba
-    })
-    .unwrap_or_default()
+        return dot_raster(&dots, dw, dh, (width, height)).rgba;
+    }
+    let segments = table.machine().segments();
+    if segments.is_empty() {
+        return Vec::new();
+    }
+    let asked = (segments.clone(), width, height);
+    if !refresh && player.display_sent.as_ref() == Some(&asked) {
+        return Vec::new();
+    }
+    player.display_sent = Some(asked);
+    segment_raster(&segments, (width, height)).rgba
 }
 
 /// Where the machine's head lands on screen, as `[left, top, width, height]` in
@@ -1916,6 +1929,9 @@ fn install_and_run(renderer: TableRenderer, surface: Surface) {
         climb_lockout: 0,
         adaptive: true,
         paused: false,
+        interface: Default::default(),
+        next_score: 0.,
+        coin_release_ms: None,
     }));
     PLAYER.with(|p| *p.borrow_mut() = Some(player.clone()));
 
@@ -1967,6 +1983,7 @@ pub fn resize_surface(width: u32, height: u32) {
         }
         player.full_size = (width, height);
         player.renderer.resize(width, height);
+        player.interface.rebuild = true;
     });
 }
 
@@ -2181,10 +2198,7 @@ pub fn set_environment(bytes: &[u8]) -> bool {
 
 /// Holds the game still, or lets it go on.
 ///
-/// A real pause and not a hidden one: the physics stops, the machine stops,
-/// nothing is drawn, and the clocks are held where they are so the first
-/// frame back does not owe the loop every millisecond spent in the menu. The
-/// last frame stays on the canvas, which is what the pause menu stands over.
+/// A host may pause without opening a menu, for example to capture a card.
 #[wasm_bindgen(js_name = setPaused)]
 pub fn set_paused(on: bool) {
     with_player(|player| {

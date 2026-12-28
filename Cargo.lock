@@ -2113,12 +2113,14 @@ dependencies = [
  "console_error_panic_hook",
  "js-sys",
  "log",
+ "serde_json",
  "vpin",
  "vpw-game",
  "vpw-math",
  "vpw-physics",
  "vpw-render",
  "vpw-table",
+ "vpw-ui",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -2139,6 +2141,7 @@ dependencies = [
  "vpw-math",
  "vpw-physics",
  "vpw-table",
+ "vpw-ui",
  "wasm-bindgen",
  "wgpu",
 ]
@@ -2168,6 +2171,15 @@ dependencies = [
  "vpin",
  "vpw-math",
  "vpw-physics",
+]
+
+[[package]]
+name = "vpw-ui"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "vpw-math",
 ]
 
 [[package]]

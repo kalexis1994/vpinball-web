@@ -1,0 +1,72 @@
+# Portable interface
+
+The player uses a single render surface for the menus, table and heads-up
+display. The native reference sheet exercises the same widgets, font and
+shader without an installed browser, table or ROM.
+
+```sh
+cargo run --release --locked -p vpw-render --example ui_showcase -- target/ui-kit.png
+```
+
+## Design decisions
+
+The local PlenaGT checkout at `1e2c6bc1` informed the boundaries below.
+The implementation here is independent and has no build dependency on that checkout.
+
+| PlenaGT subsystem | Pinball implementation |
+| --- | --- |
+| `ui-core` parses XML, computes flex and grid layouts with Taffy, retains state and routes focus and capture. | `vpw-ui::interface` retains screen state and rebuilds logical rectangles, semantics and paint commands together. Small Rust functions implement the layouts of the current screens. |
+| `game-ui` embeds authored screens and connects signals to game actions. | `Runtime::dispatch` accepts input and data events and returns a semantic snapshot and optional host effect. Each feature has its own module. |
+| `ui-render` batches ordered primitives and uses cosmic-text and swash for text. | `vpw-render::ui` draws instanced quads with premultiplied alpha and an embedded glyph atlas. Logical pixels are independent of surface resolution. |
+| `ui-assets` prepares assets offline. | `tools/bake_ui_font.py` generates Orbitron coverage and metrics. The renderer generates chrome, mountains, stars and perspective lines procedurally. |
+| `app-native` supplies viewport, input and platform services. | The current player binds the portable interface to WASM and browser services. The offscreen renderer exercises the native GPU path. |
+
+## Ownership
+
+- Add reusable colors and dimensions in `crates/vpw-ui/src/theme.rs`.
+  Keep the six spectrum colors in order. Use cream text on dark blue panels,
+  pink for focus, gold for a press and mint for enabled states. Pair color
+  with labels or a position change.
+- Compose controls in `widgets.rs`. The semantic rectangle and the painted
+  control must use the same bounds. Add a screen under `src/interface/`
+  and route it from `Interface::page`. Use the same page for hit testing.
+- Keep file bodies outside the state tree. The host reads archives, supplies
+  metadata, and commits the pending plan only after the apply effect.
+  Preview cancellation releases the pending plan. Only visible thumbnails
+  are uploaded. Score pixels stay inside the player and renderer.
+- `vpw-player` handles cabinet actions, stops simulation clocks while menus
+  are open and resets the clock on resume. When a score dock is present,
+  the scene projection and composite share the same reduced viewport.
+- `web/src/platform` binds the GPU surface, input, file chooser, local
+  persistence, audio and update lifecycle. Invisible semantic peers mirror
+  Rust labels and bounds for accessibility, text input and browser gestures.
+  Keep screen composition, visual assets and widget styling in the engine.
+
+## Spatial hosts
+
+Render the frame into an sRGB texture with `UiRenderer::draw`. Transform each
+controller ray into local panel space, where the origin is the panel center
+and positive Z faces the player. `Panel::project_ray` converts a hit in meters
+to logical pixels. Use `Page::hit` to find a control and keep the pointer ID
+through capture and release. `Runtime::pointer` handles simultaneous cabinet
+inputs. A host must also supply tracking, texture presentation, file access,
+audio and storage. An OpenXR session and a native interactive shell are
+outside the current implementation.
+
+The bundled font covers a Latin subset. Unsupported characters use a fallback
+glyph. Regeneration requires Python with Pillow, fonttools and brotli.
+Production builds consume the checked-in atlas and metrics.
+
+## Verification
+
+```sh
+cargo test --locked -p vpw-ui
+cargo test --release --locked -p vpw-render --lib pause_panel -- --ignored
+npm --prefix web run build
+npm --prefix web test -- --workers=1
+```
+
+The GPU test needs a native adapter. Rebuild the WASM bindings before testing
+browser changes. Set `VPW_TABLE` and `VPW_ROM` to a local VPX file and its
+firmware archive to include the integrated player test. Set
+`VPW_TEST_PREVIEW=1` in a separate run to test the production service worker.

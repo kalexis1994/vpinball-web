@@ -20,7 +20,7 @@ test('import a real table and its ROM, start the machine and play', async ({ pag
   const review = page.getByRole('dialog');
   await expect(review.getByText(/· available/)).toBeVisible({ timeout: 45_000 });
   if (set === 'tom_13') {
-    await expect(review.locator('.badge-ok')).toContainText('tom_13.zip');
+    await expect(review.getByText(/tom_13\.zip · available/)).toHaveClass('badge-ok');
   }
   if (set === 'tom_14hb') {
     await expect(review.locator('.badge-warn')).toContainText('tom_13.zip');
@@ -86,7 +86,26 @@ test('import a real table and its ROM, start the machine and play', async ({ pag
   }
   await expect.poll(async () => (await read()).handlerCalls).toBeGreaterThan(before);
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: /resume/i })).toBeVisible();
+  const pause = page.getByRole('dialog', { name: /paused/i });
+  const resume = pause.getByRole('button', { name: 'Resume' });
+  await expect(resume).toBeFocused();
+  const frozen = (await read()).handlerCalls;
+  await page.keyboard.press('ArrowDown');
+  const monitor = pause.getByRole('button', { name: /performance monitor/i });
+  await expect(monitor).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(monitor).toHaveAttribute('aria-pressed', 'true');
+  await page.setViewportSize({ width: 375, height: 740 });
+  await expect.poll(async () => (await resume.boundingBox())?.width ?? 1000).toBeLessThan(375);
+  await page.keyboard.press('Shift+Tab');
+  await expect(resume).toBeFocused();
+  expect((await read()).handlerCalls).toBe(frozen);
+  await page.keyboard.press('Enter');
+  await expect(pause).toHaveCount(0);
+  await expect.poll(async () => (await read()).handlerCalls).toBeGreaterThan(frozen);
+  await page.keyboard.press('Escape');
+  await pause.getByRole('button', { name: 'Quit' }).click();
+  await expect(page.getByRole('button', { name: /^Content/ })).toBeVisible();
 });
 
 // Compare a reference checkout in the Vite test server without changing the
