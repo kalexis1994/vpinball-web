@@ -82,8 +82,8 @@ impl Sam {
                             .min(self.memory.peripherals.cycles_to_event())
                             .saturating_sub(step)
                             .min(remaining as u32);
-                        if period > 0 {
-                            step += available / period * period;
+                        if let Some(full_periods) = available.checked_div(period) {
+                            step += full_periods * period;
                         }
                         checkpoint = None;
                     } else {

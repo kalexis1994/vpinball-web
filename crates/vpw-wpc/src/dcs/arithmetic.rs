@@ -166,7 +166,7 @@ impl Cpu {
                 12 | 13 => {
                     let overflow = function == 13 && self.flags & OVERFLOW != 0;
                     self.flags =
-                        (self.flags & !SHIFT_SIGN) | u16::from(negative ^ overflow) * SHIFT_SIGN;
+                        (self.flags & !SHIFT_SIGN) | (u16::from(negative ^ overflow) * SHIFT_SIGN);
                     self.core.data[9] = if overflow { 1 } else { exponent as u16 };
                 }
                 14 if self.core.data[9] == (-15i16) as u16 => {
