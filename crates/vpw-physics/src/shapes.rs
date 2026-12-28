@@ -34,6 +34,7 @@ pub struct LineSeg {
     pub z_low: f32,
     pub z_high: f32,
     pub material: Material,
+    has_wall_edges: bool,
 }
 
 impl LineSeg {
@@ -61,7 +62,15 @@ impl LineSeg {
             z_low,
             z_high,
             material,
+            has_wall_edges: false,
         }
+    }
+
+    /// The table builder adds a separate top edge and, for raised walls,
+    /// a bottom edge. Bare segments (cabinet, plunger, etc.) lack these.
+    pub fn with_wall_edges(mut self) -> Self {
+        self.has_wall_edges = true;
+        self
     }
 
     pub fn bbox(&self) -> Aabb {
@@ -127,7 +136,18 @@ impl LineSeg {
 
         // And at the right height? The wall has a z range.
         let hitz = ball.pos.z + ball.vel.z * hittime;
-        if hitz + ball.radius * 0.5 < self.z_low || hitz - ball.radius * 0.5 > self.z_high {
+        // VPX LineSeg::HitTestBasic extends each face by half a radius.
+        // With 10.9's immediate HitLineZ overlap response this can wedge
+        // the ball against the opposite rim. Beyond a covered face, let
+        // HitLine3D compute the time and the inclined normal of the edge.
+        let exact = self.has_wall_edges && ball.physics_profile == crate::PhysicsProfile::V10_9;
+        let above = if exact { 0.0 } else { ball.radius * 0.5 };
+        let below = if exact && self.z_low != 0.0 {
+            0.0
+        } else {
+            ball.radius * 0.5
+        };
+        if hitz + below < self.z_low || hitz - above > self.z_high {
             return None;
         }
 

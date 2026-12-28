@@ -31,7 +31,8 @@ DLL has no live RAM reader here. A booted CPU alone cannot establish readiness.
 
 Use the UnclePaulie VR 2.1.4 table and `apollo13.zip`. Set
 `VPW_APOLLO13_TABLE` to the VPX and `VPW_ROMS` to the ROM directory.
-Run `python tools/test_apollo13.py` for three cold starts with the Rust board.
+Run `python tools/test_apollo13.py` for three cold starts with the Rust board
+on the table's own profile and another three with 10.9 forced.
 The test follows the first two coils, switch 16, the ramp trigger, drains
 and the numbered balls through Game Over.
 
@@ -39,6 +40,15 @@ The script fires AutoPlunger straight ahead at speed 35. Ramp026 disables
 local physics and has an empty physics material. VPX uses a material with
 zero friction in this case. Using playfield friction instead sends the ball
 back down the ramp even after it has reached the upper half of the table.
+
+Seeds 1 and 3 also exercise the staggered walls by the right slingshot.
+VPX extends a wall face by half a ball radius vertically. In 10.9 this
+can trap a ball against the opposite edge because overlapping edges
+respond immediately. The port intentionally limits the face to its
+authored height where a separate 3D edge covers it. The edge supplies
+the contact time and inclined normal. The 10.8 profile retains the VPX
+tolerance. Run `cargo test -p vpw-table --test wall_edges` to replay
+the two-wall case without a table or ROM.
 
 ## Theatre of Magic
 

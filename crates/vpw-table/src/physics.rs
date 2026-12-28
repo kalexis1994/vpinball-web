@@ -310,7 +310,7 @@ fn wall(w: &vpin::vpx::gameitem::wall::Wall, vpx: &VPX, out: &mut Vec<Shape>) {
 
         // The side. If the stretch is marked, it is a slingshot: a wall with a
         // solenoid that shoves the ball back.
-        let seg = LineSeg::new(p1, p2, bottom, top, m);
+        let seg = LineSeg::new(p1, p2, bottom, top, m).with_wall_edges();
         if is_sling {
             out.push(Shape::Slingshot(Slingshot::new(
                 seg,

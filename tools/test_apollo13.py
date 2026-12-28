@@ -1,5 +1,6 @@
 """Optional launch regression for the UnclePaulie VR 2.1.4 Apollo 13 VPX."""
 import os
+from itertools import product
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -18,15 +19,18 @@ class ApolloLaunchTests(unittest.TestCase):
         probe = corpus.build_probe(True)
         args = SimpleNamespace(scripts=corpus.ROOT / "web/src/scripts", seconds=240,
                                roms=[roms], physics_profile=None, timeout=300)
-        for seed in (1, 2, 3):
-            with self.subTest(seed=seed):
+        # The table's own profile covers Ramp026. Forcing 10.9 also
+        # reproduces the former Wall030 / Wall735 wedge on seeds 1 and 3.
+        for profile, seed in product((None, "10.9"), (1, 2, 3)):
+            with self.subTest(profile=profile, seed=seed):
+                args.physics_profile = profile
                 result = autoplay.session(probe, table, args, seed)
                 self.assertEqual(result["status"], "completed",
                                  result.get("error") or result.get("game_state"))
                 self.assertEqual(result["loaded_set"], "apollo13")
                 self.assertEqual(result["rom_hashes"]["apollo13"], expected_rom)
                 self.assertFalse(result["errors"])
-                self.assertEqual(result["physics_profile"], result["file_physics_profile"])
+                self.assertEqual(result["physics_profile"], profile or result["file_physics_profile"])
                 release, launch = result["first_pulses"][:2]
                 self.assertIsNotNone(release)
                 self.assertIsNotNone(launch)
