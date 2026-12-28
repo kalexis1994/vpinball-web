@@ -10,6 +10,7 @@ pub(super) struct Mechanisms {
 }
 
 struct Motor {
+    nonlinear: bool,
     coil: u8,
     length: i64,
     steps: i64,
@@ -22,13 +23,13 @@ struct Motor {
 impl Motor {
     fn configured(data: &[i32]) -> Option<Self> {
         let field = |i: usize| data.get(i).copied().unwrap_or(0);
-        // MECH_ONESOL | MECH_LINEAR | MECH_REVERSE with default
+        // MECH_ONESOL | MECH_REVERSE (linear or nonlinear) with default
         // acceleration and return time. Ignore other types as a unit.
         if !(1..=32).contains(&field(1))
             || field(2) != 0
             || field(3) <= 0
             || field(4) <= 0
-            || field(5) != 4
+            || !matches!(field(5), 4 | 5)
             || !(0..=1).contains(&field(6))
             || !(0..=1).contains(&field(7))
             || field(8) != 0
@@ -46,6 +47,7 @@ impl Motor {
             switches.push((field(i), field(i + 1), field(i + 2)));
         }
         Some(Self {
+            nonlinear: field(5) == 5,
             coil: field(1) as u8,
             length: field(3).into(),
             steps: field(4).into(),
@@ -64,8 +66,16 @@ impl Motor {
         // At full speed the shaft advances one unit per frame. The arm
         // reverses at the far end while the shaft keeps turning forward.
         self.phase = (self.phase + i64::from(self.speed)) % (self.length * 2);
-        let travel = self.phase.min(self.length * 2 - self.phase);
-        self.position = (travel * self.steps / self.length) as i32;
+        // PinMAME mech.c quantizes the linkage to MECH_STEP before
+        // converting to the position used by its limit switches.
+        self.position = if self.nonlinear {
+            let angle = self.phase as f64 * std::f64::consts::PI / self.length as f64;
+            let travel = (self.length as f64 * 60.0 * (1.0 - angle.cos()) / 2.0) as i64;
+            (i128::from(travel) * i128::from(self.steps) / i128::from(self.length) / 60) as i32
+        } else {
+            let travel = self.phase.min(self.length * 2 - self.phase);
+            (travel * self.steps / self.length) as i32
+        };
         for &(number, _, _) in &self.switches {
             set(number, false);
         }
@@ -168,6 +178,42 @@ mod tests {
             .unwrap()
             .tick(false, |_, _| panic!("stationary"));
         assert_eq!(mechs.read(-1), 0);
+    }
+
+    #[test]
+    fn nonlinear_linkage_operates_both_thing_limit_switches() {
+        let mut mechs = Mechanisms::default();
+        for (n, v) in [
+            (1, 25),
+            (3, 175),
+            (4, 60),
+            (5, 5),
+            (10, 85),
+            (11, 59),
+            (12, 60),
+            (20, 84),
+            (21, 0),
+            (22, 1),
+            (0, 1),
+        ] {
+            mechs.write(n, v);
+        }
+        let mut sw = [false; 86];
+        for frame in 0..=350 {
+            mechs.active[0]
+                .as_mut()
+                .unwrap()
+                .tick(frame != 0, |n, v| sw[n as usize] = v);
+            if matches!(frame, 0 | 10 | 350) {
+                assert!(sw[84] && !sw[85]);
+            }
+            if frame == 175 {
+                assert!(sw[85] && !sw[84]);
+            }
+            if frame == 90 {
+                assert!(!sw[85] && !sw[84]);
+            }
+        }
     }
 
     #[test]

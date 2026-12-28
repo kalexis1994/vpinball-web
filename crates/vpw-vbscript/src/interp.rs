@@ -786,6 +786,12 @@ impl Interpreter {
 
             Expr::Member { base, name } => {
                 let obj = self.eval(base)?;
+                if let (Expr::Index { base: callee, .. }, Value::Object(host)) = (&**base, &obj)
+                    && let Expr::Member { name: method, .. } | Expr::WithMember { name: method } =
+                        &**callee
+                {
+                    return host.set_on_result(method, name, v);
+                }
                 self.set_member(&obj, name, &[], v)
             }
 

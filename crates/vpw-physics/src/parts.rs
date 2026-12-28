@@ -949,11 +949,12 @@ impl Kicker {
             return KickerHit::Passed;
         }
 
-        ball.vel = Vec3::ZERO;
-        ball.angular_momentum = Vec3::ZERO;
-        ball.pos.x = self.circle.center.x;
-        ball.pos.y = self.circle.center.y;
+        self.place_ball(ball, index)
+    }
 
+    // Kicker::DoCollide also takes this path for a freshly created ball,
+    // skipping the height/enable checks and the Hit event.
+    pub(crate) fn place_ball(&mut self, ball: &mut Ball, index: usize) -> KickerHit {
         if self.fall_through {
             // `kicker.cpp:1177`. Five units below the bottom of the hole, and
             // the original explains why it is not merely cosmetic: the height
@@ -966,15 +967,18 @@ impl Kicker {
             // moving the ball; here the event is queued and read a step later,
             // so a fall-through ball spends one millisecond under the
             // playfield. Nothing can reach it there and nothing draws it.
-            ball.pos.z = self.circle.z_low - ball.radius - 5.0;
+            ball.vel = Vec3::ZERO;
+            ball.angular_momentum = Vec3::ZERO;
+            ball.locked = false;
+            ball.pos = Vec3::new(
+                self.circle.center.x,
+                self.circle.center.y,
+                self.circle.z_low - ball.radius - 5.0,
+            );
             return KickerHit::FellThrough;
         }
 
-        ball.pos.z = self.circle.z_low + ball.radius;
-        ball.locked = true;
-        self.captured = Some(index);
-        self.last_captured_id = Some(ball.id);
-        self.inside |= 1u64 << (index.min(63));
+        self.hold(ball, index);
         KickerHit::Captured
     }
 

@@ -288,6 +288,13 @@ pub struct Game {
     profile: Profile,
 }
 
+#[cfg(all(windows, target_arch = "x86_64"))]
+impl Drop for Game {
+    fn drop(&mut self) {
+        self.machine().stop_native();
+    }
+}
+
 /// The part of the game the script's objects reach.
 ///
 /// It is behind an `Rc` because the host, every game item and the `Table1`
@@ -2247,6 +2254,28 @@ impl BallRefs {
 }
 
 impl Object for BallObject {
+    fn set_on_result(&self, method: &str, name: &str, value: Value) -> VbResult<()> {
+        // Legacy VPX tables tag the newly created ball inline. Keep the
+        // engine's unique ID (modern Ball::put_ID) without aborting Table_Init.
+        // Writes through stored references still obey the strict setter.
+        if name.eq_ignore_ascii_case("id")
+            && ["createball", "createsizedball", "createsizedballwithmass"]
+                .iter()
+                .any(|m| method.eq_ignore_ascii_case(m))
+        {
+            let requested = value.to_int()?;
+            if requested != self.id as i32 {
+                log::warn!(
+                    "ignoring legacy CreateBall ID {requested}, keeping {}",
+                    self.id
+                );
+            }
+            return Ok(());
+        }
+        let by_ref = value.is_object();
+        self.set(name, &[], value, by_ref)
+    }
+
     fn type_name(&self) -> &'static str {
         "IBall"
     }

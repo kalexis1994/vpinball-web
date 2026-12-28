@@ -19,6 +19,9 @@ vpw-ws = { version = "0.1.0", path = "../vpw-ws" }
 # decompression is exactly the kind of thing not to hand-roll.
 miniz_oxide = "0.8"
 
+[target.'cfg(windows)'.dependencies]
+libloading = "0.8"
+
 [dev-dependencies]
 serde_json = "1"
 pollster = "0.4"

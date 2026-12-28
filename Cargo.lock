@@ -2032,6 +2032,7 @@ version = "0.1.0"
 name = "vpw-game"
 version = "0.1.0"
 dependencies = [
+ "libloading",
  "log",
  "miniz_oxide",
  "pollster",

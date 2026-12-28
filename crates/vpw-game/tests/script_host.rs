@@ -281,6 +281,36 @@ fn a_trough_can_hold_the_next_ball_before_the_previous_unhit() {
 }
 
 #[test]
+fn inline_legacy_id_does_not_abort_initialization_or_freeze_a_drop_through_ball() {
+    use vpin::vpx::gameitem::{GameItemEnum, kicker::Kicker};
+    let mut table = vpin::vpx::VPX::default();
+    table.gameitems.push(GameItemEnum::Kicker(Kicker {
+        name: "DrainC".into(),
+        fall_through: true,
+        ..Default::default()
+    }));
+    let mut scene = vpw_table::geometry::extract(&table);
+    let mut game = Game::load(&table, &mut scene, Resources::new(Rc::new(NoLibraries))).unwrap();
+    game.script_mut()
+        .load(
+            r#"
+        DrainC.CreateSizedBallWithMass(25, 1.3).ID = 5
+        DrainC.CreateBall
+    "#,
+        )
+        .unwrap();
+    let engine = game.engine.borrow();
+    assert_eq!(engine.balls.len(), 2);
+    assert_ne!(engine.balls[0].id, 5);
+    assert_ne!(engine.balls[0].id, engine.balls[1].id);
+    for b in &engine.balls {
+        assert!(!b.locked);
+        assert_eq!(b.pos.z, -b.radius - 5.0);
+        assert_eq!(b.vel.length_squared(), 0.0);
+    }
+}
+
+#[test]
 fn ball_handles_survive_compaction_but_never_retarget_a_destroyed_ball() {
     use vpin::vpx::gameitem::{GameItemEnum, kicker::Kicker};
     let mut table = vpin::vpx::VPX::default();

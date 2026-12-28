@@ -1,4 +1,8 @@
-"""Run independent seeded VPX/ROM sessions at full CPU speed, without a display."""
+"""Run independent seeded VPX/ROM sessions at full CPU speed, without a display.
+
+On x64 Windows, set VPW_PINMAME_DLL to the absolute path of a trusted
+libpinmame build for WPC-S, WPC-95 and SAM. See tools/autoplay.md.
+"""
 
 import argparse
 from collections import Counter

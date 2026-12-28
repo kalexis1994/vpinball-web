@@ -391,6 +391,39 @@ fn simulated_time_advances_at_2_mhz() {
 }
 
 #[test]
+fn fliptronics_uses_active_low_switches_and_output_coils() {
+    let mut board = Wpc::new();
+    board.set_switch(112, true);
+    board.set_switch(118, true);
+    board.reset();
+    let a = &mut board.bus.asic;
+    assert_eq!(a.read(r::FLIPPERS), 0x7d);
+    assert!(!a.solenoid_fired(45));
+    a.write(r::FLIPPERS, 0x7e);
+    assert!(a.solenoid_fired(45) && a.solenoid_fired(36));
+    assert!(!a.solenoid_fired(46));
+    assert!(a.switch_closed(112));
+    assert!(!a.switch_closed(11));
+}
+
+#[test]
+fn silent_wpcs_signals_boot_and_version_without_echoing_commands() {
+    let mut board = machine(0x8_0000);
+    board.bus.asic.write(r::SND_CTRL, 0);
+    board.run_cycles(1_900_000);
+    assert_eq!(board.bus.asic.read(r::SND_CTRL), 0);
+    board.run_cycles(110_000);
+    assert_eq!(board.bus.asic.read(r::SND_CTRL), 1);
+    assert_eq!(board.bus.asic.read(r::SND_DATA), 1);
+    assert_eq!(board.bus.asic.read(r::SND_CTRL), 0);
+    board.bus.asic.write(r::SND_DATA, 0x5f);
+    board.run_cycles(21_000);
+    assert_eq!(board.bus.asic.read(r::SND_CTRL), 1);
+    assert_eq!(board.bus.asic.read(r::SND_DATA), 1);
+    assert_eq!(board.bus.asic.register(r::SND_DATA), 0x5f);
+}
+
+#[test]
 fn t2_cabinet_contacts_drive_the_cpu_and_flipper_relay() {
     let mut board = Wpc::new();
     board.bus.asic.set_flipper_matrix(12, 11);

@@ -4,6 +4,9 @@ use super::{
 };
 use std::time::Instant;
 
+mod serve;
+use serve::Serve;
+
 struct Inputs(u64);
 impl Inputs {
     fn next(&mut self, bound: u32) -> u32 {
@@ -135,6 +138,7 @@ pub(super) fn play(
     let mut last_coils = 0u32;
     let mut first_pulses = [None::<u32>; 32];
     let mut first_upper_half = None;
+    let mut serve = set.as_deref().and_then(Serve::for_rom);
     let mut attempts = 1;
     let mut motion_ticks = 0u32;
     let mut first_motion = None;
@@ -255,6 +259,13 @@ pub(super) fn play(
         let coils = game.machine().solenoids_active();
         if t >= start_at {
             let mut rising = coils & !last_coils;
+            if let Some(serve) = &mut serve {
+                serve.observe(
+                    ticks,
+                    rising,
+                    game.machine().switch_closed(serve.shooter_switch),
+                );
+            }
             while rising != 0 {
                 first_pulses[rising.trailing_zeros() as usize].get_or_insert(ticks);
                 rising &= rising - 1;
@@ -271,6 +282,9 @@ pub(super) fn play(
                 // Separate playfield travel from shuffling balls in a trough.
                 if b.pos.y < mid_y {
                     first_upper_half.get_or_insert(ticks);
+                    if let Some(serve) = &mut serve {
+                        serve.observe_travel(ticks);
+                    }
                 }
             }
         }
@@ -324,7 +338,9 @@ pub(super) fn play(
         || (!script_only && (!game.machine().is_running() || changes == 0))
     {
         "failed"
-    } else if !is_t2 && motion_ticks == 0 {
+    } else if !is_t2
+        && (motion_ticks == 0 || serve.as_ref().is_some_and(|s| s.shooter_ms.is_none()))
+    {
         "timeout"
     } else if !is_t2 {
         "unverified"
@@ -336,7 +352,7 @@ pub(super) fn play(
         "timeout"
     };
     Ok(
-        json!({"first_upper_half":first_upper_half,"first_pulses":first_pulses,"status":status,"seed":seed,"loaded_set":set,"rom_requests":*dirs.requests.borrow(),
+        json!({"serve":serve.map(|s|s.report()),"first_upper_half":first_upper_half,"first_pulses":first_pulses,"status":status,"seed":seed,"loaded_set":set,"rom_requests":*dirs.requests.borrow(),
         "physics_profile":game.engine.borrow().physics_profile().label(),"file_physics_profile":original.label(),
         "ticks":ticks,"wall_seconds":elapsed,"load_seconds":boot,"max_balls":max_balls,"output_changes":changes,
         "last_movement":last_movement,"recent":recent,"switch_closures_20ms":edges.as_slice(),"flips":flips,"inputs":input_log,"t2":is_t2.then(||json!({"credit":state.credit,"started":state.started,"served":state.served,"over":state.over,"score":state.score})),

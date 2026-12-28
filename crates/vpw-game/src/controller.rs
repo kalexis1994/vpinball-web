@@ -118,9 +118,9 @@ fn solenoid_numbers() -> impl Iterator<Item = u8> {
         .chain(FLIPPER_SOLENOIDS)
 }
 
-/// The three outputs of a Whitestar expander board, when a game has one.
-/// Always off on a machine without it, which costs three booleans.
-const AUX_SOLENOIDS: std::ops::RangeInclusive<u8> = 33..=35;
+/// Whitestar expander outputs and the four upper Fliptronics coils.
+const AUX_SOLENOIDS: std::ops::RangeInclusive<u8> = 33..=36;
+const TRACKED_SOLENOIDS: usize = SOLENOIDS + 4 + 4;
 
 /// The flipper solenoids, which come after the driver outputs.
 const FLIPPER_SOLENOIDS: std::ops::RangeInclusive<u8> = 45..=48;
@@ -180,6 +180,8 @@ fn lamp_number(i: usize) -> u8 {
 const GTS80_SELF_TEST: i32 = 7;
 
 enum Hardware {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    Pinmame(Box<pinmame::Board>),
     Wpc(Box<vpw_wpc::Wpc>),
     S11(Box<System11>),
     Whitestar(Box<vpw_ws::Whitestar>),
@@ -190,6 +192,8 @@ enum Hardware {
 impl Hardware {
     fn run_seconds(&mut self, seconds: f64) {
         match self {
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            Self::Pinmame(b) => b.advance(seconds),
             Self::Wpc(b) => {
                 b.run_seconds(seconds);
             }
@@ -205,6 +209,8 @@ impl Hardware {
 
     fn drain_audio(&mut self) -> Vec<f32> {
         match self {
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            Self::Pinmame(_) => Vec::new(),
             Self::Wpc(_) => Vec::new(),
             Self::S11(b) => b.drain_audio(),
             // The Whitestar's sound board is a processor of its own, running
@@ -217,6 +223,8 @@ impl Hardware {
 
     fn sound_stats(&self) -> (bool, u64) {
         match self {
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            Self::Pinmame(_) => (false, 0),
             Self::Wpc(_) => (false, 0),
             // A System 11 makes its own sound on the same board, so there is
             // never a separate one to be missing.
@@ -228,6 +236,8 @@ impl Hardware {
 
     fn cmos(&self) -> Vec<u8> {
         match self {
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            Self::Pinmame(_) => Vec::new(),
             Self::Wpc(b) => b.bus.nvram().to_vec(),
             Self::S11(b) => b.cmos().to_vec(),
             Self::Whitestar(b) => b.board.ram().to_vec(),
@@ -237,6 +247,8 @@ impl Hardware {
 
     fn lamp_lit(&self, number: u8) -> bool {
         match self {
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            Self::Pinmame(b) => b.lamp(number),
             Self::Wpc(b) => b.lamp_lit(number),
             Self::S11(b) => b.lamp_lit(number),
             Self::Whitestar(b) => b.board.lamps.is_lit(number),
@@ -246,6 +258,8 @@ impl Hardware {
 
     fn lamp_level(&self, number: u8) -> f32 {
         match self {
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            Self::Pinmame(b) => u8::from(b.lamp(number)) as f32,
             Self::Wpc(b) => u8::from(b.lamp_lit(number)) as f32,
             Self::S11(b) => b.board.lamps.level(number),
             // No filament model here yet. System 11's is worth bringing over —
@@ -265,6 +279,8 @@ impl Hardware {
     /// negative one means, and each answers for itself. See [`Hardware::door`].
     fn switch_closed(&self, number: i32) -> bool {
         match self {
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            Self::Pinmame(b) => b.switch(number),
             Self::Wpc(b) => u8::try_from(number).is_ok_and(|n| b.bus.asic.switch_closed(n)),
             Self::S11(b) => u8::try_from(number).is_ok_and(|n| b.switch_closed(n)),
             Self::Whitestar(b) => b.board.switches.is_closed(number),
@@ -274,6 +290,8 @@ impl Hardware {
 
     fn set_switch(&mut self, number: i32, closed: bool) -> bool {
         match self {
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            Self::Pinmame(b) => b.set(number, closed),
             Self::Wpc(b) => u8::try_from(number).is_ok_and(|n| b.set_switch(n, closed)),
             Self::S11(b) => u8::try_from(number).is_ok_and(|n| b.set_switch(n, closed)),
             Self::Whitestar(b) => b.board.switches.set(number, closed),
@@ -300,6 +318,8 @@ impl Hardware {
     /// on this board.
     fn door(&self, number: i32) -> Option<Door> {
         match self {
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            Self::Pinmame(_) => None,
             Self::Wpc(_) => None,
             Self::S11(_) => Door::of(number),
             Self::Whitestar(_) => None,
@@ -312,6 +332,8 @@ impl Hardware {
 
     fn solenoids_active(&self) -> u32 {
         match self {
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            Self::Pinmame(b) => (1..=32).fold(0, |s, n| s | ((b.coil(n) as u32) << (n - 1))),
             Self::Wpc(b) => b.bus.asic.solenoids(),
             Self::S11(b) => b.solenoids_active(),
             Self::Whitestar(b) => b.board.solenoids.live(),
@@ -321,6 +343,8 @@ impl Hardware {
 
     fn solenoid_fired(&self, number: u8) -> bool {
         match self {
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            Self::Pinmame(b) => b.coil(number),
             Self::Wpc(b) => b.bus.asic.solenoid_fired(number),
             Self::S11(b) => b.solenoid_fired(number),
             Self::Whitestar(b) => b.board.solenoids.is_on(number),
@@ -332,6 +356,8 @@ impl Hardware {
     /// wires its own way.
     fn diagnostic_up(&self) -> bool {
         match self {
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            Self::Pinmame(b) => b.switch(if b.sam { -1 } else { 7 }),
             Self::Wpc(b) => b.bus.asic.switch_closed(7),
             Self::S11(b) => b.board.diagnostic_up,
             // A Whitestar's are switches with numbers, not board inputs of
@@ -344,6 +370,8 @@ impl Hardware {
 
     fn diagnostic_advance(&self) -> bool {
         match self {
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            Self::Pinmame(b) => b.switch(if b.sam { 0 } else { 8 }),
             Self::Wpc(b) => b.bus.asic.switch_closed(8),
             Self::S11(b) => b.board.diagnostic_advance,
             Self::Whitestar(b) => b.board.switches.is_closed(vpw_ws::io::SW_BLACK),
@@ -365,6 +393,10 @@ impl Hardware {
     /// ```
     fn set_diagnostic_up(&mut self, closed: bool) {
         match self {
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            Self::Pinmame(b) => {
+                b.set(if b.sam { -1 } else { 7 }, closed);
+            }
             Self::Wpc(b) => {
                 b.set_switch(7, closed);
             }
@@ -381,6 +413,10 @@ impl Hardware {
     /// [`Hardware::set_diagnostic_up`] for the layout.
     fn set_diagnostic_advance(&mut self, closed: bool) {
         match self {
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            Self::Pinmame(b) => {
+                b.set(if b.sam { 0 } else { 8 }, closed);
+            }
             Self::Wpc(b) => {
                 b.set_switch(8, closed);
             }
@@ -400,6 +436,8 @@ impl Hardware {
     /// to report.
     fn gi(&self) -> Vec<f32> {
         match self {
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            Self::Pinmame(b) => b.gi(),
             Self::Wpc(b) => (0..5)
                 .map(|i| ((b.bus.asic.register(vpw_wpc::registers::GILAMPS) >> i) & 1) as f32)
                 .collect(),
@@ -414,6 +452,8 @@ impl Hardware {
     /// The dot matrix, one byte per dot from 0 to 255, if there is one.
     fn dmd(&self) -> Option<Vec<u8>> {
         match self {
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            Self::Pinmame(b) => Some(b.dmd()),
             Self::Wpc(b) => Some(b.bus.dmd.luminance()),
             Self::S11(_) => None,
             // The filtered picture, not the raw pair of bits: a viewer wants
@@ -425,6 +465,8 @@ impl Hardware {
 
     fn segments(&self) -> Vec<u16> {
         match self {
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            Self::Pinmame(_) => Vec::new(),
             Self::Wpc(_) => Vec::new(),
             Self::S11(b) => b.segments(),
             Self::Gts80(b) => b.segments(),
@@ -451,7 +493,7 @@ pub struct Machine {
     /// The segments each display digit had the last time the script asked. See
     /// [`Machine::changed_leds`].
     seen_segments: RefCell<[u16; SEGMENTS]>,
-    seen_solenoids: RefCell<[u8; SOLENOIDS + 7]>,
+    seen_solenoids: RefCell<[u8; TRACKED_SOLENOIDS]>,
     /// What the general illumination looked like when the script last asked.
     seen_gi: RefCell<Vec<u8>>,
     /// Board time owed, in seconds. The board runs at 1 MHz and the game loop
@@ -460,6 +502,8 @@ pub struct Machine {
 }
 
 mod mech;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod pinmame;
 
 impl Machine {
     pub fn new() -> Self {
@@ -469,7 +513,7 @@ impl Machine {
             running: Cell::new(false),
             seen_lamps: RefCell::new([0; LAMPS]),
             seen_segments: RefCell::new([0; SEGMENTS]),
-            seen_solenoids: RefCell::new([0; SOLENOIDS + 7]),
+            seen_solenoids: RefCell::new([0; TRACKED_SOLENOIDS]),
             seen_gi: RefCell::new(Vec::new()),
             mechanisms: RefCell::default(),
             owed: Cell::new(0.0),
@@ -478,7 +522,20 @@ impl Machine {
 
     /// Whether a ROM is loaded and running.
     pub fn is_running(&self) -> bool {
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        if let Hardware::Pinmame(board) = &*self.board.borrow() {
+            return !board.stalled;
+        }
         self.running.get()
+    }
+
+    // Script reference cycles may retain a Machine after the player exits.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    pub(crate) fn stop_native(&self) {
+        if matches!(*self.board.borrow(), Hardware::Pinmame(_)) {
+            self.running.set(false);
+            *self.board.borrow_mut() = Hardware::S11(Box::new(System11::new()));
+        }
     }
 
     /// The set that is loaded.
@@ -497,7 +554,8 @@ impl Machine {
         // error — most Whitestar zips are self-describing, and
         // `vpw_ws::games::detect` reads them by their own shape.
         enum Which {
-            Terminator2,
+            Native(&'static str),
+            Wpc(&'static str, &'static [(u8, u8)]),
             S11(vpw_s11::games::Game),
             Whitestar(vpw_ws::games::Game),
             Detect,
@@ -507,7 +565,16 @@ impl Machine {
         } else if let Some(game) = vpw_ws::games::find(set) {
             Which::Whitestar(game)
         } else if set.eq_ignore_ascii_case("t2_l8") {
-            Which::Terminator2
+            Which::Wpc("t2_l8.rom", &[(3, 0x02)])
+        } else if set.eq_ignore_ascii_case("taf_l7") {
+            Which::Wpc("addam_l7.rom", &[(5, 0x7c), (8, 0x18)])
+        } else if set.eq_ignore_ascii_case("tz_94h") {
+            Which::Wpc("tz_94h.rom", &[(7, 0x3f), (8, 0x7f)])
+        } else if let Some(name) = ["twenty4_150", "tom_14hb", "afm_113b", "mm_109b"]
+            .into_iter()
+            .find(|n| set.eq_ignore_ascii_case(n))
+        {
+            Which::Native(name)
         } else if include_str!("../../vpw-wpc/tests/data/rom_sets.tsv")
             .lines()
             .filter_map(|line| line.split_once('\t'))
@@ -531,16 +598,29 @@ impl Machine {
             (_, Err(e)) => return Err(e),
         };
         match which {
-            Which::Terminator2 => {
-                let image = pick(&images, "t2_l8.rom").ok_or("t2_l8.rom missing from ZIP")?;
+            Which::Native(name) => {
+                #[cfg(all(windows, target_arch = "x86_64"))]
+                {
+                    if cmos.is_some() {
+                        return Err("native probe requires a fresh boot".into());
+                    }
+                    *self.board.borrow_mut() =
+                        Hardware::Pinmame(Box::new(pinmame::Board::open(name, zip)?));
+                }
+                #[cfg(not(all(windows, target_arch = "x86_64")))]
+                return Err(format!("{name} needs the Windows PinMAME backend"));
+            }
+            Which::Wpc(name, inverted) => {
+                let image =
+                    pick(&images, name).ok_or_else(|| format!("{name} missing from ZIP"))?;
                 if image.len() != 0x80000 {
-                    return Err("invalid size for t2_l8.rom".into());
+                    return Err(format!("invalid size for {name}"));
                 }
                 let mut board = vpw_wpc::Wpc::new();
                 board.load_rom(image).map_err(|e| e.to_string())?;
                 if let Some(saved) = cmos {
                     if saved.len() != board.bus.nvram().len() {
-                        return Err("invalid T2 NVRAM size".into());
+                        return Err(format!("invalid {set} NVRAM size"));
                     }
                     board.bus.nvram_mut().copy_from_slice(saved);
                 } else {
@@ -550,8 +630,17 @@ impl Machine {
                     board.run_seconds(5.0);
                 }
                 board.reset();
-                board.bus.asic.set_normally_closed(32);
-                board.bus.asic.set_flipper_matrix(12, 11);
+                // PinMAME core_tGameData uses column 0 for the coin door.
+                for &(col, mask) in inverted {
+                    for bit in 0..8 {
+                        if mask & (1 << bit) != 0 {
+                            board.bus.asic.set_normally_closed(col * 10 + bit + 1);
+                        }
+                    }
+                }
+                if set.eq_ignore_ascii_case("t2_l8") {
+                    board.bus.asic.set_flipper_matrix(12, 11);
+                }
                 *self.board.borrow_mut() = Hardware::Wpc(Box::new(board));
             }
             Which::S11(game) => {
@@ -587,7 +676,7 @@ impl Machine {
         self.running.set(true);
         self.owed.set(0.0);
         *self.seen_lamps.borrow_mut() = [0; LAMPS];
-        *self.seen_solenoids.borrow_mut() = [0; SOLENOIDS + 7];
+        *self.seen_solenoids.borrow_mut() = [0; TRACKED_SOLENOIDS];
         *self.seen_segments.borrow_mut() = [0; SEGMENTS];
         self.seen_gi.borrow_mut().clear();
         Ok(())
@@ -799,6 +888,8 @@ impl Machine {
             }
             // A Whitestar has no PIAs at all. Nothing to report and nothing
             // that reads this cares which board it is talking to.
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            Hardware::Pinmame(_) => (0, 0),
             Hardware::Wpc(_) | Hardware::Whitestar(_) | Hardware::Gts80(_) => (0, 0),
         }
     }
@@ -823,6 +914,16 @@ impl Machine {
             // Twelve latches of four rather than eight columns of eight, so
             // the first eight go across and the rest are not shown. What reads
             // this is the diagnostic view, which was drawn for a System 11.
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            Hardware::Pinmame(b) => std::array::from_fn(|c| {
+                (0..8).fold(0, |bits, r| {
+                    bits | (u8::from(b.lamp(if b.sam {
+                        c as u8 * 8 + r + 1
+                    } else {
+                        c as u8 * 10 + r + 11
+                    })) << r)
+                })
+            }),
             Hardware::Wpc(b) => b.bus.asic.lamp_columns(),
             Hardware::Gts80(b) => {
                 let l = &b.mem.io.lamps;
@@ -836,6 +937,8 @@ impl Machine {
         match &*self.board.borrow() {
             Hardware::S11(b) => b.board.lamp_drive(),
             Hardware::Whitestar(b) => ((b.board.lamps.column() & 0xff) as u8, b.board.lamps.rows()),
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            Hardware::Pinmame(_) => (0, 0),
             Hardware::Wpc(b) => (
                 b.bus.asic.register(vpw_wpc::registers::LAMPCOLUMN),
                 b.bus.asic.register(vpw_wpc::registers::LAMPROW),
@@ -904,6 +1007,8 @@ impl Machine {
             // A Whitestar drives all thirty-two of its coils directly; there is
             // no special bank and nothing to enable. Nor does a System 80,
             // whose nine coils are two enabled banks and a spare pin.
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            Hardware::Pinmame(_) => false,
             Hardware::Wpc(_) | Hardware::Whitestar(_) | Hardware::Gts80(_) => false,
         }
     }
@@ -930,6 +1035,8 @@ impl Machine {
             // And a System 80 has the plainest wire of the three: the game-on
             // relay, latch zero of the lamp board, which drops between balls
             // and on a tilt and takes the flippers with it.
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            Hardware::Pinmame(b) => b.coil(if b.sam { 33 } else { 31 }),
             Hardware::Wpc(b) => b.bus.asic.solenoid_fired(31),
             Hardware::Gts80(b) => b.mem.io.game_on(),
         }
@@ -987,6 +1094,8 @@ impl Machine {
         match &*b {
             Hardware::S11(b) => (b.upper_display(), b.lower_display()),
             // The dot matrix is a board of its own and is not here yet.
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            Hardware::Pinmame(_) => (String::new(), String::new()),
             Hardware::Wpc(_) | Hardware::Whitestar(_) => (String::new(), String::new()),
             // On a System 80 or 80A, two banks of sixteen: players one and two
             // on top, three and four below, with the ball-and-credit strip a
@@ -1036,6 +1145,8 @@ impl Machine {
         match &*self.board.borrow() {
             Hardware::S11(b) => b.board.sound_latch(),
             Hardware::Whitestar(b) => b.board.sound_latch,
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            Hardware::Pinmame(_) => 0,
             Hardware::Wpc(b) => b.bus.asic.register(vpw_wpc::registers::SND_DATA),
             Hardware::Gts80(b) => b.mem.io.sound_command,
         }
@@ -1090,8 +1201,20 @@ impl Machine {
         // vp_getChangedLamps calls m2lamp with a one-based column. Gottlieb
         // subtracts one column, so its first output is lamp 0 (Game On).
         let gottlieb = matches!(&*board, Hardware::Gts80(_));
+        let wpc = matches!(&*board, Hardware::Wpc(_));
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        let wpc = wpc || matches!(&*board, Hardware::Pinmame(b) if !b.sam);
         for i in 0..LAMPS {
-            let number = if gottlieb { i as u8 } else { lamp_number(i) };
+            let number = if gottlieb {
+                i as u8
+            } else if wpc {
+                if i >= 64 {
+                    break;
+                }
+                (i / 8 * 10 + 11 + i % 8) as u8
+            } else {
+                lamp_number(i)
+            };
             let now = if scaled {
                 output_byte(board.lamp_level(number))
             } else {

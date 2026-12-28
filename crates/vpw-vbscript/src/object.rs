@@ -50,6 +50,13 @@ pub trait Object {
         Err(Error::no_such_member(name))
     }
 
+    /// Property assignment directly on a call result, e.g. factory.NewItem().Name.
+    fn set_on_result(&self, method: &str, name: &str, value: Value) -> Result<()> {
+        let _ = method;
+        let by_ref = value.is_object();
+        self.set(name, &[], value, by_ref)
+    }
+
     /// Calls a method.
     ///
     /// The default forwards to [`Object::get`], because for most hosts a method

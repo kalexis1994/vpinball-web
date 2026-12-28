@@ -120,6 +120,9 @@ pub struct Asic {
     /// Each source drives the 6809 FIRQ line until its own acknowledge.
     timer_firq_pending: bool,
     timer_cycles_left: u32,
+    sound_cycles_left: u32,
+    sound_ready: bool,
+    sound_reply: u8,
     dmd_firq_pending: bool,
     /// State of the zero crossing.
     zero_cross: bool,
@@ -137,6 +140,7 @@ impl Asic {
         // Wait for a programmed scanline. Alphanumeric games share the
         // ASIC and never program a DMD interrupt.
         data[r::DMD_FIRQLINE] = 0xff;
+        data[r::FLIPPERS] = 0xff; // active-low coils
         Self {
             data,
             switches: [0; SWITCH_COLUMNS],
@@ -152,6 +156,9 @@ impl Asic {
             irq_pending: false,
             timer_firq_pending: false,
             timer_cycles_left: 0,
+            sound_cycles_left: crate::CPU_CLOCK_HZ,
+            sound_ready: false,
+            sound_reply: 0,
             dmd_firq_pending: false,
             zero_cross: false,
         }
@@ -160,7 +167,9 @@ impl Asic {
     pub fn reset(&mut self) {
         let (switches, coin_door, dips) = (self.switches, self.coin_door, self.dip_switches);
         let wiring = (self.inverted, self.flipper_matrix);
+        let flippers = self.flipper_switches;
         *self = Self::new();
+        self.flipper_switches = flippers;
         (self.inverted, self.flipper_matrix) = wiring;
         self.switches = switches;
         self.coin_door = coin_door;
@@ -179,6 +188,13 @@ impl Asic {
             r::SWCOINDOOR => self.coin_door,
             r::SWROWREAD => self.switch_rows(self.data[r::SWCOLSELECT]),
             r::DIPSWITCH => self.dip_switches,
+            // WPCS without an audio CPU (PinMAME wmssnd.c, wpcsoff_*).
+            // The reply latch and the command latch are independent.
+            r::SND_CTRL => u8::from(self.sound_ready),
+            r::SND_DATA => {
+                self.sound_ready = false;
+                self.sound_reply
+            }
 
             // The shift accelerator. The CPU leaves an address and a bit
             // number, and the chip gives back the already shifted address and
@@ -230,6 +246,11 @@ impl Asic {
             r::SOLENOID2 => self.set_solenoid_group(0, value),
             r::SOLENOID3 => self.set_solenoid_group(16, value),
             r::SOLENOID4 => self.set_solenoid_group(8, value),
+            r::SND_CTRL => {
+                self.sound_ready = false;
+                self.sound_cycles_left = crate::CPU_CLOCK_HZ;
+            }
+            r::SND_DATA if value == 0x5f => self.sound_cycles_left = crate::CPU_CLOCK_HZ / 100,
 
             r::ZC_IRQ_ACK => {
                 // Bit 7 acknowledges the periodic interrupt.
@@ -275,6 +296,13 @@ impl Asic {
     }
 
     pub(crate) fn advance_timer(&mut self, cycles: u32) {
+        if self.sound_cycles_left != 0 {
+            self.sound_cycles_left = self.sound_cycles_left.saturating_sub(cycles);
+            if self.sound_cycles_left == 0 {
+                self.sound_reply = 1;
+                self.sound_ready = true;
+            }
+        }
         if self.timer_cycles_left != 0 {
             self.timer_cycles_left = self.timer_cycles_left.saturating_sub(cycles);
             if self.timer_cycles_left == 0 {
@@ -321,6 +349,10 @@ impl Asic {
             1..=32 => self.solenoids() & (1 << (number - 1)) != 0,
             45..=48 if self.flipper_matrix.is_some() => {
                 self.solenoid_fired(31) && self.switch_closed(if number < 47 { 112 } else { 114 })
+            }
+            45..=48 => !self.data[r::FLIPPERS] & (1 << (number - 45)) != 0,
+            33..=36 if self.flipper_matrix.is_none() => {
+                !self.data[r::FLIPPERS] & (1 << (number - 29)) != 0
             }
             _ => false,
         }
@@ -375,6 +407,11 @@ impl Asic {
             return true;
         }
         let number = self.matrix_switch(number);
+        if (111..=118).contains(&number) {
+            let mask = 1 << (number - 111);
+            self.flipper_switches = (self.flipper_switches & !mask) | if closed { mask } else { 0 };
+            return true;
+        }
         let Some((column, mask)) = matrix_position(number) else {
             return false;
         };
@@ -391,6 +428,9 @@ impl Asic {
             return self.coin_door & (1 << (number - 1)) != 0;
         }
         let number = self.matrix_switch(number);
+        if (111..=118).contains(&number) {
+            return self.flipper_switches & (1 << (number - 111)) != 0;
+        }
         matrix_position(number).is_some_and(|(column, mask)| self.switches[column] & mask != 0)
     }
 

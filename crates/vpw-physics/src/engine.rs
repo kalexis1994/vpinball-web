@@ -452,7 +452,7 @@ impl Engine {
             return;
         }
         if let Some(b) = self.balls.get_mut(ball) {
-            k.hold(b, ball);
+            k.place_ball(b, ball);
         }
     }
 
