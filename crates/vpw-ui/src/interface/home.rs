@@ -8,7 +8,7 @@ use vpw_math::Vec2;
 
 pub(super) fn draw(p: &mut Page, m: &Model) {
     let size = p.frame.size;
-    let wide = size.x >= 560. && size.x > 1.48 * size.y;
+    let wide = size.x >= 560. && size.x > 1.24 * size.y;
     let scale = if wide {
         (size.y / 448.).min(1.25)
     } else {
@@ -28,15 +28,10 @@ pub(super) fn draw(p: &mut Page, m: &Model) {
         0.,
         NIGHT,
     );
-    let sky = Rect::new(0., 0., size.x, hero);
-    if wide {
-        widgets::wide_horizon(&mut p.frame, sky);
-    } else {
-        widgets::horizon(&mut p.frame, sky, 0.);
-    }
+    widgets::cabinet(&mut p.frame, Rect::new(0., 0., size.x, hero), wide);
     let center = if wide { size.x * 0.30 } else { size.x / 2. };
     let logo_width = if wide { size.x * 0.48 } else { size.x * 0.90 };
-    let logo_y = hero * if wide { 0.28 } else { 0.245 };
+    let logo_y = hero * if wide { 0.244 } else { 0.215 };
     let em = (logo_width / 5.5).min(116. * scale).min(hero * 0.22);
     let mark = Rect::new(
         center - 60. * scale,
@@ -109,75 +104,77 @@ pub(super) fn draw(p: &mut Page, m: &Model) {
         ("settings", "Settings", "Controls, picture and sound".into()),
     ];
     for (i, (id, title, detail)) in entries.into_iter().enumerate() {
-        let b = Rect::new(x, y + i as f32 * (h + 12. * scale), w, h);
-        let hover = if p.focus.is_empty() {
-            if count == 0 { "content" } else { "play" }
-        } else {
-            &p.focus
-        };
-        if hover == id && p.focus.is_empty() {
-            p.primary = Some(id);
-        }
-        let state = if hover == id {
-            State::Focused
-        } else {
-            State::Idle
-        };
-        widgets::button(&mut p.frame, b, state);
-        let mid = b.origin.y + h / 2.;
-        let accent = if state == State::Focused {
-            NIGHT
-        } else {
-            [ICE, SUN, MINT][i]
-        };
-        p.frame.text(
-            &format!("0{}", i + 1),
-            Vec2::new(x + 29. * scale, mid),
-            true,
-            15. * scale,
-            38. * scale,
-            accent,
-        );
-        p.frame.fill(
-            Rect::new(x + 54. * scale, mid - 16. * scale, 1.5 * scale, 32. * scale),
-            0.,
-            accent,
-        );
-        let left = x + 71. * scale;
-        let available = w - 112. * scale;
-        p.frame.text(
-            title,
-            Vec2::new(left, mid - 10. * scale),
-            false,
-            21. * scale,
-            available,
-            state.ink(),
-        );
-        p.frame.text(
-            &detail,
-            Vec2::new(left, mid + 13. * scale),
-            false,
-            12. * scale,
-            available,
-            if state == State::Focused {
+        p.stagger(|p| {
+            let b = Rect::new(x, y + i as f32 * (h + 12. * scale), w, h);
+            let hover = if p.focus.is_empty() {
+                if count == 0 { "content" } else { "play" }
+            } else {
+                &p.focus
+            };
+            if hover == id && p.focus.is_empty() {
+                p.primary = Some(id.into());
+            }
+            let state = if hover == id {
+                State::Focused
+            } else {
+                State::Idle
+            };
+            widgets::button(&mut p.frame, b, state);
+            let mid = b.origin.y + h / 2.;
+            let accent = if state == State::Focused {
                 NIGHT
             } else {
-                MUTED
-            },
-        );
-        p.frame
-            .fill(
-                Rect::new(
-                    x + w - 31. * scale,
-                    mid - 7. * scale,
-                    11. * scale,
-                    14. * scale,
-                ),
+                [ICE, SUN, MINT][i]
+            };
+            p.frame.text(
+                &format!("0{}", i + 1),
+                Vec2::new(x + 29. * scale, mid),
+                true,
+                15. * scale,
+                38. * scale,
+                accent,
+            );
+            p.frame.fill(
+                Rect::new(x + 54. * scale, mid - 16. * scale, 1.5 * scale, 32. * scale),
                 0.,
                 accent,
-            )
-            .finish = Finish::Triangle;
-        p.node(id, &format!("{title} · {detail}"), "button", b);
+            );
+            let left = x + 71. * scale;
+            let available = w - 112. * scale;
+            p.frame.text(
+                title,
+                Vec2::new(left, mid - 10. * scale),
+                false,
+                21. * scale,
+                available,
+                state.ink(),
+            );
+            p.frame.text(
+                &detail,
+                Vec2::new(left, mid + 13. * scale),
+                false,
+                12. * scale,
+                available,
+                if state == State::Focused {
+                    NIGHT
+                } else {
+                    MUTED
+                },
+            );
+            p.frame
+                .fill(
+                    Rect::new(
+                        x + w - 31. * scale,
+                        mid - 7. * scale,
+                        11. * scale,
+                        14. * scale,
+                    ),
+                    0.,
+                    accent,
+                )
+                .finish = Finish::Triangle;
+            p.node(id, &format!("{title} · {detail}"), "button", b);
+        });
     }
     if m.update {
         p.button(

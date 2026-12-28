@@ -65,37 +65,18 @@ pub fn title(frame: &mut Frame, text: &str, anchor: Vec2, em: f32, width: f32) {
     }
 }
 
-pub fn horizon(frame: &mut Frame, b: Rect, cut: f32) {
-    draw_horizon(frame, b, cut, Finish::Horizon);
+pub fn cabinet_trim(frame: &mut Frame, b: Rect, cut: f32) {
+    let panel = frame.fill(b, 0., PAPER);
+    panel.finish = Finish::CabinetTrim;
+    panel.cut = cut;
 }
 
-pub fn wide_horizon(frame: &mut Frame, b: Rect) {
-    draw_horizon(frame, b, 0., Finish::WideHorizon);
-}
-
-fn draw_horizon(frame: &mut Frame, b: Rect, cut: f32, finish: Finish) {
-    let sky = frame.fill(b, 0., PAPER);
-    sky.finish = finish;
-    sky.cut = cut;
-    for (u, v, k) in [
-        (0.11, 0.32, 0.24),
-        (0.85, 0.22, 0.33),
-        (0.29, 0.16, 0.16),
-        (0.94, 0.54, 0.17),
-    ] {
-        let d = b.size.y * k;
-        let center = b.origin + b.size * Vec2::new(u, v);
-        frame
-            .fill(
-                Rect {
-                    origin: center - d * 0.5,
-                    size: Vec2::splat(d),
-                },
-                0.,
-                PAPER,
-            )
-            .finish = Finish::Star;
-    }
+pub fn cabinet(frame: &mut Frame, b: Rect, wide: bool) {
+    frame.fill(b, 0., PAPER).finish = if wide {
+        Finish::WideCabinet
+    } else {
+        Finish::Cabinet
+    };
 }
 
 pub fn button(frame: &mut Frame, b: Rect, state: State) {

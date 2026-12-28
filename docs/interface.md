@@ -18,7 +18,7 @@ The implementation here is independent and has no build dependency on that check
 | `ui-core` parses XML, computes flex and grid layouts with Taffy, retains state and routes focus and capture. | `vpw-ui::interface` retains screen state and rebuilds logical rectangles, semantics and paint commands together. Small Rust functions implement the layouts of the current screens. |
 | `game-ui` embeds authored screens and connects signals to game actions. | `Runtime::dispatch` accepts input and data events and returns a semantic snapshot and optional host effect. Each feature has its own module. |
 | `ui-render` batches ordered primitives and uses cosmic-text and swash for text. | `vpw-render::ui` draws instanced quads with premultiplied alpha and an embedded glyph atlas. Logical pixels are independent of surface resolution. |
-| `ui-assets` prepares assets offline. | `tools/bake_ui_font.py` generates Orbitron coverage and metrics. The renderer generates chrome, mountains, stars and perspective lines procedurally. |
+| `ui-assets` prepares assets offline. | `tools/bake_ui_font.py` generates Orbitron coverage and metrics. The renderer draws the flippers, ball, printed lanes and bumpers procedurally. |
 | `app-native` supplies viewport, input and platform services. | The current player binds the portable interface to WASM and browser services. The offscreen renderer exercises the native GPU path. |
 
 ## Ownership
@@ -41,6 +41,23 @@ The implementation here is independent and has no build dependency on that check
   persistence, audio and update lifecycle. Invisible semantic peers mirror
   Rust labels and bounds for accessibility, text input and browser gestures.
   Keep screen composition, visual assets and widget styling in the engine.
+
+## Gallery and motion
+
+The Play screen builds only the visible cards. It keeps original catalog
+indices through filtering, looks up firmware by set name and limits the grid
+to three columns and four rows. The Ready filter uses the catalog's known
+firmware checks. A successful game launch still depends on the emulator and
+the contents of the archive. Card art derives from the table title. A stored
+thumbnail replaces the steel ball when available.
+
+The host samples `Runtime::frame_at` with monotonic milliseconds only when
+`Runtime::needs_frame` requests a redraw. Screen entrances, selection highlights,
+page slides and the home illustration settle on the original paint commands.
+Only the loading indicator repeats, with a minimum interval of 85 ms. Input
+always targets the final logical rectangles so animations never block actions.
+Spatial hosts can use `Runtime::set_motion_enabled(false)` to skip motion.
+The artwork lives in `vpw-render/src/ui/cabinet.wgsl` and uses no external images.
 
 ## Spatial hosts
 

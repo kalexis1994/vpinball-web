@@ -191,7 +191,7 @@ pub(super) fn loading(p: &mut Page, m: &Model) {
     let size = p.frame.size;
     let center = size / 2.;
     let w = (size.x - 40.).min(480.);
-    widgets::horizon(
+    widgets::cabinet_trim(
         &mut p.frame,
         Rect {
             origin: Vec2::ZERO,

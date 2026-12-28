@@ -393,7 +393,7 @@ impl Player {
     fn frame(&mut self, now_ms: f64) {
         // Hold both clocks. UI invalidation never steps the table or its ROM.
         if self.paused {
-            self.paint_interface();
+            self.paint_interface(now_ms);
             self.last_ms = now_ms;
             self.finished_ms = clock_ms();
             return;

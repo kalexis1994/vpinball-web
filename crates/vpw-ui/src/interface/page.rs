@@ -34,9 +34,11 @@ impl Node {
 
 pub struct Page {
     pub frame: Frame,
+    pub(super) groups: Vec<super::motion::Group>,
+    pub(super) body_start: usize,
     pub nodes: Vec<Node>,
     pub focus: String,
-    pub primary: Option<&'static str>,
+    pub primary: Option<String>,
     pub name: &'static str,
     pub modal: bool,
     pub pages: usize,
@@ -50,6 +52,8 @@ impl Page {
     pub fn new(size: Vec2, focus: &str, name: &'static str) -> Self {
         Self {
             frame: Frame::new(size),
+            groups: Vec::new(),
+            body_start: 1,
             nodes: vec![],
             focus: focus.into(),
             primary: None,
@@ -97,6 +101,10 @@ impl Page {
         self.frame.line(label, b, 13., ink);
         self.node("", label, "text", b);
     }
+    /// Keep the header and toolbar stationary during pagination.
+    pub(super) fn start_body(&mut self) {
+        self.body_start = self.frame.quads.len();
+    }
     pub fn page_range(
         &mut self,
         requested: usize,
@@ -128,13 +136,38 @@ impl Page {
             self.button("next", ">", Rect::new(mid + 50., y, 44., 36.), false);
         }
     }
+    pub fn search(&mut self, query: &str, b: Rect) {
+        widgets::plate(
+            &mut self.frame,
+            b,
+            6.,
+            if self.focus == "search" { ICE } else { LINE },
+        );
+        widgets::plate(&mut self.frame, b.expand(-1.), 5., PANEL);
+        self.frame.line(
+            if query.is_empty() {
+                "Search tables"
+            } else {
+                query
+            },
+            b.expand(-11.),
+            14.,
+            if query.is_empty() { MUTED } else { PAPER },
+        );
+        self.node("search", "Search tables", "search", b).value = Some(query.into());
+    }
     pub fn column(&self) -> Rect {
+        self.column_with_limit(900.)
+    }
+    pub(super) fn column_with_limit(&self, max_width: f32) -> Rect {
         let size = self.frame.size;
-        let width = (size.x - 32.).min(900.);
+        let width = (size.x - 32.).min(max_width);
         Rect::new((size.x - width) / 2., 16., width, size.y - 32.)
     }
     pub fn header(&mut self) {
-        let b = self.column();
+        self.header_in(self.column());
+    }
+    pub(super) fn header_in(&mut self, b: Rect) {
         let size = self.frame.size;
         self.frame.fill(
             Rect {
@@ -144,7 +177,7 @@ impl Page {
             0.,
             NIGHT,
         );
-        widgets::horizon(&mut self.frame, Rect::new(0., 0., size.x, 84.), 0.);
+        widgets::cabinet_trim(&mut self.frame, Rect::new(0., 0., size.x, 84.), 0.);
         widgets::title(
             &mut self.frame,
             &self.name.to_uppercase(),

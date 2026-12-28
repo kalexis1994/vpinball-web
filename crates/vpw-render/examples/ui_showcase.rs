@@ -22,7 +22,7 @@ fn main() {
     let mut frame = Frame::new(Vec2::new(1440., 1024.));
     let f = &mut frame;
     f.fill(Rect::new(0., 0., 1440., 1024.), 0., NIGHT);
-    widgets::wide_horizon(f, Rect::new(0., 0., 1440., 350.));
+    widgets::cabinet(f, Rect::new(0., 0., 1440., 350.), true);
     widgets::ribbon(f, Rect::new(335., 28., 190., 12.));
     widgets::title(f, "PINBALL", Vec2::new(430., 94.), 99., 700.);
     f.line(

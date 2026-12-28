@@ -24,7 +24,7 @@ impl Player {
             self.renderer.ui_image("@score", 512, 128, &pixels);
         }
     }
-    pub(super) fn paint_interface(&mut self) {
+    pub(super) fn paint_interface(&mut self, now_ms: f64) {
         if self.interface.page.is_none() {
             return;
         }
@@ -36,12 +36,16 @@ impl Player {
             self.renderer.resize(w, h);
             ui.rebuild = true;
         }
-        if !ui.dirty && !ui.rebuild {
+        if !ui.needs_frame(now_ms) {
             return;
         }
-        let frame = &ui.page.as_ref().unwrap().frame;
-        let result = if ui.state.screen == Screen::Pause {
-            self.renderer.present_ui(frame, ui.rebuild)
+        let pause = ui.state.screen == Screen::Pause;
+        let rebuild = ui.rebuild;
+        let Some(frame) = ui.frame_at(now_ms) else {
+            return;
+        };
+        let result = if pause {
+            self.renderer.present_ui(frame, rebuild)
         } else {
             self.renderer.present_screen(frame)
         };
@@ -50,7 +54,9 @@ impl Player {
                 ui.dirty = false;
                 ui.rebuild = false;
             }
-            Ok(false) => {}
+            Ok(false) => {
+                ui.dirty = true;
+            }
             Err(error) => log::warn!("UI frame unavailable: {error:?}"),
         }
     }

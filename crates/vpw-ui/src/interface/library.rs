@@ -13,20 +13,11 @@ struct Row {
     thumbnail: Option<String>,
 }
 
-fn catalog(m: &Model, play: bool) -> Vec<Row> {
-    let query = m.search.to_lowercase();
+fn catalog(m: &Model) -> Vec<Row> {
+    let query = m.search.trim().to_lowercase();
     let mut rows = vec![];
     for (index, t) in m.catalog.tables.iter().enumerate() {
-        if !query.is_empty()
-            && !format!(
-                "{} {} {}",
-                t.title(),
-                t.file_name,
-                t.author.as_deref().unwrap_or_default()
-            )
-            .to_lowercase()
-            .contains(&query)
-        {
+        if !t.matches(&query) {
             continue;
         }
         let (status, ok) = m.catalog.status(&t.rom, None);
@@ -43,23 +34,21 @@ fn catalog(m: &Model, play: bool) -> Vec<Row> {
             status,
             ok,
             thumbnail: t.thumb_mime.as_ref().map(|_| t.id.clone()),
-            action: format!("{}:{index}", if play { "launch" } else { "drop-table" }),
+            action: format!("drop-table:{index}"),
         });
     }
-    if !play {
-        for (index, rom) in m.catalog.roms.iter().enumerate() {
-            if !rom.to_lowercase().contains(&query) {
-                continue;
-            }
-            rows.push(Row {
-                title: format!("{rom}.zip"),
-                detail: "Firmware".into(),
-                status: "Stored locally".into(),
-                ok: true,
-                action: format!("drop-rom:{index}"),
-                thumbnail: None,
-            });
+    for (index, rom) in m.catalog.roms.iter().enumerate() {
+        if !rom.to_lowercase().contains(&query) {
+            continue;
         }
+        rows.push(Row {
+            title: format!("{rom}.zip"),
+            detail: "Firmware".into(),
+            status: "Stored locally".into(),
+            ok: true,
+            action: format!("drop-rom:{index}"),
+            thumbnail: None,
+        });
     }
     rows
 }
@@ -134,7 +123,7 @@ pub(super) fn draw(p: &mut Page, m: &Model, index: usize, play: bool) {
     let rows = if reviewing {
         review(m)
     } else {
-        catalog(m, play)
+        if play { Vec::new() } else { catalog(m) }
     };
     let mut y = 98.;
     if reviewing {
@@ -152,24 +141,7 @@ pub(super) fn draw(p: &mut Page, m: &Model, index: usize, play: bool) {
     } else {
         let add = !play || m.catalog.tables.is_empty();
         let b = Rect::new(x, y, w - if add { 138. } else { 0. }, 42.);
-        widgets::plate(
-            &mut p.frame,
-            b,
-            6.,
-            if p.focus == "search" { ICE } else { LINE },
-        );
-        widgets::plate(&mut p.frame, b.expand(-1.), 5., PANEL);
-        p.frame.line(
-            if m.search.is_empty() {
-                "Search"
-            } else {
-                &m.search
-            },
-            b.expand(-10.),
-            14.,
-            PAPER,
-        );
-        p.node("search", "Search tables", "search", b).value = Some(m.search.clone());
+        p.search(&m.search, b);
         if add {
             let b = Rect::new(x + w - 126., y, 126., 42.);
             p.button(
@@ -223,6 +195,7 @@ pub(super) fn draw(p: &mut Page, m: &Model, index: usize, play: bool) {
         p.text(empty, Rect::new(x, y, w, 48.), PAPER);
         return;
     }
+    p.start_body();
     let step = (if w < 500. { 110_f32 } else { 96. }).min((bottom - y).max(70.));
     let range = p.page_range(index, rows.len(), ((bottom - y) / step) as usize);
     for (line, i) in range.enumerate() {
@@ -282,13 +255,11 @@ pub(super) fn draw(p: &mut Page, m: &Model, index: usize, play: bool) {
         if !row.action.is_empty() {
             p.button(
                 &row.action,
-                if play { "Play" } else { "Remove" },
+                "Remove",
                 Rect::new(x + w - 100., top + 11., 86., 42.),
-                play && line == 0,
+                false,
             );
-            if !play {
-                p.nodes.last_mut().unwrap().label = format!("Remove {}", row.title);
-            }
+            p.nodes.last_mut().unwrap().label = format!("Remove {}", row.title);
         }
     }
     p.pager(Rect::new(x, bottom + 4., w, 36.));

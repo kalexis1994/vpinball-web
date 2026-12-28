@@ -2,10 +2,12 @@
 //! effects are returned to the caller so rendering never performs file I/O.
 mod cabinet;
 pub use cabinet::CabinetAction;
+mod gallery;
 mod home;
 mod hud;
 mod library;
 mod model;
+mod motion;
 mod page;
 mod runtime;
 mod settings;
@@ -35,6 +37,7 @@ pub struct Interface {
     focus: String,
     tab: String,
     index: usize,
+    ready_only: bool,
     capture: Option<String>,
 }
 
@@ -47,6 +50,7 @@ impl Default for Interface {
             focus: String::new(),
             tab: "keys".into(),
             index: 0,
+            ready_only: false,
             capture: None,
         }
     }
@@ -58,6 +62,7 @@ impl Interface {
         self.focus.clear();
         self.index = 0;
         self.capture = None;
+        self.ready_only = false;
         if screen != Screen::Play && screen != Screen::Content {
             self.model.search.clear();
         }
@@ -69,7 +74,7 @@ impl Interface {
         use Screen::*;
         let name = match self.screen {
             Home => "Pinball",
-            Play => "Play",
+            Play => "Table library",
             Content => "Content",
             Review => "Review import",
             Settings => "Settings",
@@ -81,6 +86,9 @@ impl Interface {
         let m = &self.model;
         match self.screen {
             Home => home::draw(&mut page, m),
+            Play if !m.catalog.tables.is_empty() && !m.catalog.unavailable => {
+                gallery::draw(&mut page, m, self.index, self.ready_only)
+            }
             Content | Review | Play => library::draw(&mut page, m, self.index, self.screen == Play),
             Settings => {
                 settings::draw(&mut page, m, &self.tab, self.capture.as_deref(), self.index)
@@ -129,6 +137,11 @@ impl Interface {
             "play" => self.show(Play),
             "content" => self.show(Content),
             "settings" => self.show(Settings),
+            "ready" if self.screen == Play => {
+                self.ready_only = !self.ready_only;
+                self.index = 0;
+                self.focus.clear();
+            }
             "next" => {
                 self.index += 1;
                 self.focus.clear();

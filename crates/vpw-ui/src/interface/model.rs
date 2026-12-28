@@ -23,6 +23,18 @@ pub struct Table {
     pub thumb_mime: Option<String>,
 }
 impl Table {
+    pub fn matches(&self, query: &str) -> bool {
+        query.is_empty()
+            || [
+                Some(self.title()),
+                Some(&self.file_name),
+                self.author.as_deref(),
+                self.rom.name.as_deref(),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|s| s.to_lowercase().contains(query))
+    }
     pub fn title(&self) -> &str {
         self.table_name
             .as_deref()

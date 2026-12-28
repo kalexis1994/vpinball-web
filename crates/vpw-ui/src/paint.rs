@@ -11,6 +11,9 @@ const COUNT: usize = FONT.len() / 4;
 pub struct GlyphAtlas;
 impl GlyphAtlas {
     pub const PNG: &'static [u8] = include_bytes!("../assets/menu-atlas.png");
+    pub fn width_in_em(text: &str) -> f32 {
+        text.chars().take(128).map(|c| glyph(c).1).sum::<f32>() / EM
+    }
     pub const WIDTH: u32 = 1024;
     pub const HEIGHT: u32 = COUNT.div_ceil(COLUMNS) as u32 * 64;
 }
@@ -38,12 +41,17 @@ pub enum Finish {
     #[default]
     Solid,
     Chrome,
-    Horizon,
+    Cabinet,
     Enamel,
     Star,
     Triangle,
     Image,
-    WideHorizon,
+    WideCabinet,
+    Orbit,
+    Prism,
+    Loop,
+    SteelBall,
+    CabinetTrim,
 }
 
 /// Backends can send rectangles and glyphs through the same ordered draw.
@@ -66,6 +74,8 @@ pub struct Frame {
     pub size: Vec2,
     pub quads: Vec<Quad>,
     pub images: Vec<(String, Rect)>,
+    pub image_opacity: f32,
+    pub cabinet_progress: f32,
 }
 
 impl Frame {
@@ -75,6 +85,8 @@ impl Frame {
             scene: [0., 1.],
             quads: Vec::new(),
             images: Vec::new(),
+            image_opacity: 1.,
+            cabinet_progress: 1.,
         }
     }
     pub fn label(&mut self, text: &str, b: Rect, em: f32, ink: [u8; 4]) {

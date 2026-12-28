@@ -89,7 +89,7 @@ impl PauseMenu {
         );
         widgets::plate(&mut frame, panel.expand(2. * s), CUT * s, ICE);
         widgets::plate(&mut frame, panel, CUT * s, NIGHT);
-        widgets::horizon(
+        widgets::cabinet_trim(
             &mut frame,
             Rect {
                 origin: panel.origin,

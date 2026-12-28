@@ -100,6 +100,7 @@ pub fn draw(p: &mut Page, m: &Model, tab: &str, capture: Option<&str>, page: usi
             );
         }
     }
+    p.start_body();
     let bottom = b.size.y - 28.;
     let count = match tab {
         "view" => VIDEO.len(),

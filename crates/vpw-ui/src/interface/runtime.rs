@@ -1,12 +1,16 @@
 //! Device-independent event boundary. Hosts execute returned effects and supply
 //! the resulting catalog, settings, telemetry or import metadata.
-use super::{Interface, Page, Screen};
+use super::{
+    Interface, Page, Screen,
+    motion::{Clip, Motion},
+};
 use serde_json::{Value, json};
 use vpw_math::Vec2;
 
 #[derive(Default)]
 pub struct Runtime {
     pub(super) pointers: super::cabinet::Pointers,
+    pub(super) motion: Motion,
     pub state: Interface,
     pub page: Option<Page>,
     pub rebuild: bool,
@@ -18,6 +22,12 @@ impl Runtime {
         let mut effect = Value::Null;
         let name = data.as_str().unwrap_or_default();
         let old = ui.screen;
+        let size_before = ui.size;
+        let previous_index = ui.index;
+        let previous_filter = ui.ready_only;
+        let previous_tab = super::settings::TABS
+            .iter()
+            .position(|(id, _)| *id == ui.tab);
         match kind {
             "init" => {
                 ui.model.settings = data["settings"].clone();
@@ -109,7 +119,7 @@ impl Runtime {
             "back" => effect = ui.activate("back", None),
             "submit" => {
                 if let Some(page) = &self.page {
-                    if let Some(action) = page.primary {
+                    if let Some(action) = &page.primary {
                         effect = ui.activate(action, None);
                     } else if let Some(node) = page
                         .nodes
@@ -143,6 +153,41 @@ impl Runtime {
         }
         let page = ui.page();
         ui.index = page.index;
+        if ui.screen == Screen::Game
+            || (ui.screen != Screen::Loading && ui.size != size_before && kind == "resize")
+        {
+            self.motion.play(None);
+        } else if old != ui.screen || kind == "init" {
+            let clip = match ui.screen {
+                Screen::Loading => Clip::Loading,
+                Screen::Home if old != Screen::Home => Clip::Return,
+                _ => Clip::Enter,
+            };
+            self.motion.play(Some(clip));
+        } else if ui.screen != Screen::Loading {
+            let tab = super::settings::TABS
+                .iter()
+                .position(|(id, _)| *id == ui.tab);
+            if tab != previous_tab {
+                self.motion
+                    .play(Some(Clip::Page(if tab < previous_tab { -1. } else { 1. })));
+            } else if previous_index != page.index || previous_filter != ui.ready_only {
+                self.motion
+                    .play(Some(Clip::Page(if previous_index > page.index {
+                        -1.
+                    } else {
+                        1.
+                    })));
+            } else if kind == "search" {
+                self.motion.play(None);
+            } else if self.page.as_ref().is_some_and(|p| p.focus != page.focus) {
+                let target = page
+                    .nodes
+                    .iter()
+                    .find(|node| node.interactive() && node.id == page.focus);
+                self.motion.play(target.map(|n| Clip::Focus(n.bounds())));
+            }
+        }
         let response = json!({"screen":page.name,"nodes":page.nodes,"modal":page.modal,"focus":page.focus,
             "effect":effect,"capture":page.capture,"live":page.live,"score":page.score,"monitor":ui.model.monitor});
         self.page = Some(page);

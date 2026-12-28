@@ -24,7 +24,17 @@ pub struct UiRenderer {
 
 impl UiRenderer {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
-        let shader = device.create_shader_module(wgpu::include_wgsl!("ui.wgsl"));
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("vpw-ui"),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("ui.wgsl"),
+                    "\n",
+                    include_str!("ui/cabinet.wgsl")
+                )
+                .into(),
+            ),
+        });
         let attributes = wgpu::vertex_attr_array![
             0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4,
             4 => Float32x4
@@ -122,9 +132,7 @@ impl UiRenderer {
         if frame.quads.is_empty() || frame.size.min_element() <= 0.0 {
             return;
         }
-        let changed = self.previous.as_ref().is_none_or(|prev| {
-            prev.size != frame.size || prev.quads != frame.quads || prev.images != frame.images
-        });
+        let changed = self.previous.as_ref().is_none_or(|prev| prev != frame);
         if changed {
             self.images
                 .retain(|key, _| frame.images.iter().any(|(id, _)| id == key));
@@ -155,14 +163,16 @@ impl UiRenderer {
                     geometry: [
                         quad.slant * quad.bounds.size.y / frame.size.x,
                         quad.cut,
-                        0.0,
+                        frame.cabinet_progress,
                         0.0,
                     ],
                 });
             }
             for (key, bounds) in &frame.images {
                 if let Some(image) = self.images.get(key) {
-                    self.instances.push(image.instance(*bounds, frame.size));
+                    let mut instance = image.instance(*bounds, frame.size);
+                    instance.colour[3] = frame.image_opacity;
+                    self.instances.push(instance);
                 }
             }
             let bytes = bytemuck::cast_slice(&self.instances);
