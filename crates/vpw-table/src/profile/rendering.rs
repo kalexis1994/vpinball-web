@@ -48,6 +48,33 @@ fn read_blend(mut stream: impl Read + Seek) -> io::Result<Option<BlendMode>> {
     Ok(None)
 }
 
+/// vpin 0.27 gives an absent BLST the same value as an explicit 1.8.
+/// Only inspect that ambiguous case. Preserve the parsed value on read errors.
+pub(super) fn restore_bloom_default(table: &mut VPX, bytes: &[u8]) {
+    if table.gamedata.bloom_strength == 1.8
+        && let Ok(mut file) = cfb::CompoundFile::open(Cursor::new(bytes))
+        && let Ok(stream) = file.open_stream("/GameStg/GameData")
+        && let Ok(false) = has_bloom_strength(stream)
+    {
+        table.gamedata.bloom_strength = crate::geometry::Lighting::DEFAULT_BLOOM_STRENGTH;
+    }
+}
+
+fn has_bloom_strength(mut stream: impl Read + Seek) -> io::Result<bool> {
+    while let Some((tag, mut size)) = super::read_field_header(&mut stream)? {
+        if &tag == b"BLST" && size == 4 {
+            return Ok(true);
+        }
+        if &tag == b"CODE" && size == 0 {
+            let mut length = [0; 4];
+            stream.read_exact(&mut length)?;
+            size = u32::from_le_bytes(length);
+        }
+        stream.seek(SeekFrom::Current(size.into()))?;
+    }
+    Ok(false)
+}
+
 pub(super) fn apply_legacy_defaults(table: &mut VPX) {
     if table.version.u32() >= 1080 {
         return;
@@ -98,6 +125,17 @@ mod tests {
         gameitem::{light::Light, primitive::Primitive},
         version::Version,
     };
+
+    #[test]
+    fn a_missing_bloom_setting_differs_from_an_explicit_legacy_strength() {
+        let mut data = b"\x04\0\0\0CODE\x04\0\0\0BLST".to_vec();
+        let end = b"\x04\0\0\0ENDB";
+        assert!(!has_bloom_strength(Cursor::new([data.as_slice(), end].concat())).unwrap());
+        data.extend(b"\x08\0\0\0BLST");
+        data.extend(1.8_f32.to_le_bytes());
+        data.extend(end);
+        assert!(has_bloom_strength(Cursor::new(data)).unwrap());
+    }
 
     #[test]
     fn flasher_blend_uses_the_integer_tag_and_skips_embedded_text() {

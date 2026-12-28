@@ -93,9 +93,17 @@ impl EnvMap {
         bytes: &[u8],
         source: &str,
     ) -> Option<Self> {
-        let decoded = image::load_from_memory_with_format(bytes, image::ImageFormat::Hdr)
-            .ok()?
-            .to_rgb32f();
+        let decoded = image::load_from_memory_with_format(bytes, image::ImageFormat::Hdr).ok()?;
+        Self::from_float_image(device, queue, decoded, source)
+    }
+
+    fn from_float_image(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        decoded: image::DynamicImage,
+        source: &str,
+    ) -> Option<Self> {
+        let decoded = decoded.into_rgb32f();
         let (w, h) = decoded.dimensions();
         if w == 0 || h == 0 {
             return None;
@@ -190,18 +198,21 @@ impl EnvMap {
 
     /// Loads the map from one of the table's own images.
     ///
-    /// The two ways in are the ones the scene's textures take (`scene.rs:527`):
-    /// a raw BMP is already RGBA, the rest go through the decoder. What the
-    /// decoder knows is what the crate was built with — PNG, JPG, WebP, BMP —
-    /// and an `.exr` or `.hdr` is not among them, so a table that carries a
-    /// floating-point environment gets `None` here and the shipped map from
-    /// [`Self::for_table`]. The original keeps such a map in FP16/FP32
-    /// (`Renderer.cpp:546`); this port's radiance texture is 8-bit sRGB, so
-    /// supporting one is a format change and not only a decoder.
+    /// Embedded EXR and Radiance maps use the same linear light path as
+    /// player-provided HDR maps, including the irradiance convolution.
     pub fn from_image(device: &wgpu::Device, queue: &wgpu::Queue, image: &Image) -> Option<Self> {
         let img = match (&image.rgba, &image.encoded) {
             (Some(rgba), _) => image::RgbaImage::from_raw(image.width, image.height, rgba.clone())?,
-            (None, Some(bytes)) => image::load_from_memory(bytes).ok()?.to_rgba8(),
+            (None, Some(bytes)) => {
+                let decoded = image::load_from_memory(bytes).ok()?;
+                if matches!(
+                    decoded,
+                    image::DynamicImage::ImageRgb32F(_) | image::DynamicImage::ImageRgba32F(_)
+                ) {
+                    return Self::from_float_image(device, queue, decoded, &image.name);
+                }
+                decoded.into_rgba8()
+            }
             (None, None) => return None,
         };
         Self::from_rgba(device, queue, img, &image.name)

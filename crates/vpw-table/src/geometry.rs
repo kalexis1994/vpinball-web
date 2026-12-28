@@ -420,6 +420,33 @@ impl Image {
     }
 }
 
+mod lighting_settings;
+pub use lighting_settings::LightingSettings;
+
+/// User-selectable VPX tone curves. Values match the TMAP field and post shader.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ToneMapper {
+    #[default]
+    Reinhard = 0,
+    AgX = 1,
+    Filmic = 2,
+    Neutral = 3,
+}
+
+impl ToneMapper {
+    fn from_table(mapper: Option<&vpin::vpx::gamedata::ToneMapper>) -> Self {
+        use vpin::vpx::gamedata::ToneMapper as Saved;
+        match mapper {
+            None | Some(Saved::Reinhard) => Self::Reinhard,
+            Some(Saved::Filmic) => Self::Filmic,
+            Some(Saved::Neutral) => Self::Neutral,
+            // GetValidToneMapper maps retired and internal curves to AgX.
+            Some(_) => Self::AgX,
+        }
+    }
+}
+
 /// The table's scene lights.
 ///
 /// Visual Pinball does not light with the script's lights: for the material it
@@ -427,7 +454,7 @@ impl Image {
 /// (`Renderer.cpp:1055-1060`), plus an ambient term and an environment map. The
 /// `.vpx` lights are something else — those are the game's lamps, and they go
 /// in a separate pass.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Lighting {
     /// The two lights, in VPU.
     pub lights: [Vec3; 2],
@@ -447,6 +474,7 @@ pub struct Lighting {
     pub global: f32,
     /// Scene exposure, which feeds into tone mapping.
     pub exposure: f32,
+    pub tone_mapper: ToneMapper,
     /// How strongly the bloom is added back, from the table's own field.
     ///
     /// Worth reading rather than assuming, and the assumption was expensive:
@@ -472,6 +500,11 @@ pub struct Lighting {
     /// and a strength of a quarter, so honouring it would turn the reflections
     /// off on exactly the tables old enough to have an opinion.
     pub reflection_strength: f32,
+}
+
+impl Lighting {
+    /// PinTable's load default for files written before BLST.
+    pub const DEFAULT_BLOOM_STRENGTH: f32 = 1.0;
 }
 
 /// The camera the table's author set up, as the file stores it.
@@ -1189,23 +1222,7 @@ fn lighting(vpx: &VPX) -> Lighting {
     // throws the value away — `case FID(OGDN): reader.AsBool(); break;`
     // (`pintable.cpp:2574`). It is a leftover the loader still has to step over
     // to stay in sync with the stream.
-    let global = g.global_emission_scale;
-    let scale = g.light_emission_scale * global;
-    Lighting {
-        lights: [
-            Vec3::new(g.right * 0.5, g.bottom / 3.0, g.light_height),
-            Vec3::new(g.right * 0.5, g.bottom * 2.0 / 3.0, g.light_height),
-        ],
-        emission: color(&g.light0_emission).map(|c| c * scale),
-        ambient: color(&g.light_ambient).map(|c| c * global),
-        range: g.light_range,
-        env_scale: g.env_emission_scale * global,
-        global,
-        // Tables older than 10.8 do not carry the field; the neutral value is 1.
-        exposure: g.exposure.unwrap_or(1.0),
-        bloom_strength: g.bloom_strength,
-        reflection_strength: g.playfield_reflection_strength,
-    }
+    LightingSettings::from_table(g).resolve()
 }
 
 /// Visual Pinball identifies the playfield **by name alone**, case-insensitively
@@ -1337,7 +1354,13 @@ fn primitive_mesh(p: &Primitive) -> Option<Mesh> {
         additive: additive(p),
         depth_bias: p.depth_bias,
         disable_lighting: p.disable_lighting_top.unwrap_or(0.0).clamp(0.0, 1.0),
-        disable_lighting_below: p.disable_lighting_below.unwrap_or(0.0).clamp(0.0, 1.0),
+        // Primitive::Render blocks bulb transmission on static geometry
+        // even when it is rendered in a live pass because of its opacity.
+        disable_lighting_below: if p.static_rendering {
+            1.0
+        } else {
+            p.disable_lighting_below.unwrap_or(0.0).clamp(0.0, 1.0)
+        },
     })
 }
 
@@ -1437,7 +1460,7 @@ pub fn primitive_transform_from_fields(position: Vec3, size: Vec3, rot_and_tra: 
 /// Told by the magic number rather than by decoding: OpenEXR opens with
 /// `0x76 0x2f 0x31 0x01`, and Radiance's `.hdr` — the other float format a
 /// table might carry — with `#?RADIANCE`.
-fn floating_point(bytes: &[u8]) -> bool {
+pub fn floating_point(bytes: &[u8]) -> bool {
     bytes.starts_with(&[0x76, 0x2F, 0x31, 0x01]) || bytes.starts_with(b"#?RADIANCE")
 }
 

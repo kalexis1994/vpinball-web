@@ -101,6 +101,9 @@ struct Part {
     material: wgpu::BindGroup,
     material_uniform: wgpu::Buffer,
     material_transparent: bool,
+    transparency_by_alpha: [bool; 2],
+    image: String,
+    image_revision: u32,
     appearance: [f32; 2],
     model_buffer: wgpu::Buffer,
     model: wgpu::BindGroup,
@@ -133,6 +136,10 @@ struct Part {
 
 /// Everything that moves, ready to draw.
 pub struct DynamicParts {
+    pub(crate) script_images: crate::script_images::ScriptImages,
+    material_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    white: wgpu::TextureView,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     parts: Vec<Part>,
@@ -178,15 +185,21 @@ impl DynamicParts {
         ball: &Mesh,
         ball_material: &Material,
     ) -> Self {
-        Self::upload_with_images(
+        let mut images = crate::scene::SceneImages::default();
+        let mut parts = Self::upload_with_images(
             device,
             queue,
             pipeline,
             scene,
             animated,
             (ball, ball_material),
-            &mut crate::scene::SceneImages::default(),
-        )
+            &mut images,
+        );
+        parts.script_images = crate::script_images::ScriptImages::new(
+            scene.images.iter().map(std::borrow::Cow::Borrowed),
+            images,
+        );
+        parts
     }
 
     pub(crate) fn upload_with_images(
@@ -274,6 +287,10 @@ impl DynamicParts {
                     material: slot.bind_group,
                     material_uniform: slot.uniform.clone(),
                     material_transparent: transparent,
+                    transparency_by_alpha: [false, true]
+                        .map(|alpha| material.is_some_and(|m| m.is_transparent(alpha))),
+                    image: mesh.image.clone(),
+                    image_revision: 0,
                     appearance: [disable_lighting, 0.0],
                     model,
                     model_buffer,
@@ -401,6 +418,10 @@ impl DynamicParts {
         };
 
         Self {
+            script_images: Default::default(),
+            material_layout: pipeline.material_layout.clone(),
+            sampler,
+            white,
             vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("vpw-dynamic-vertices"),
                 contents: bytemuck::cast_slice(&vertices),
@@ -428,11 +449,59 @@ impl DynamicParts {
             let state = (p.visible && p.index_count != 0).then(|| {
                 (
                     p.written,
-                    p.layer.as_ref().map_or(0, |layer| layer.written.to_bits()),
+                    p.image_revision ^ p.layer.as_ref().map_or(0, |layer| layer.written.to_bits()),
                 )
             });
             (p.bounds, state)
         })
+    }
+
+    /// Keep the live material uniform so a swap cannot reset opacity or lighting.
+    pub fn set_part_image(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        index: usize,
+        name: &str,
+    ) {
+        let Some(part) = self.parts.get_mut(index) else {
+            return;
+        };
+        if part.image.eq_ignore_ascii_case(name) {
+            return;
+        }
+        part.image.clear();
+        part.image.push_str(name);
+        part.image.make_ascii_lowercase();
+        part.image_revision = part.image_revision.wrapping_add(1);
+        let picture = self.script_images.resolve(device, queue, &part.image);
+        let view = picture.as_ref().map_or(&self.white, |p| &p.view);
+        part.material = crate::scene::material_binding(
+            device,
+            &self.material_layout,
+            &part.material_uniform,
+            view,
+            &self.sampler,
+        );
+        if part.layer.is_some() {
+            return;
+        }
+        let alpha = picture.as_ref().is_some_and(|p| p.translucent);
+        part.material_transparent = part.transparency_by_alpha[usize::from(alpha)];
+        part.transparent = part.material_transparent || part.appearance[1] > 0.0;
+        let textured = f32::from(picture.is_some());
+        let threshold = picture.map_or(-1.0, |p| p.alpha_test);
+        use crate::scene::GpuMaterial;
+        queue.write_buffer(
+            &part.material_uniform,
+            std::mem::offset_of!(GpuMaterial, flags) as u64,
+            bytemuck::bytes_of(&textured),
+        );
+        queue.write_buffer(
+            &part.material_uniform,
+            (std::mem::offset_of!(GpuMaterial, extra) + 2 * size_of::<f32>()) as u64,
+            bytemuck::bytes_of(&threshold),
+        );
     }
 
     /// How many table pieces there are, not counting the ball slots.

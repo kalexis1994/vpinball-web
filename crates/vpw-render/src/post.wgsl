@@ -26,7 +26,7 @@
 struct Post {
     // xy = one texel of the source, zw unused
     texel    : vec4<f32>,
-    // x = bloom strength, y = exposure, z = whether bloom is live
+    // x = bloom strength, y = exposure, z = whether bloom is live, w = TMAP
     params   : vec4<f32>,
 };
 
@@ -93,7 +93,8 @@ fn cut_off(in : VsOut) -> @location(0) vec4<f32> {
            + textureSample(source, samp, in.uv + d).rgb
            + textureSample(source, samp, in.uv + vec2<f32>( d.x, -d.y)).rgb
            + textureSample(source, samp, in.uv + vec2<f32>(-d.x,  d.y)).rgb) * 0.25;
-    let lit = cutoff(tone_map(s * post.params.y));
+    // VPX extracts bloom from unexposed HDR, always using Reinhard here.
+    let lit = cutoff(tone_map(s));
     return vec4<f32>(max(lit, vec3<f32>(0.0)) * post.params.x, 1.0);
 }
 
@@ -170,5 +171,5 @@ fn composite(in : VsOut) -> @location(0) vec4<f32> {
     if (post.params.z != 0.0) {
         c += textureSample(overlay, samp, in.uv).rgb;
     }
-    return vec4<f32>(tone_map(c * post.params.y), 1.0);
+    return vec4<f32>(map_scene(c * post.params.y, u32(post.params.w)), 1.0);
 }

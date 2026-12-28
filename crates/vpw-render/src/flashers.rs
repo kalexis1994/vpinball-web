@@ -89,6 +89,7 @@ struct DmdTexture {
 }
 
 pub struct Flashers {
+    pub(crate) script_images: crate::script_images::ScriptImages,
     /// Painted: alpha blend.
     alpha: wgpu::RenderPipeline,
     /// Additive: the modulating reverse-subtract blend.
@@ -283,6 +284,7 @@ impl Flashers {
             }),
             white: white_texture(device, queue),
             pictures: HashMap::new(),
+            script_images: Default::default(),
             dmd,
             vertices: None,
             indices: None,
@@ -323,7 +325,12 @@ impl Flashers {
 
     /// Uploads a table's flashers, every one of them, shown or not.
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene) {
-        self.upload_with_images(device, queue, scene, &mut crate::scene::TextureCache::new());
+        let mut cache = crate::scene::SceneImages::default();
+        self.upload_with_images(device, queue, scene, &mut cache.textures);
+        self.script_images = crate::script_images::ScriptImages::new(
+            scene.images.iter().map(std::borrow::Cow::Borrowed),
+            cache,
+        );
     }
 
     pub(crate) fn upload_with_images(
@@ -337,12 +344,8 @@ impl Flashers {
         self.pictures.clear();
         self.names = scene.flashers.iter().map(|f| f.name.clone()).collect();
 
-        // The pictures the flashers name, uploaded once each. A picture a
-        // script switches to later has to be one of these: the scene is not
-        // kept around after upload, and holding every image of a hundred
-        // megabyte table against the chance is not a trade a phone can make.
-        // The original with a missing picture draws the flat colour, and so
-        // does this.
+        // Preload initial pictures. ImageA and ImageB can later refer to
+        // any other picture in the table's shared catalog.
         for f in &scene.flashers {
             for name in [&f.state.image_a, &f.state.image_b] {
                 let key = name.to_ascii_lowercase();
@@ -581,12 +584,28 @@ impl Flashers {
         if entry.state == *state && entry.light_scale == light_scale {
             return;
         }
-        let data = self.compute(&entry.shape, state, light_scale);
         let bound = (
             state.image_a.to_ascii_lowercase(),
             state.image_b.to_ascii_lowercase(),
         );
         let rebind = bound != entry.bound && entry.shape.mode != RenderMode::Dmd;
+        if rebind {
+            for key in [&bound.0, &bound.1] {
+                if !key.is_empty()
+                    && !self.pictures.contains_key(key)
+                    && let Some(p) = self.script_images.resolve(device, queue, key)
+                {
+                    self.pictures.insert(
+                        key.clone(),
+                        Picture {
+                            view: p.view,
+                            alpha_test: p.alpha_test,
+                        },
+                    );
+                }
+            }
+        }
+        let data = self.compute(&entry.shape, state, light_scale);
         let bind_group =
             rebind.then(|| self.bind_group(device, entry.shape.mode, &entry.uniform, &bound));
 

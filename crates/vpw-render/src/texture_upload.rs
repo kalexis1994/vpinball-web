@@ -4,10 +4,14 @@ use image::{ImageBuffer, Rgba};
 use wgpu::util::DeviceExt;
 
 fn staging_bytes(width: u32, height: u32) -> u64 {
+    upload_size(width, height, 4)
+}
+
+fn upload_size(width: u32, height: u32, bytes_per_pixel: u64) -> u64 {
     // Dawn may initialize the entire texture before the first partial write.
     // Count padded rows even when the source pixels are tightly packed.
-    let stride =
-        (u64::from(width) * 4).next_multiple_of(u64::from(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT));
+    let stride = (u64::from(width) * bytes_per_pixel)
+        .next_multiple_of(u64::from(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT));
     stride.saturating_mul(u64::from(height))
 }
 
@@ -25,6 +29,15 @@ pub(crate) fn device_limits(defaults: wgpu::Limits, adapter: wgpu::Limits) -> wg
 }
 
 fn fitted_size(width: u32, height: u32, limits: &wgpu::Limits) -> Option<(u32, u32)> {
+    fitted_dimensions(width, height, limits, 4)
+}
+
+fn fitted_dimensions(
+    width: u32,
+    height: u32,
+    limits: &wgpu::Limits,
+    bytes_per_pixel: u64,
+) -> Option<(u32, u32)> {
     if width == 0 || height == 0 {
         return None;
     }
@@ -35,7 +48,7 @@ fn fitted_size(width: u32, height: u32, limits: &wgpu::Limits) -> Option<(u32, u
     };
     let fits = |side| {
         let (w, h) = dimensions(side);
-        staging_bytes(w, h) <= limits.max_buffer_size
+        upload_size(w, h, bytes_per_pixel) <= limits.max_buffer_size
     };
     let mut upper = longest.min(limits.max_texture_dimension_2d);
     if upper > 0 && fits(upper) {
@@ -72,7 +85,61 @@ pub(crate) fn create_table_texture(
         resized = image::imageops::thumbnail(&source, w, h);
         resized.as_raw().as_slice()
     };
-    Some(device.create_texture_with_data(
+    Some(upload(
+        device,
+        queue,
+        name,
+        (w, h),
+        wgpu::TextureFormat::Rgba8UnormSrgb,
+        data,
+    ))
+}
+
+/// VPX stores HDR artwork in linear half floats. Resample before conversion
+/// and include the eight-byte pixel stride in the staging buffer limit.
+pub(crate) fn create_hdr_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    name: &str,
+    image: image::DynamicImage,
+) -> Option<wgpu::Texture> {
+    let (w, h) = fitted_dimensions(image.width(), image.height(), &device.limits(), 8)?;
+    let image = if image.width() == w && image.height() == h {
+        image
+    } else {
+        image.resize_exact(w, h, image::imageops::FilterType::Triangle)
+    };
+    let mut data = Vec::with_capacity(w as usize * h as usize * 4);
+    let mut push = |c: f32| data.push(half::f16::from_f32(c.clamp(0.0, 65504.0)).to_bits());
+    match image {
+        image::DynamicImage::ImageRgb32F(rgb) => {
+            for pixel in rgb.pixels() {
+                pixel.0.into_iter().for_each(&mut push);
+                push(1.0);
+            }
+        }
+        image::DynamicImage::ImageRgba32F(rgba) => rgba.into_raw().into_iter().for_each(push),
+        _ => return None,
+    }
+    Some(upload(
+        device,
+        queue,
+        name,
+        (w, h),
+        wgpu::TextureFormat::Rgba16Float,
+        bytemuck::cast_slice(&data),
+    ))
+}
+
+fn upload(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    name: &str,
+    (w, h): (u32, u32),
+    format: wgpu::TextureFormat,
+    data: &[u8],
+) -> wgpu::Texture {
+    device.create_texture_with_data(
         queue,
         &wgpu::TextureDescriptor {
             label: Some(name),
@@ -84,13 +151,13 @@ pub(crate) fn create_table_texture(
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         },
         wgpu::util::TextureDataOrder::LayerMajor,
         data,
-    ))
+    )
 }
 
 #[cfg(test)]
@@ -106,6 +173,14 @@ mod tests {
                 ..Default::default()
             },
         )
+    }
+
+    #[test]
+    fn half_float_art_obeys_padded_upload_limits() {
+        let device = limits(16384, 256 * 1024 * 1024);
+        let (w, h) = fitted_dimensions(8192, 8192, &device, 8).unwrap();
+        assert!(upload_size(w, h, 8) <= device.max_buffer_size);
+        assert!(upload_size(w + 1, h + 1, 8) > device.max_buffer_size);
     }
 
     #[test]

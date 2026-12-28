@@ -83,6 +83,7 @@ pub struct TableRenderer {
     /// authored dark on purpose — F-14 asks for 0.08 — and how dark a room a
     /// player wants to sit in is the player's business.
     day_night: Option<f32>,
+    table_lighting: Option<vpw_table::geometry::LightingSettings>,
     /// Whether the playfield reflection probe runs. See
     /// [`Self::set_reflection_enabled`].
     reflection_enabled: bool,
@@ -151,6 +152,7 @@ impl TableRenderer {
             camera: Camera::default(),
             occupied: Vec::new(),
             day_night: None,
+            table_lighting: None,
             reflection_enabled: true,
             view: crate::camera::View::Front,
             pending_display: None,
@@ -572,6 +574,38 @@ impl TableRenderer {
         scene: &vpw_table::geometry::Scene,
         animated: &[vpw_table::animation::AnimatedPart],
     ) {
+        let cache = self.upload_table(scene, animated);
+        self.install_images(crate::script_images::ScriptImages::new(
+            scene.images.iter().map(std::borrow::Cow::Borrowed),
+            cache,
+        ));
+    }
+
+    /// Transfer unused pictures to the script catalog without copying their bytes.
+    pub fn load_game(
+        &mut self,
+        scene: vpw_table::geometry::Scene,
+        animated: &[vpw_table::animation::AnimatedPart],
+    ) {
+        let cache = self.upload_table(&scene, animated);
+        self.install_images(crate::script_images::ScriptImages::new(
+            scene.images.into_iter().map(std::borrow::Cow::Owned),
+            cache,
+        ));
+    }
+
+    fn install_images(&mut self, images: crate::script_images::ScriptImages) {
+        self.flashers.script_images = images.clone();
+        if let Some(dynamic) = &mut self.dynamic {
+            dynamic.script_images = images;
+        }
+    }
+
+    fn upload_table(
+        &mut self,
+        scene: &vpw_table::geometry::Scene,
+        animated: &[vpw_table::animation::AnimatedPart],
+    ) -> crate::scene::SceneImages {
         self.transmission = Default::default();
         self.reflection_cache.stats = Default::default();
         let mut images = crate::scene::SceneImages::default();
@@ -656,7 +690,9 @@ impl TableRenderer {
         );
         self.dynamic = Some(dynamic);
         self.scene = Some(gpu_scene);
+        self.table_lighting = None;
         self.invalidate_flat();
+        images
     }
 
     pub fn unload(&mut self) {
@@ -704,6 +740,12 @@ impl TableRenderer {
         }
         self.flashers
             .set_dmd(&self.gpu.device, &self.gpu.queue, dots, width, height);
+    }
+
+    pub fn set_part_image(&mut self, index: usize, name: &str) {
+        if let Some(dynamic) = &mut self.dynamic {
+            dynamic.set_part_image(&self.gpu.device, &self.gpu.queue, index, name);
+        }
     }
 
     pub fn dynamic_mut(&mut self) -> Option<&mut DynamicParts> {
@@ -944,6 +986,18 @@ impl TableRenderer {
         );
     }
 
+    pub fn set_table_lighting(&mut self, settings: vpw_table::geometry::LightingSettings) {
+        let lighting = settings.resolve();
+        self.table_lighting = Some(settings);
+        if let Some(scene) = &mut self.scene
+            && scene.lighting != lighting
+        {
+            scene.lighting = lighting;
+            self.invalidate_flat();
+            self.reflection_cache.invalidate();
+        }
+    }
+
     pub fn set_day_night(&mut self, scale: Option<f32>) {
         self.day_night = scale.map(|s| s.clamp(0.0, 1.0));
         self.invalidate_flat();
@@ -957,8 +1011,13 @@ impl TableRenderer {
         let Some(user) = self.day_night else {
             return *lighting;
         };
+        if let Some(mut settings) = self.table_lighting {
+            settings.global = user;
+            return settings.resolve();
+        }
         let factor = user / lighting.global.max(1e-6);
         let mut out = *lighting;
+        out.global = user;
         out.emission = out.emission.map(|c| c * factor);
         out.ambient = out.ambient.map(|c| c * factor);
         out.env_scale *= factor;
@@ -1131,13 +1190,7 @@ impl TableRenderer {
             &gi,
             scene.field,
         );
-        self.post
-            .set_exposure(&self.gpu.queue, scene.lighting.exposure);
-        // The table's own bloom, not the default. A table whose lamps run to an
-        // intensity of two hundred asks for very little of it, and giving it
-        // the default anyway smears every lit insert over its neighbours.
-        self.post
-            .set_strength(&self.gpu.queue, scene.lighting.bloom_strength);
+        self.post.set_lighting(&self.gpu.queue, &scene.lighting);
 
         let frame = self.gpu.acquire()?;
         let Some(frame) = frame else { return Ok(false) };

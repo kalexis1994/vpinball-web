@@ -11,6 +11,7 @@ use vpw_physics::PhysicsProfile;
 fn parse_vpx(bytes: &[u8]) -> io::Result<VPX> {
     let mut vpx = vpin::vpx::from_bytes(bytes)?;
     group_spaces::resolve_group_spaces(&mut vpx, bytes);
+    rendering::restore_bloom_default(&mut vpx, bytes);
     rendering::apply_legacy_defaults(&mut vpx);
     Ok(vpx)
 }

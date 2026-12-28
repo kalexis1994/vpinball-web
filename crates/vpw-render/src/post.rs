@@ -221,16 +221,13 @@ pub struct Post {
 
     strength: f32,
     exposure: f32,
+    tone_mapper: vpw_table::geometry::ToneMapper,
 }
 
 impl Post {
     /// How strongly the bloom is added back.
     ///
-    /// What the original defaults `m_bloom_strength` to. Only a default: the
-    /// table's own value is read and used (`vpw_table::geometry::Lighting`),
-    /// and it is not the rarity this comment used to claim — the one table this
-    /// was first noticed on asks for 0.3, a sixth of it.
-    pub const DEFAULT_STRENGTH: f32 = 1.8;
+    pub const DEFAULT_STRENGTH: f32 = vpw_table::geometry::Lighting::DEFAULT_BLOOM_STRENGTH;
 
     pub fn new(
         device: &wgpu::Device,
@@ -243,7 +240,14 @@ impl Post {
     ) -> Post {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("vpw-post"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("post.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("post.wgsl"),
+                    "\n",
+                    include_str!("tone_mapping.wgsl")
+                )
+                .into(),
+            ),
         });
 
         let texture_entry = |binding: u32| wgpu::BindGroupLayoutEntry {
@@ -371,6 +375,7 @@ impl Post {
             format,
             strength: Self::DEFAULT_STRENGTH,
             exposure: 1.0,
+            tone_mapper: Default::default(),
         };
         post.resize(device, queue, width, height);
         post
@@ -545,10 +550,16 @@ impl Post {
         &self.reflection_depth
     }
 
-    /// How bright the picture is overall, from the table's own settings.
-    pub fn set_exposure(&mut self, queue: &wgpu::Queue, exposure: f32) {
-        if self.exposure != exposure {
+    pub fn set_lighting(&mut self, queue: &wgpu::Queue, lighting: &vpw_table::geometry::Lighting) {
+        let strength = lighting.bloom_strength.max(0.0);
+        let exposure = lighting.exposure.max(0.0);
+        if self.exposure != exposure
+            || self.tone_mapper != lighting.tone_mapper
+            || self.strength != strength
+        {
             self.exposure = exposure;
+            self.strength = strength;
+            self.tone_mapper = lighting.tone_mapper;
             self.write_uniforms(queue);
         }
     }
@@ -558,6 +569,7 @@ impl Post {
     /// The original reads this per table (`m_bloom_strength`) and also lets a
     /// player force it off entirely (`ForceBloomOff`, `Renderer.cpp:64`).
     pub fn set_strength(&mut self, queue: &wgpu::Queue, strength: f32) {
+        let strength = strength.max(0.0);
         if self.strength != strength {
             self.strength = strength;
             self.write_uniforms(queue);
@@ -608,6 +620,12 @@ impl Post {
         // one full-resolution texel apart even though it is writing into a
         // small one. `Renderer.cpp:2071` passes `1/w, 1/h` of the *rendered*
         // target for exactly this reason.
+        let params = [
+            self.strength,
+            self.exposure,
+            f32::from(self.strength > 0.0),
+            self.tone_mapper as u8 as f32,
+        ];
         let full = Uniform {
             texel: [
                 1.0 / self.hdr.width as f32,
@@ -615,7 +633,7 @@ impl Post {
                 0.0,
                 0.0,
             ],
-            params: [self.strength, self.exposure, 1.0, 0.0],
+            params,
         };
         let small = Uniform {
             texel: [
@@ -624,7 +642,7 @@ impl Post {
                 0.0,
                 0.0,
             ],
-            params: [self.strength, self.exposure, 1.0, 0.0],
+            params,
         };
         queue.write_buffer(&self.uniforms[0], 0, bytemuck::bytes_of(&full));
         queue.write_buffer(&self.uniforms[1], 0, bytemuck::bytes_of(&small));
@@ -692,6 +710,9 @@ impl Post {
     /// Cuts the bright part out of the drawn table and blurs it very wide.
     /// `Renderer::UpdateBloom`, `Renderer.cpp:2043`.
     pub fn build_bloom(&self, encoder: &mut wgpu::CommandEncoder) {
+        if self.strength == 0.0 {
+            return;
+        }
         Self::quad(
             encoder,
             "vpw-bloom-cutoff",
@@ -746,9 +767,8 @@ impl Post {
 
     /// Everything after the table pass, in order.
     ///
-    /// Both passes run every frame whatever is on the table. Bloom is not only
-    /// for lamps — the specular off the ball overshoots too — and a table with
-    /// nothing lit costs three passes over a buffer a sixteenth of the screen.
+    /// A positive strength enables bloom even when all the lamps are off,
+    /// since reflections can also exceed the brightness threshold.
     pub fn finish(&self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView) {
         self.build_bloom(encoder);
         self.present(encoder, target);

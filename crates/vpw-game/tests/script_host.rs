@@ -9,6 +9,72 @@ fn game(script: &str) -> Game {
 }
 
 #[test]
+fn table_lighting_and_primitive_images_follow_the_script() {
+    use vpin::vpx::gameitem::{GameItemEnum, primitive::Primitive};
+    let mut table = vpin::vpx::VPX::default();
+    table.gamedata.global_emission_scale = 0.2;
+    table.gamedata.code = br#"Sub Table1_Init()
+        Panel.Image = Panel.Image & Table1.NightDay
+        StaticPanel.Image = Panel.Image
+        Table1.NightDay = 0
+        Table1.EnvironmentEmissionScale = 7
+        Table1.Light0Emission = 255
+        Table1.LightAmbient = 65280
+        Table1.LightEmissionScale = 3
+        Table1.LightHeight = 625
+        Table1.LightRange = 2200
+        Table1.BloomStrength = Table1.EnvironmentEmissionScale / 10
+        Table1.NightDay = 40
+    End Sub"#
+        .as_slice()
+        .into();
+    let make_panel = || Primitive {
+        name: "Panel".into(),
+        image: "Gi".into(),
+        static_rendering: false,
+        use_3d_mesh: true,
+        num_vertices: Some(3),
+        num_indices: Some(3),
+        compressed_vertices_data: Some(miniz_oxide::deflate::compress_to_vec_zlib(&[0; 96], 1)),
+        compressed_indices_data: Some(miniz_oxide::deflate::compress_to_vec_zlib(
+            &[0, 0, 1, 0, 2, 0],
+            1,
+        )),
+        ..Default::default()
+    };
+    table.gameitems.push(GameItemEnum::Primitive(make_panel()));
+    let mut panel = make_panel();
+    panel.name = "StaticPanel".into();
+    panel.static_rendering = true;
+    panel.disable_lighting_below = Some(0.0);
+    table.gameitems.push(GameItemEnum::Primitive(panel));
+    let mut scene = vpw_table::geometry::extract(&table);
+    let mut game = Game::load(&table, &mut scene, Resources::new(Rc::new(NoLibraries))).unwrap();
+    game.start().unwrap();
+    game.apply_visibility_changes(&mut scene);
+    let panel = scene
+        .meshes
+        .iter()
+        .find(|mesh| mesh.name == "StaticPanel")
+        .unwrap();
+    assert_eq!(panel.disable_lighting_below, 1.0);
+    assert_eq!(panel.image, "Gi20");
+    let lighting = game.lighting_settings().resolve();
+    assert_eq!(lighting.ambient, [0.0, 0.4, 0.0]);
+    assert_eq!(lighting.emission, [1.2, 0.0, 0.0]);
+    assert_eq!(lighting.env_scale, 2.8);
+    assert_eq!(lighting.lights[0].z, 625.0);
+    assert_eq!(lighting.range, 2200.0);
+    assert_eq!(lighting.bloom_strength, 0.7);
+    let index = game
+        .parts()
+        .iter()
+        .position(|part| part.mesh.name == "Panel")
+        .unwrap();
+    assert_eq!(game.part_image_override(index).as_deref(), Some("Gi20"));
+}
+
+#[test]
 fn primitive_placement_aliases_share_the_same_live_transform() {
     use vpin::vpx::gameitem::{GameItemEnum, primitive::Primitive};
     let mut table = vpin::vpx::VPX::default();

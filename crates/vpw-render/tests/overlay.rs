@@ -128,6 +128,7 @@ fn scene(window: [f32; 4]) -> Scene {
             env_scale: 0.0,
             global: 1.0,
             exposure: 1.0,
+            tone_mapper: Default::default(),
             bloom_strength: 0.0,
             reflection_strength: 0.0,
         },

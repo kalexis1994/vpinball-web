@@ -169,6 +169,7 @@ fn one_bright_light(intensity: f32, alpha: f32) -> Scene {
             env_scale: 0.0,
             global: 1.0,
             exposure: 1.0,
+            tone_mapper: Default::default(),
             bloom_strength: 0.0,
             reflection_strength: 0.0,
         },
@@ -256,6 +257,37 @@ fn middle(pixels: &[u8]) -> f32 {
 }
 
 /// The point of the whole pass: light outside the thing that emits it.
+#[test]
+fn exposure_is_applied_once_after_bloom_and_disabled_bloom_never_leaks() {
+    let Some(mut gpu) = gpu() else { return };
+    let mut scene = one_bright_light(30.0, 1.0);
+    let without = shoot(&mut gpu, &scene, 0.0);
+    let normal = ring(&shoot(&mut gpu, &scene, 1.8));
+    scene.lighting.exposure = 0.5;
+    let half = ring(&shoot(&mut gpu, &scene, 1.8));
+    assert!(
+        half > normal * 0.62 && half < normal,
+        "half {half}, full {normal}"
+    );
+    scene.lighting.exposure = 1.0;
+    assert_eq!(without, shoot(&mut gpu, &scene, -1.0));
+}
+
+#[test]
+fn the_four_table_tone_curves_produce_distinct_highlights() {
+    use vpw_table::geometry::ToneMapper::*;
+    let Some(mut gpu) = gpu() else { return };
+    let mut scene = one_bright_light(6.0, 1.0);
+    scene.lighting.exposure = 1.75;
+    let frames = [Reinhard, AgX, Filmic, Neutral].map(|mapper| {
+        scene.lighting.tone_mapper = mapper;
+        shoot(&mut gpu, &scene, 0.0)
+    });
+    for (i, frame) in frames.iter().enumerate() {
+        assert!(!frames[..i].contains(frame), "duplicate curve at {i}");
+    }
+}
+
 #[test]
 fn a_bright_lamp_spills_past_its_own_edge() {
     let Some(mut gpu) = gpu() else { return };

@@ -90,6 +90,7 @@ fn floor_scene() -> Scene {
             env_scale: 1.0,
             global: 1.0,
             exposure: 1.0,
+            tone_mapper: Default::default(),
             bloom_strength: 0.0,
             reflection_strength: 0.0,
         },
@@ -313,6 +314,39 @@ fn absorbing_glass_attenuates_the_background_and_follows_lamp_output() {
     let full = brightness(BlendMode::Absorb, 1.0);
     assert!(full < faded && faded < off);
     assert!(brightness(BlendMode::Add, 1.0) >= off);
+}
+
+#[test]
+fn script_can_select_a_picture_absent_from_initial_flasher_bindings() {
+    let Some(mut held) = gpu() else { return };
+    let gpu = &mut *held;
+    let mut scene = with_flasher(&rectangle(-100.0, -100.0, 100.0, 100.0));
+    scene.images.push(vpw_table::geometry::Image {
+        name: "Black".into(),
+        redrawn: false,
+        encoded: None,
+        rgba: Some(vec![0, 0, 0, 255]),
+        width: 1,
+        height: 1,
+        has_alpha: false,
+        alpha_test: -1.0,
+    });
+    let uploaded = gpu.upload(&scene);
+    let camera = top_down();
+    gpu.upload_flashers(&scene);
+    let plain = gpu.render(&uploaded, &camera);
+    let mut draw = |a: &str, b: &str| {
+        let mut state = scene.flashers[0].state.clone();
+        state.image_a = a.into();
+        state.image_b = b.into();
+        gpu.flashers
+            .set_state(&gpu.device, &gpu.queue, 0, &state, 1.0);
+        gpu.render(&uploaded, &camera)
+    };
+    let dark = draw("BLACK", "");
+    assert!(changed(&plain, &dark).len() > 100);
+    assert_eq!(dark, draw("", "black"));
+    assert_eq!(plain, draw("", ""));
 }
 
 #[test]

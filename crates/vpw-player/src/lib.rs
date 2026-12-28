@@ -818,6 +818,7 @@ fn dot_raster(
 /// per second, writing them every step would be sixteen uploads nobody ever
 /// sees.
 fn sync(table: &mut Game, renderer: &mut TableRenderer, dt_ms: f32) {
+    renderer.set_table_lighting(table.lighting_settings());
     let queue = renderer.queue().clone();
 
     // The lamps first, and on their own borrow. This is what a table's lights
@@ -856,6 +857,11 @@ fn sync(table: &mut Game, renderer: &mut TableRenderer, dt_ms: f32) {
         }
     }
 
+    for index in 0..table.parts().len() {
+        if let Some(image) = table.part_image_override(index) {
+            renderer.set_part_image(index, &image);
+        }
+    }
     let Some(dynamic) = renderer.dynamic_mut() else {
         return;
     };
@@ -2364,7 +2370,7 @@ pub fn load_table(bytes: &[u8]) -> Result<SceneStats, JsValue> {
         }
 
         let t_script = clock_ms();
-        player.renderer.load_with_parts(&scene, table.parts());
+        player.renderer.load_game(scene, table.parts());
         let t_gpu = clock_ms();
         // Zero milliseconds: this is the first sync of a table that has not
         // run yet, so a lamp's fade has nothing to advance over — it should

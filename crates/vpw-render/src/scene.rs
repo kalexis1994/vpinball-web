@@ -309,8 +309,8 @@ struct BatchKey {
     depth_bias: u32,
 }
 
-/// Share immutable images during one table load. Only the resulting GPU
-/// bindings survive when the renderer finishes assembling the scene.
+/// Share uploads during table assembly. The script catalog reuses the
+/// resulting texture views for subsequent image changes.
 #[derive(Default)]
 pub(crate) struct SceneImages {
     pub textures: TextureCache,
@@ -743,27 +743,37 @@ pub fn material_slot_cached(
     MaterialSlot {
         uniform: uniform.clone(),
         view: view.clone(),
-        bind_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("vpw-material-bg"),
-            layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniform.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(sampler),
-                },
-            ],
-        }),
+        bind_group: material_binding(device, layout, &uniform, &view, sampler),
         textured,
         redrawn,
     }
+}
+
+pub(crate) fn material_binding(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    uniform: &wgpu::Buffer,
+    view: &wgpu::TextureView,
+    sampler: &wgpu::Sampler,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("vpw-material-bg"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniform.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ],
+    })
 }
 
 pub fn white_texture(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
@@ -846,20 +856,26 @@ pub fn really_has_alpha(image: &vpw_table::geometry::Image) -> bool {
     }
     match (&image.rgba, &image.encoded) {
         (Some(rgba), _) => rgba.as_chunks::<4>().0.iter().any(|p| p[3] != 255),
-        (None, Some(bytes)) => decode(bytes)
-            .is_some_and(|img| img.as_raw().as_chunks::<4>().0.iter().any(|p| p[3] != 255)),
+        (None, Some(bytes)) => decode(bytes).is_some_and(|img| {
+            img.into_rgba8()
+                .as_raw()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|p| p[3] != 255)
+        }),
         (None, None) => false,
     }
 }
 
-/// Decodes a picture, with the guard rails down. See [`upload_texture`].
-fn decode(bytes: &[u8]) -> Option<image::RgbaImage> {
+/// Baked atlases can exceed the decoder's default memory estimate.
+fn decode(bytes: &[u8]) -> Option<image::DynamicImage> {
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
     reader.limits(image::Limits::no_limits());
     match reader.decode() {
-        Ok(d) => Some(d.to_rgba8()),
+        Ok(d) => Some(d),
         Err(e) => {
             log::warn!("a texture would not decode and will be drawn white: {e}");
             None
@@ -879,59 +895,45 @@ pub(crate) fn upload_texture(
     {
         return Some(hit.clone());
     }
-    // The ones that came in as raw BMP are already RGBA and nothing has to be
-    // decoded; the rest go through the PNG/JPG decoder.
-    let (w, h, pixels) = match (&image.rgba, &image.encoded) {
-        (Some(rgba), _) => (
-            image.width,
-            image.height,
-            std::borrow::Cow::Borrowed(rgba.as_slice()),
-        ),
-        (None, Some(bytes)) => {
-            // Read with the guard rails down.
-            //
-            // `image` refuses anything it estimates will need more than half a
-            // gigabyte, which is a sensible default for a picture off the
-            // internet and the wrong one for a texture a table brought with
-            // it. A baked table's atlas is a four-thousand-pixel square of
-            // *float* — two hundred and sixty-eight megabytes decoded, more
-            // while decoding — and Circus carries one.
-            //
-            // The cost of the refusal is not a missing texture, it is a
-            // **white** one: the slot falls back to the white pixel, and a
-            // surface that should have been a lamp's soft light becomes an
-            // opaque sheet over the table. That is what turned Circus white.
-            let reader = image::ImageReader::new(std::io::Cursor::new(bytes.as_slice()));
-            let mut reader = match reader.with_guessed_format() {
-                Ok(r) => r,
-                Err(e) => {
-                    log::warn!("a texture could not be read at all: {e}");
-                    return None;
-                }
-            };
-            reader.limits(image::Limits::no_limits());
-            let img = match reader.decode() {
-                Ok(d) => d.to_rgba8(),
-                Err(e) => {
-                    // Loud, and once per texture. Silence here reads as a
-                    // rendering bug for as long as it takes to find it.
-                    log::warn!("a texture would not decode and will be drawn white: {e}");
-                    return None;
-                }
-            };
-            let (w, h) = img.dimensions();
-            (w, h, std::borrow::Cow::Owned(img.into_raw()))
-        }
-        (None, None) => return None,
-    };
-    if w == 0 || h == 0 {
-        return None;
-    }
-    let tex =
-        crate::texture_upload::create_table_texture(device, queue, &image.name, w, h, &pixels)?;
+    let (tex, _) = create_image_texture(device, queue, image, false)?;
     let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
     if !image.redrawn {
         cache.insert(image.name.clone(), (tex.clone(), view.clone()));
     }
     Some((tex, view))
+}
+
+/// Inspect alpha during the first upload of script-only images so a swap
+/// does not need to decode the same compressed image twice.
+pub(crate) fn create_image_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    image: &vpw_table::geometry::Image,
+    inspect_alpha: bool,
+) -> Option<(wgpu::Texture, bool)> {
+    let decoded;
+    let (w, h, pixels) = if let Some(rgba) = &image.rgba {
+        (image.width, image.height, rgba.as_slice())
+    } else {
+        let picture = decode(image.encoded.as_deref()?)?;
+        if matches!(
+            picture,
+            image::DynamicImage::ImageRgb32F(_) | image::DynamicImage::ImageRgba32F(_)
+        ) {
+            let texture =
+                crate::texture_upload::create_hdr_texture(device, queue, &image.name, picture)?;
+            return Some((texture, false));
+        }
+        decoded = picture.into_rgba8();
+        (
+            decoded.width(),
+            decoded.height(),
+            decoded.as_raw().as_slice(),
+        )
+    };
+    let translucent =
+        inspect_alpha && image.has_alpha && pixels.as_chunks::<4>().0.iter().any(|p| p[3] != 255);
+    let texture =
+        crate::texture_upload::create_table_texture(device, queue, &image.name, w, h, pixels)?;
+    Some((texture, translucent))
 }

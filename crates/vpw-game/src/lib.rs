@@ -37,6 +37,7 @@ pub mod controller;
 pub mod grouping;
 pub mod items;
 pub mod sound;
+mod table_lighting;
 pub mod telemetry;
 
 use std::cell::{Cell, RefCell};
@@ -301,6 +302,7 @@ impl Drop for Game {
 /// It is behind an `Rc` because the host, every game item and the `Table1`
 /// object all need it, and they outlive any single call.
 pub struct GameState {
+    lighting: Cell<vpw_table::geometry::LightingSettings>,
     table_object: String,
     pub engine: Rc<RefCell<Engine>>,
     pub items: Items,
@@ -449,6 +451,7 @@ impl Game {
             }
         }
         let state = Rc::new(GameState {
+            lighting: Cell::new(vpw_table::geometry::LightingSettings::from_table(g)),
             table_object: table_object_name(&vpx.gamedata.name),
             tints: RefCell::new(HashMap::new()),
             engine: engine.clone(),
@@ -535,11 +538,15 @@ impl Game {
     /// the original rebuilds its static picture then, and this port does not
     /// yet.
     pub fn apply_visibility_changes(&self, scene: &mut Scene) {
+        scene.lighting = self.lighting_settings().resolve();
         let mut changed = 0;
         for mesh in &mut scene.meshes {
             let Some(item) = self.state.items.get(owner_of(&mesh.name)) else {
                 continue;
             };
+            if let Some(image) = item.image_override() {
+                mesh.image = image.to_string();
+            }
             // A wall's side follows its own flag. Everything else — a wall's
             // top included — follows `Visible`.
             let shown = if mesh.name.ends_with(" (side)") {
@@ -644,6 +651,17 @@ impl Game {
                 .unwrap_or(part.mesh.transform),
             _ => part.transform(&self.engine.borrow()),
         }
+    }
+
+    pub fn lighting_settings(&self) -> vpw_table::geometry::LightingSettings {
+        self.state.lighting.get()
+    }
+
+    pub fn part_image_override(&self, i: usize) -> Option<Rc<str>> {
+        let vpw_table::animation::Animation::Primitive { index } = self.parts.get(i)?.anim else {
+            return None;
+        };
+        self.state.items.by_index(index)?.image_override()
     }
 
     /// Primitive opacity and lighting override, including changes from VBScript.
@@ -1676,7 +1694,7 @@ fn vp_live_global(name: &str, state: &GameState) -> Option<Value> {
         // only across a pause, and only for a script that measures real time
         // rather than table time.
         "systemtime" => Value::Long(state.clock_ms.get() as i32),
-        _ => return None,
+        _ => return table_lighting::get(state.lighting.get(), name),
     })
 }
 
@@ -1728,7 +1746,6 @@ fn vp_global(name: &str) -> Option<Value> {
         // A window handle a browser does not have. Zero is the honest answer
         // and tables only ever pass it on.
         "getplayerhwnd" => Value::Long(0),
-        "nightday" => Value::Long(50),
         "musicvolume" => Value::Long(100),
 
         // Directories, for a table that wants to tell the player where things
@@ -2201,7 +2218,10 @@ impl Object for TableObject {
         }
     }
 
-    fn set(&self, _name: &str, _args: &[Value], _value: Value, _by_ref: bool) -> VbResult<()> {
+    fn set(&self, name: &str, _args: &[Value], value: Value, _by_ref: bool) -> VbResult<()> {
+        let mut settings = self.state.lighting.get();
+        table_lighting::set(&mut settings, &name.to_ascii_lowercase(), value)?;
+        self.state.lighting.set(settings);
         Ok(())
     }
 }

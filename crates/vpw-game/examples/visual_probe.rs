@@ -138,8 +138,37 @@ fn inspect(path: &str, scripts: &str) -> Value {
             })
         })
         .collect();
+    let lighting = game.lighting_settings().resolve();
+    let hdr_images: Vec<_> = scene
+        .images
+        .iter()
+        .filter(|image| {
+            image
+                .encoded
+                .as_deref()
+                .is_some_and(vpw_table::geometry::floating_point)
+        })
+        .map(|image| &image.name)
+        .collect();
+    let swaps: Vec<_> = game
+        .parts()
+        .iter()
+        .enumerate()
+        .filter_map(|(index, part)| {
+            let name = game.part_image_override(index)?;
+            (!name.eq_ignore_ascii_case(&part.mesh.image)).then(|| {
+                json!({
+                    "part": part.mesh.name, "image": &*name,
+                    "found": name.is_empty() || scene.image(&name).is_some()
+                })
+            })
+        })
+        .collect();
     json!({
         "file": Path::new(path).file_name().unwrap().to_string_lossy(),
+        "tone_mapper": format!("{:?}", lighting.tone_mapper), "exposure": lighting.exposure,
+        "global": lighting.global, "bloom": lighting.bloom_strength, "swaps": swaps,
+        "hdr_images":hdr_images, "environment":scene.env_image,
         "file_version":vpx.version.u32(),
         "large_flashers":flashers,
         "playfield_image":scene.playfield_image, "surfaces":surfaces,

@@ -22,6 +22,7 @@ mod timing;
 pub use reflection::ReflectionStats;
 pub use timing::GpuTimes;
 pub mod scene;
+mod script_images;
 pub mod segments;
 pub mod table_renderer;
 pub mod ui;

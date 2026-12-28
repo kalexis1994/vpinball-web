@@ -109,6 +109,7 @@ fn floor_scene() -> Scene {
             env_scale: 1.0,
             global: 1.0,
             exposure: 1.0,
+            tone_mapper: Default::default(),
             bloom_strength: 0.0,
             reflection_strength: 0.0,
         },
@@ -401,6 +402,54 @@ fn light_layer(name: &str, lamp: Option<&str>) -> AnimatedPart {
         local: Mat4::IDENTITY,
         anim: Animation::Fixed,
     }
+}
+
+#[test]
+fn swapping_a_primitive_image_preserves_appearance_and_changes_alpha_test() {
+    let Some(mut held) = gpu() else { return };
+    let gpu = &mut *held;
+    let mut scene = floor_scene();
+    for (name, rgba) in [
+        ("Red", [255, 0, 0, 255]),
+        ("Green", [0, 255, 0, 255]),
+        ("Cutout", [0, 0, 255, 0]),
+    ] {
+        scene.images.push(vpw_table::geometry::Image {
+            name: name.into(),
+            redrawn: false,
+            encoded: None,
+            rgba: Some(rgba.to_vec()),
+            width: 1,
+            height: 1,
+            has_alpha: true,
+            alpha_test: 0.5,
+        });
+    }
+    let uploaded = gpu.upload(&scene);
+    let camera = top_down();
+    gpu.upload_dynamic(&scene, &[]);
+    let floor = gpu.render(&uploaded, &camera);
+    let mut panel = light_layer("Panel", None);
+    panel.mesh.additive = None;
+    panel.mesh.image = "Red".into();
+    gpu.upload_dynamic(&scene, &[panel]);
+    gpu.dynamic
+        .as_mut()
+        .unwrap()
+        .set_part_appearance(&gpu.queue, 0, 0.6, 1.0);
+    let red = gpu.render(&uploaded, &camera);
+    let mut draw = |name: &str| {
+        let parts = gpu.dynamic.as_mut().unwrap();
+        parts.set_part_image(&gpu.device, &gpu.queue, 0, name);
+        assert!(parts.any(true));
+        gpu.render(&uploaded, &camera)
+    };
+    let green = draw("GREEN");
+    assert!(changed(&red, &green).len() > 200);
+    assert_eq!(draw("cutout"), floor);
+    assert_eq!(draw("red"), red);
+    assert_eq!(draw("missing"), draw(""));
+    assert_eq!(draw("Green"), green);
 }
 
 #[test]

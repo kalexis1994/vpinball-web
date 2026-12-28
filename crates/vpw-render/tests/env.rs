@@ -124,6 +124,7 @@ fn floor_under(env_image: &str, images: Vec<Image>) -> Scene {
             env_scale: 1.0,
             global: 1.0,
             exposure: 1.0,
+            tone_mapper: Default::default(),
             bloom_strength: 0.0,
             reflection_strength: 0.0,
         },
@@ -167,6 +168,39 @@ fn centre_brightness(gpu: &mut Offscreen, scene: &Scene) -> f64 {
         }
     }
     sum / n
+}
+
+#[test]
+fn embedded_hdr_keeps_linear_values_above_white_in_environment_and_materials() {
+    let Some(gpu) = gpu() else { return };
+    let mut bytes = Vec::new();
+    image::codecs::hdr::HdrEncoder::new(&mut bytes)
+        .encode(&[image::Rgb([4.0, 1.5, 0.25]); 128], 16, 8)
+        .unwrap();
+    let mut image = uniform_map("Radiance", 0);
+    image.rgba = None;
+    image.encoded = Some(bytes);
+    let env = EnvMap::from_image(&gpu.device, &gpu.queue, &image).unwrap();
+    assert_eq!(env.mean, [4.0, 1.5, 0.25]);
+
+    use vpw_render::scene::{TextureCache, material_slot_cached, table_sampler, white_texture};
+    let mut cache = TextureCache::new();
+    material_slot_cached(
+        &gpu.device,
+        &gpu.queue,
+        &gpu.pipeline.material_layout,
+        &table_sampler(&gpu.device),
+        &white_texture(&gpu.device, &gpu.queue),
+        None,
+        Some(&image),
+        false,
+        [0.0; 2],
+        &mut cache,
+    );
+    assert_eq!(
+        cache["Radiance"].0.format(),
+        wgpu::TextureFormat::Rgba16Float
+    );
 }
 
 #[test]

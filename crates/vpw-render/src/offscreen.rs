@@ -374,7 +374,7 @@ impl Offscreen {
         self.reflection_cache.invalidate();
         self.lights
             .upload(&self.device, &self.queue, &self.pipeline, scene);
-        self.post.set_exposure(&self.queue, scene.lighting.exposure);
+        self.post.set_lighting(&self.queue, &scene.lighting);
     }
 
     /// Uploads the table's flashers, in the state the file leaves them.
@@ -411,6 +411,7 @@ impl Offscreen {
     /// (`Renderer.cpp:208`), and a photograph under the wrong one is a
     /// photograph of a different table.
     pub fn upload(&mut self, scene: &Scene) -> GpuScene {
+        self.post.set_lighting(&self.queue, &scene.lighting);
         self.backdrop =
             crate::backdrop_bind_group(&self.device, &self.queue, &self.pipeline, scene);
         self.overlay = self.backdrop.as_ref().map(|_| {

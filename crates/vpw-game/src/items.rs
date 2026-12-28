@@ -119,6 +119,7 @@ struct Visual {
     state: Cell<i32>,
     intensity_scale: Cell<f64>,
     image: RefCell<Rc<str>>,
+    image_overridden: Cell<bool>,
     text: RefCell<Rc<str>>,
     /// A primitive's nine placement numbers, as the file stores them: `RotX/Y/Z`
     /// at 0..2, `TransX/Y/Z` at 3..5 and `ObjRotX/Y/Z` at 6..8.
@@ -268,6 +269,7 @@ impl Default for Visual {
             state: Cell::new(0),
             intensity_scale: Cell::new(1.0),
             image: RefCell::new(Rc::from("")),
+            image_overridden: Cell::new(false),
             text: RefCell::new(Rc::from("")),
             rot_and_tra: Cell::new([0.0; 9]),
             opacity_percent: Cell::new(100.0),
@@ -381,6 +383,13 @@ pub struct Item {
 }
 
 impl Item {
+    pub fn image_override(&self) -> Option<Rc<str>> {
+        self.visual
+            .image_overridden
+            .get()
+            .then(|| self.visual.image.borrow().clone())
+    }
+
     pub fn primitive_appearance(&self) -> (f32, f32) {
         (
             (self.visual.opacity_percent.get() * 0.01) as f32,
@@ -771,7 +780,10 @@ impl Item {
         match name {
             "visible" => v.visible.set(value.to_bool()?),
             "sidevisible" => v.side_visible.set(value.to_bool()?),
-            "image" => *v.image.borrow_mut() = value.to_str()?,
+            "image" => {
+                *v.image.borrow_mut() = value.to_str()?;
+                v.image_overridden.set(true);
+            }
             "text" => *v.text.borrow_mut() = value.to_str()?,
             "state" if let Some(lamp) = &self.lamp => {
                 let state = value.to_number()? as f32;
@@ -1778,6 +1790,7 @@ impl Items {
             }
 
             if let vpin::vpx::gameitem::GameItemEnum::Primitive(p) = item {
+                *visual.image.borrow_mut() = Rc::from(p.image.as_str());
                 visual.collidable.set(p.is_collidable);
                 visual
                     .opacity_percent
