@@ -157,6 +157,8 @@ pub struct Light {
     /// a classic insert lying on it. It decides the blend, the halo's height
     /// and whether the light reaches the transmitted-light buffer at all.
     pub is_bulb: bool,
+    /// Sort the halo by its surface, independently of the emitter's height.
+    pub sort_depth: f32,
     /// `TRMS`: how much of this lamp reaches the transmitted-light buffer, the
     /// one a translucent part reads to find the light arriving underneath it
     /// (`light.cpp:801`). Zero keeps it out of that buffer entirely
@@ -405,6 +407,7 @@ pub fn build(l: &vpin::vpx::gameitem::light::Light, surface_z: f32, site: &Site)
         state,
         blinking,
         is_bulb: l.is_bulb_light,
+        sort_depth: l.depth_bias - surface_z,
         // Clamped at zero the way `put_TransmissionScale` clamps it
         // (`light.cpp:1322`); a negative one would subtract light from the ball.
         transmission_scale: l.transmission_scale.max(0.0),

@@ -73,6 +73,7 @@ pub struct Light {
     lamp: vpw_table::light::Lamp,
     /// Whether this one blends as a bulb rather than as a flat additive disc.
     bulb: bool,
+    sort_depth: f32,
     /// Whether it belongs to the room the machine stands in rather than to the
     /// machine. See [`vpw_table::light::Light::scenery`].
     scenery: bool,
@@ -188,6 +189,7 @@ impl Light {
 /// be a draw call per lamp is one of these per *class* — plus one per
 /// distinct insert picture, which F-14 keeps to one for its sixty inserts.
 struct Segment {
+    depth: Option<f32>,
     which: Which,
     texel: Option<usize>,
     start: u32,
@@ -783,6 +785,7 @@ impl Lights {
                         base_color2: l.color2,
                         lamp,
                         bulb: l.is_bulb,
+                        sort_depth: l.sort_depth,
                         scenery: l.scenery,
                         transmission: l.transmission_scale,
                         blinking: l.blinking,
@@ -927,6 +930,7 @@ impl Lights {
         }
         if ix.len() as u32 > start {
             self.segments.push(Segment {
+                depth: None,
                 which: Which::Classic,
                 texel: None,
                 start,
@@ -945,6 +949,7 @@ impl Lights {
             }
             if ix.len() as u32 > start {
                 self.segments.push(Segment {
+                    depth: None,
                     which: Which::Texel,
                     texel: Some(t),
                     start,
@@ -953,19 +958,26 @@ impl Lights {
             }
         }
 
-        let start = ix.len() as u32;
+        // Keep coplanar bulbs batched. Only a different sorting depth
+        // requires a new run that can interleave with a painted layer.
         for (i, l) in self.lights.iter().enumerate() {
             if l.bulb && level(i, l) > 0.0 {
+                let start = ix.len() as u32;
                 push(&mut ix, &self.master_indices, l);
+                if let Some(last) = self.segments.last_mut()
+                    && last.depth == Some(l.sort_depth)
+                {
+                    last.count += ix.len() as u32 - start;
+                } else {
+                    self.segments.push(Segment {
+                        depth: Some(l.sort_depth),
+                        which: Which::Bulb,
+                        texel: None,
+                        start,
+                        count: ix.len() as u32 - start,
+                    });
+                }
             }
-        }
-        if ix.len() as u32 > start {
-            self.segments.push(Segment {
-                which: Which::Bulb,
-                texel: None,
-                start,
-                count: ix.len() as u32 - start,
-            });
         }
 
         // The transmitted-light buffer takes bulbs with something to
@@ -1156,6 +1168,22 @@ impl Lights {
     /// lit insert goes through the light loop, and the light loop reads the
     /// environment map.
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, frame: &wgpu::BindGroup) {
+        self.draw_segments(pass, frame, 0..self.segments.len());
+    }
+
+    pub(crate) fn layer_depths(&self) -> impl Iterator<Item = (usize, f32)> + '_ {
+        self.segments.iter().enumerate().map(|(index, segment)| {
+            // Classic inserts are coplanar overlays immediately after opaques.
+            (index, segment.depth.unwrap_or(f32::INFINITY))
+        })
+    }
+
+    pub(crate) fn draw_segments(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        frame: &wgpu::BindGroup,
+        segment_indices: impl Iterator<Item = usize>,
+    ) {
         let (Some(vertices), Some(indices), Some(data)) =
             (&self.vertices, &self.frame_indices, &self.data_bind)
         else {
@@ -1168,7 +1196,8 @@ impl Lights {
         pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
         pass.set_bind_group(0, frame, &[]);
         pass.set_bind_group(2, data, &[]);
-        for seg in &self.segments {
+        for index in segment_indices {
+            let seg = &self.segments[index];
             match seg.which {
                 Which::Classic => {
                     pass.set_pipeline(&self.pipeline);

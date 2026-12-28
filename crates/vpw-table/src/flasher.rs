@@ -49,6 +49,31 @@ pub enum RenderMode {
     External,
 }
 
+/// FlasherData::AddBlendMode. The legacy AddBlend boolean maps both light
+/// modes to true, but writing true always selects ordinary addition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[repr(i32)]
+pub enum BlendMode {
+    #[default]
+    Painted = 0,
+    Add = 1,
+    Absorb = 2,
+}
+
+impl BlendMode {
+    pub fn from_number(mode: i32) -> Self {
+        match mode {
+            ..=0 => Self::Painted,
+            1 => Self::Add,
+            _ => Self::Absorb,
+        }
+    }
+
+    pub fn from_legacy(add: bool) -> Self {
+        if add { Self::Add } else { Self::Painted }
+    }
+}
+
 /// How two images on a flasher are combined (`Filters`, `vpinball.idl:56`).
 ///
 /// The number each one carries is what the shader compares against
@@ -164,8 +189,7 @@ pub struct State {
     /// than adding to it; and, on a display flasher, its opacity
     /// (`flasher.cpp:1338`). The default is 0.9 (`Settings_properties.inl:971`).
     pub modulate_vs_add: f32,
-    /// `ADDB`: whether it adds light or paints over.
-    pub add_blend: bool,
+    pub blend_mode: BlendMode,
     /// `FILT`, and `FIAM` **out of a hundred** — the shader wants a fraction
     /// (`flasher.cpp:1294`), and tables run to several thousand per cent.
     pub filter: Filter,
@@ -200,7 +224,7 @@ impl State {
     /// blend and avoid 1 as it looks not good with day->night changes"
     /// (`flasher.cpp:1242`). The bulb light clamps its own the same way.
     pub fn clamped_modulate(&self) -> f32 {
-        self.modulate_vs_add.clamp(0.00001, 0.9999)
+        self.modulate_vs_add.clamp(0.0001, 0.9999)
     }
 }
 
@@ -398,7 +422,7 @@ pub fn build(
             alpha: f.alpha.max(0) as f32,
             intensity_scale: 1.0,
             modulate_vs_add: f.modulate_vs_add,
-            add_blend: f.add_blend,
+            blend_mode: BlendMode::from_legacy(f.add_blend),
             filter: Filter::from_vpin(&f.filter),
             filter_amount: f.filter_amount as f32,
             image_a: f.image_a.clone(),

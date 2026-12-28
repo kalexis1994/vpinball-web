@@ -92,7 +92,7 @@ fn inspect(path: &str, scripts: &str) -> Value {
         overlays.push(json!({
             "name":p.name, "image":mesh.image, "material":mesh.material, "opacity":opacity,
             "material_alpha":material.map(|m|m.alpha()), "alpha_active":material.map(|m|m.opacity_active),
-            "visible":live.visible(), "file_visible":p.is_visible, "static":p.static_rendering, "lighting":lighting,
+            "visible":live.visible(), "initial_visible":p.is_visible, "static":p.static_rendering, "lighting":lighting,
             "z":[bounds.min.z,bounds.max.z], "additive":p.add_blend.unwrap_or(false)
         }));
     }
@@ -132,7 +132,7 @@ fn inspect(path: &str, scripts: &str) -> Value {
                     "name":flasher.name, "image_a":state.image_a,
                     "image_b":state.image_b, "height":state.height,
                     "visible":state.visible, "color":state.shader_color(),
-                    "filter":format!("{:?}", state.filter), "additive":state.add_blend,
+                    "filter":format!("{:?}", state.filter), "blend":format!("{:?}",state.blend_mode),
                     "modulate":state.modulate_vs_add, "initial_alpha":flasher.state.alpha
                 })
             })
@@ -140,6 +140,7 @@ fn inspect(path: &str, scripts: &str) -> Value {
         .collect();
     json!({
         "file": Path::new(path).file_name().unwrap().to_string_lossy(),
+        "file_version":vpx.version.u32(),
         "large_flashers":flashers,
         "playfield_image":scene.playfield_image, "surfaces":surfaces,
         "front":framing(&scene,View::Front,480.0/850.0),

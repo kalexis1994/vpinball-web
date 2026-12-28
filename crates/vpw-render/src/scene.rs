@@ -65,7 +65,8 @@ pub struct GpuMaterial {
     /// w = emissive: the texel is the light itself, skip the light loop
     pub extra: [f32; 4],
     /// x = how much of the scene's light the part refuses, 0..1. See
-    /// [`vpw_table::geometry::Mesh::disable_lighting`]. y = primitive transparency.
+    /// [`vpw_table::geometry::Mesh::disable_lighting`]. y = primitive transparency,
+    /// z = blocked transmission from below.
     pub blend: [f32; 4],
 }
 
@@ -301,7 +302,7 @@ struct BatchKey {
     /// be hashed. It belongs to the part rather than to its material — a lit
     /// insert and an unlit one are the same plastic — so two that disagree
     /// cannot share a draw either.
-    disable_lighting: u32,
+    disable_lighting: [u32; 2],
     /// Which of two coplanar transparent parts goes on top, as bits. See
     /// [`vpw_table::geometry::Mesh::depth_bias`]: it decides the *order* of
     /// two draws, so two parts that disagree cannot be one draw.
@@ -372,7 +373,10 @@ impl GpuScene {
                 // share a draw if one of them wants its image to stop at the
                 // edge and the other wants it to tile.
                 clamp: m.clamp,
-                disable_lighting: m.disable_lighting.to_bits(),
+                disable_lighting: [
+                    m.disable_lighting.to_bits(),
+                    m.disable_lighting_below.to_bits(),
+                ],
                 depth_bias: m.depth_bias.to_bits(),
             };
             groups.entry(key).or_default().push(m);
@@ -438,7 +442,7 @@ impl GpuScene {
                 scene.material(&key.material),
                 scene.image(&key.image),
                 key.playfield,
-                f32::from_bits(key.disable_lighting),
+                key.disable_lighting.map(f32::from_bits),
                 &mut images.textures,
             );
             if slot.textured {
@@ -660,7 +664,7 @@ pub fn material_slot(
 ) -> MaterialSlot {
     let mut cache = TextureCache::new();
     material_slot_cached(
-        device, queue, layout, sampler, fallback, material, image, playfield, 0.0, &mut cache,
+        device, queue, layout, sampler, fallback, material, image, playfield, [0.0; 2], &mut cache,
     )
 }
 
@@ -674,7 +678,7 @@ pub fn material_slot_cached(
     material: Option<&vpw_table::geometry::Material>,
     image: Option<&vpw_table::geometry::Image>,
     playfield: bool,
-    disable_lighting: f32,
+    disable_lighting: [f32; 2],
     cache: &mut TextureCache,
 ) -> MaterialSlot {
     let uploaded = image.and_then(|i| upload_texture(device, queue, i, cache));
@@ -728,7 +732,8 @@ pub fn material_slot_cached(
     // and not to the material it names — see
     // [`vpw_table::geometry::Mesh::disable_lighting`] — which is why it is an
     // argument here and part of the batch key.
-    data.blend[0] = disable_lighting;
+    data.blend[0] = disable_lighting[0];
+    data.blend[2] = disable_lighting[1];
     let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("vpw-material"),
         contents: bytemuck::bytes_of(&data),

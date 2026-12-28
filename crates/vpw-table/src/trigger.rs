@@ -132,5 +132,6 @@ pub fn build(t: &Trigger, base_z: f32) -> Option<Mesh> {
         additive: None,
         depth_bias: 0.0,
         disable_lighting: 0.0,
+        disable_lighting_below: 0.0,
     })
 }

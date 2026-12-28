@@ -10,6 +10,8 @@ use crate::flashers::Flashers;
 use crate::lights::Lights;
 use crate::pipeline::TablePipeline;
 use crate::scene::GpuScene;
+mod transparency;
+pub(crate) use transparency::draw_layers;
 
 /// What to do with the attachment when the pass ends: keep it, unless it was
 /// only ever the staging ground for a resolve.
@@ -243,13 +245,7 @@ pub fn draw_filtered(
 /// be covered by a ramp. Drawing them afterwards would paint the ball on top of
 /// whatever is hiding it.
 ///
-/// The flashers come after everything, the lights included. The original
-/// sorts them among the other transparent draws by `depthBias - z`
-/// (`RenderPass.cpp:118`), and a flasher stands *above* the playfield — on
-/// Lord of the Rings the strobes sit between fifty and four hundred units up,
-/// and a lamp's halo lies at a tenth of one — so for nearly every pair the
-/// sort puts the lamp first and the flasher over it. Drawing the flashers before the lights instead lets a
-/// bulb's modulating blend multiply a strobe that is not under it.
+/// Surface inserts precede the depth-sorted transparent layers.
 #[expect(
     clippy::too_many_arguments,
     reason = "one argument per stage of the pass"
@@ -328,34 +324,9 @@ pub fn draw_full(
         d.draw(&mut pass, false);
     }
 
-    if scene.batches.iter().any(|b| b.transparent && filter(b)) {
-        pass.set_pipeline(&pipeline.blended);
-        scene.draw_filtered(&mut pass, |b| b.transparent && filter(b));
-    }
-
-    if let Some(d) = dynamic.filter(|d| d.any(true)) {
-        pass.set_pipeline(&pipeline.dynamic_blended);
-        d.draw(&mut pass, true);
-    }
-
-    // The layers of light a baked table carries: added on top of the machine
-    // once the machine is drawn, before the halos and the flashers, which is
-    // where the original puts them too. See
-    // [`vpw_table::geometry::Additive`].
-    if let Some(d) = dynamic.filter(|d| d.any_additive()) {
-        pass.set_pipeline(&pipeline.dynamic_additive);
-        d.draw_additive(&mut pass);
-    }
-
-    // The lights go last: they add on top of what is already drawn.
-    if let Some(l) = lights {
-        l.draw(&mut pass, &pipeline.frame_bind_group);
-    }
-
-    // And the flashers over the lot; see above for why not before the lights.
-    if let Some(f) = flashers {
-        f.draw(&mut pass, &pipeline.light_frame_bind_group);
-    }
+    draw_layers(
+        &mut pass, pipeline, scene, dynamic, lights, flashers, filter,
+    );
 
     // A display the table placed itself goes over everything, which is where
     // the original puts it (`textbox.cpp:317`, depth −10000).

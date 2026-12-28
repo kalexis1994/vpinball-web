@@ -459,7 +459,11 @@ fn main() {
                 s.rot,
                 s.alpha,
                 if s.visible { "shown" } else { "hidden" },
-                if s.add_blend { " additive" } else { "" },
+                match s.blend_mode {
+                    vpw_table::flasher::BlendMode::Painted => "",
+                    vpw_table::flasher::BlendMode::Add => " additive",
+                    vpw_table::flasher::BlendMode::Absorb => " absorb",
+                },
                 s.image_a,
                 s.image_b,
                 s.filter,

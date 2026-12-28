@@ -73,6 +73,7 @@ fn one_bright_light(intensity: f32, alpha: f32) -> Scene {
         additive: None,
         depth_bias: 0.0,
         disable_lighting: 0.0,
+        disable_lighting_below: 0.0,
     };
     // Slightly above the floor, so it is not fighting it for depth.
     floor.transform = Mat4::IDENTITY;
@@ -97,6 +98,7 @@ fn one_bright_light(intensity: f32, alpha: f32) -> Scene {
         state: 1.0,
         blinking: false,
         is_bulb: false,
+        sort_depth: 0.0,
         transmission_scale: 0.5,
         modulate: 0.0,
         // No fade: these tests render one frame and compare it against
@@ -341,6 +343,12 @@ fn a_translucent_surface_lets_the_lamp_through() {
     // difference in the ring.
     let opaque = shoot(&mut gpu, &bulb(1.0), 0.0);
     let clear = shoot(&mut gpu, &bulb(0.6), 0.0);
+    let mut cover = bulb(0.6);
+    cover.meshes[0].disable_lighting_below = 0.5;
+    let tinted = shoot(&mut gpu, &cover, 0.0);
+    cover.meshes[0].disable_lighting_below = 1.0;
+    let blocked = shoot(&mut gpu, &cover, 0.0);
+    assert!(ring(&clear) > ring(&tinted) && ring(&tinted) > ring(&blocked));
 
     let (a, b) = (ring(&opaque), ring(&clear));
     assert!(
@@ -403,6 +411,7 @@ fn scene_with_something_to_mirror(reflection: f32) -> Scene {
         additive: None,
         depth_bias: 0.0,
         disable_lighting: 0.0,
+        disable_lighting_below: 0.0,
     });
     scene
 }

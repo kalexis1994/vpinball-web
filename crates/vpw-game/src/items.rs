@@ -200,7 +200,7 @@ struct FlasherProps {
     /// `flasher.h:154`).
     opacity: Cell<f64>,
     modulate_vs_add: Cell<f64>,
-    add_blend: Cell<bool>,
+    blend_mode: Cell<vpw_table::flasher::BlendMode>,
     filter: Cell<vpw_table::flasher::Filter>,
     /// `Amount`, out of a hundred and never below zero (`SetFilterAmount`,
     /// `flasher.h:162`).
@@ -218,7 +218,7 @@ impl Default for FlasherProps {
             color: Cell::new(0),
             opacity: Cell::new(100.0),
             modulate_vs_add: Cell::new(0.9),
-            add_blend: Cell::new(false),
+            blend_mode: Cell::default(),
             filter: Cell::new(vpw_table::flasher::Filter::default()),
             amount: Cell::new(100.0),
             image_a: RefCell::new(Rc::from("")),
@@ -239,7 +239,8 @@ impl FlasherProps {
             .set(u32::from(f.color.r) | (u32::from(f.color.g) << 8) | (u32::from(f.color.b) << 16));
         self.opacity.set(f64::from(f.alpha.max(0)));
         self.modulate_vs_add.set(f64::from(f.modulate_vs_add));
-        self.add_blend.set(f.add_blend);
+        self.blend_mode
+            .set(vpw_table::flasher::BlendMode::from_legacy(f.add_blend));
         // Through the name rather than the number, so the two crates cannot
         // disagree about which number is which filter.
         let filter = match f.filter {
@@ -426,6 +427,14 @@ impl Item {
     /// The live intensity and filament state used by scripts and the renderer.
     pub fn lamp(&self) -> Option<std::cell::Ref<'_, vpw_table::light::Lamp>> {
         self.lamp.as_ref().map(|l| l.borrow())
+    }
+
+    /// Flasher::Render and Primitive::Render divide the live intensity by
+    /// the scaled full output. The switch alone misses fades and blinking.
+    pub fn lightmap_scale(&self) -> Option<f32> {
+        let lamp = self.lamp()?;
+        let full = lamp.intensity() * self.visual.intensity_scale.get() as f32;
+        Some(if full > 0.0 { lamp.level() / full } else { 0.0 })
     }
 
     /// Normalized output for consumers that do not draw the halo itself.
@@ -1163,7 +1172,8 @@ impl Item {
             "opacity" => Value::Long(f.opacity.get() as i32),
             "modulatevsadd" => Value::Double(f.modulate_vs_add.get()),
             "amount" => Value::Long(f.amount.get() as i32),
-            "addblend" => Value::Bool(f.add_blend.get()),
+            "addblend" => Value::Bool(f.blend_mode.get() != vpw_table::flasher::BlendMode::Painted),
+            "addblendmode" => Value::Long(f.blend_mode.get() as i32),
             "filter" => Value::Str(Rc::from(f.filter.get().name())),
             _ => return Err(Error::no_such_member(name)),
         })
@@ -1183,7 +1193,12 @@ impl Item {
             "opacity" => f.opacity.set(f64::from(value.to_int()?.max(0))),
             "modulatevsadd" => f.modulate_vs_add.set(value.to_number()?),
             "amount" => f.amount.set(f64::from(value.to_int()?.max(0))),
-            "addblend" => f.add_blend.set(value.to_bool()?),
+            "addblend" => f
+                .blend_mode
+                .set(vpw_table::flasher::BlendMode::from_legacy(value.to_bool()?)),
+            "addblendmode" => f
+                .blend_mode
+                .set(vpw_table::flasher::BlendMode::from_number(value.to_int()?)),
             // A name it does not know changes nothing, which is exactly
             // `put_Filter` (`flasher.cpp:710-726`).
             "filter" => {
@@ -1194,6 +1209,10 @@ impl Item {
             _ => return Err(Error::no_such_member(name)),
         }
         Ok(())
+    }
+
+    pub(crate) fn set_flasher_blend(&self, mode: vpw_table::flasher::BlendMode) {
+        self.visual.flasher.blend_mode.set(mode);
     }
 
     /// What the renderer needs of a flasher this frame: everything the script
@@ -1218,7 +1237,7 @@ impl Item {
             alpha: f.opacity.get() as f32,
             intensity_scale: v.intensity_scale.get() as f32,
             modulate_vs_add: f.modulate_vs_add.get() as f32,
-            add_blend: f.add_blend.get(),
+            blend_mode: f.blend_mode.get(),
             filter: f.filter.get(),
             filter_amount: f.amount.get() as f32,
             image_a: f.image_a.borrow().to_string(),

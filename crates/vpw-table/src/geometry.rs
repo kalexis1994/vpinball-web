@@ -97,6 +97,8 @@ pub struct Mesh {
     /// that the light is in the texture. Lighting those a second time is how
     /// a baked table comes out white.
     pub disable_lighting: f32,
+    /// Fraction of the bulb light blocked underneath a translucent surface.
+    pub disable_lighting_below: f32,
 }
 
 /// A part that is light rather than a thing: it is *added* to the picture,
@@ -1254,6 +1256,7 @@ fn playfield_quad(b: Bounds, image: &str, material: &str) -> Mesh {
         additive: None,
         depth_bias: 0.0,
         disable_lighting: 0.0,
+        disable_lighting_below: 1.0,
     }
 }
 
@@ -1334,6 +1337,7 @@ fn primitive_mesh(p: &Primitive) -> Option<Mesh> {
         additive: additive(p),
         depth_bias: p.depth_bias,
         disable_lighting: p.disable_lighting_top.unwrap_or(0.0).clamp(0.0, 1.0),
+        disable_lighting_below: p.disable_lighting_below.unwrap_or(0.0).clamp(0.0, 1.0),
     })
 }
 
@@ -1441,7 +1445,7 @@ fn color(c: &Color) -> [f32; 3] {
     [c.r, c.g, c.b].map(|v| f32::from(v) / 255.0)
 }
 
-fn materials(vpx: &VPX) -> Vec<Material> {
+pub(crate) fn materials(vpx: &VPX) -> Vec<Material> {
     // 10.8 tables carry `materials`; the old ones, `materials_old`.
     if let Some(modern) = &vpx.gamedata.materials {
         return modern

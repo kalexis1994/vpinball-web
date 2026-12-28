@@ -79,8 +79,7 @@ struct MaterialData {
     flags      : vec4<f32>,
     // x = specular image lerp, y = thickness
     extra      : vec4<f32>,
-    // x = how much of the scene's light this part refuses, 0..1; the rest
-    // spare. The original's `fDisableLighting_top_below.x`.
+    // x and z are fDisableLighting_top_below. y is primitive transparency.
     blend      : vec4<f32>,
 };
 
@@ -627,9 +626,11 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
         // `BasicShader.hlsl:337`. The square root is the original's, marked
         // there as magic; the alpha is in it because a surface that is barely
         // there transmits barely anything.
-        let uv = in.clip.xy * frame.screen.xy;
-        let through = textureSampleLevel(transmitted, transmitted_samp, uv, 0.0).rgb;
-        color = color + sqrt(diffuse) * through * alpha;
+        if (material.blend.z < 1.0) {
+            let uv = in.clip.xy * frame.screen.xy;
+            let through = textureSampleLevel(transmitted, transmitted_samp, uv, 0.0).rgb;
+            color = color + sqrt(diffuse) * through * alpha * (1.0 - material.blend.z);
+        }
     }
 
     // What the playfield is mirroring, if this surface faces it.

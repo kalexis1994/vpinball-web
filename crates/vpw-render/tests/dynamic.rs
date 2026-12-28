@@ -78,6 +78,7 @@ fn floor_scene() -> Scene {
         additive: None,
         depth_bias: 0.0,
         disable_lighting: 0.0,
+        disable_lighting_below: 0.0,
     };
 
     Scene {
@@ -389,6 +390,7 @@ fn light_layer(name: &str, lamp: Option<&str>) -> AnimatedPart {
             kind: MeshKind::Primitive,
             depth_bias: 0.0,
             disable_lighting: 0.0,
+            disable_lighting_below: 0.0,
             additive: Some(vpw_table::geometry::Additive {
                 color: [1.0, 1.0, 1.0],
                 alpha: 1.0,
@@ -652,6 +654,7 @@ fn the_depth_bias_decides_which_coplanar_sheet_is_on_top() {
                 kind: MeshKind::Primitive,
                 depth_bias: bias,
                 disable_lighting: 1.0,
+                disable_lighting_below: 0.0,
                 additive: None,
             },
             base: Mat4::IDENTITY,

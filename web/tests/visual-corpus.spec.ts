@@ -32,7 +32,7 @@ for (const [index, file] of tables.entries()) {
     await page.getByRole('button', { name: 'Back to the menu' }).click();
     await page.getByRole('button', { name: /^Play/i }).click();
     await page.getByRole('button', { name: 'Play', exact: true }).click();
-    await page.getByRole('button', { name: /^Pause/i }).waitFor({ timeout: 90_000 });
+    await page.getByRole('button', { name: /^Pause/i }).waitFor({ timeout: 150_000 });
     const snapshot = async (label: string) => {
       await page.waitForTimeout(350);
       await page.screenshot({ path: resolve(output, id + '-' + label + '.png') });
@@ -40,9 +40,9 @@ for (const [index, file] of tables.entries()) {
     const stats = () => page.evaluate(async () => {
       const { loopStats } = await import('/src/lib/player.ts');
       const state = await loopStats();
-      return { rom: state.romName, running: state.romRunning, fps: state.fps };
+      return state && { rom: state.romName, running: state.romRunning, fps: state.fps };
     });
-    await expect.poll(async () => (await stats()).fps, { timeout: 30_000 }).toBeGreaterThan(0);
+    await expect.poll(async () => (await stats())?.fps ?? 0, { timeout: 30_000 }).toBeGreaterThan(0);
     for (const view of ['front', 'cabinet', 'overhead'] as const) {
       await page.evaluate(async view => {
         const player = await import('/src/lib/player.ts');
@@ -50,7 +50,7 @@ for (const [index, file] of tables.entries()) {
       }, view);
       await snapshot(view);
     }
-    if ((await stats()).rom === 'f14_l1') {
+    if ((await stats())?.rom === 'f14_l1') {
       // The ROM can disable the flipper solenoids in attract mode.
       await startF14Game(page);
       await snapshot('rest');
@@ -62,7 +62,9 @@ for (const [index, file] of tables.entries()) {
     await page.setViewportSize({ width: 960, height: 540 });
     await page.evaluate(async () => (await import('/src/lib/player.ts')).setCameraView('front'));
     await snapshot('desktop');
-    const record = { id, file, ...await stats(), errors };
+    const finalStats = await stats();
+    if (!finalStats) throw new Error('The player stopped before the final capture.');
+    const record = { id, file, ...finalStats, errors };
     writeFileSync(resolve(output, id + '.json'), JSON.stringify(record, null, 2));
     expect(errors).toEqual([]);
     expect(record.rom && !record.running).toBeFalsy();

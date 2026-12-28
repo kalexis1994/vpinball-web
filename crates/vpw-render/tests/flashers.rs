@@ -66,6 +66,7 @@ fn floor_scene() -> Scene {
         additive: None,
         depth_bias: 0.0,
         disable_lighting: 0.0,
+        disable_lighting_below: 0.0,
     };
     Scene {
         gate_depths: Default::default(),
@@ -246,6 +247,72 @@ fn an_additive_flasher_brightens_and_never_darkens() {
             lit[i]
         );
     }
+}
+
+#[test]
+fn a_painted_flasher_can_sort_on_either_side_of_a_translucent_plastic() {
+    use vpw_table::animation::{AnimatedPart, Animation};
+    let Some(mut held) = gpu() else { return };
+    let gpu = &mut *held;
+    let scene = with_flasher(&rectangle(-150.0, -150.0, 150.0, 150.0));
+    let uploaded = gpu.upload(&scene);
+    let mut plastic = scene.meshes[0].clone();
+    plastic.kind = MeshKind::Primitive;
+    plastic.transform = Mat4::from_translation(Vec3::new(0.0, 0.0, 30.0));
+    let panel = AnimatedPart {
+        mesh: plastic,
+        base: Mat4::IDENTITY,
+        local: Mat4::IDENTITY,
+        anim: Animation::Fixed,
+    };
+    gpu.upload_dynamic(&scene, &[panel]);
+    gpu.dynamic
+        .as_mut()
+        .unwrap()
+        .set_part_appearance(&gpu.queue, 0, 0.65, 1.0);
+    gpu.upload_flashers(&scene);
+    let mut state = scene.flashers[0].state.clone();
+    let mut draw = |height| {
+        state.height = height;
+        gpu.flashers
+            .set_state(&gpu.device, &gpu.queue, 0, &state, 1.0);
+        gpu.render(&uploaded, &top_down())
+    };
+    let above = draw(50.0);
+    let below = draw(10.0);
+    assert!(changed(&above, &below).len() > 100);
+    assert_eq!(above, draw(50.0));
+    gpu.upload_dynamic(&scene, &[]);
+}
+
+#[test]
+fn absorbing_glass_attenuates_the_background_and_follows_lamp_output() {
+    use vpw_table::flasher::BlendMode;
+    let Some(mut held) = gpu() else { return };
+    let gpu = &mut *held;
+    let mut f = rectangle(-100.0, -100.0, 100.0, 100.0);
+    f.color = vpin::vpx::color::Color::rgb(1, 1, 1);
+    f.modulate_vs_add = 1.0;
+    let scene = with_flasher(&f);
+    let uploaded = gpu.upload(&scene);
+    gpu.upload_flashers(&scene);
+    let mut state = scene.flashers[0].state.clone();
+    let mut brightness = |mode, level| {
+        state.blend_mode = mode;
+        gpu.flashers
+            .set_state(&gpu.device, &gpu.queue, 0, &state, level);
+        gpu.render(&uploaded, &top_down())
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| u64::from(p[0]))
+            .sum::<u64>()
+    };
+    let off = brightness(BlendMode::Absorb, 0.0);
+    let faded = brightness(BlendMode::Absorb, 0.5);
+    let full = brightness(BlendMode::Absorb, 1.0);
+    assert!(full < faded && faded < off);
+    assert!(brightness(BlendMode::Add, 1.0) >= off);
 }
 
 #[test]

@@ -158,6 +158,7 @@ pub fn head_mesh(name: &str, half_width: f32, material: String) -> Mesh {
         additive: None,
         depth_bias: 0.0,
         disable_lighting: 0.0,
+        disable_lighting_below: 0.0,
     }
 }
 
@@ -199,6 +200,7 @@ pub fn shaft_mesh(name: &str, half_width: f32, material: String) -> Mesh {
         additive: None,
         depth_bias: 0.0,
         disable_lighting: 0.0,
+        disable_lighting_below: 0.0,
     }
 }
 

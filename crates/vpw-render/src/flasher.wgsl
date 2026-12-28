@@ -145,6 +145,11 @@ fn fs_flasher(in : VsOut) -> @location(0) vec4<f32> {
     // zero that adds the light; at `m` near one it multiplies what is under
     // it by one plus the light, which is what a flash *does* to artwork.
     let m = f.blend.y;
+    if (m < 0.0) {
+        // AB_ABSORB attenuates the destination by coverage. Limit coverage
+        // independently so an overdriven lamp can still emit HDR light.
+        return vec4<f32>(result.rgb * result.a, saturate(-m * result.a));
+    }
     return vec4<f32>(result.rgb * (-m * result.a), 1.0 / m - 1.0);
 }
 

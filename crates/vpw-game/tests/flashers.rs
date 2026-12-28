@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use vpw_game::items::Kind;
 use vpw_game::{Game, LibraryDir, Resources, ScriptLibrary};
-use vpw_table::flasher::Filter;
+use vpw_table::flasher::{BlendMode, Filter};
 use vpw_vbscript::Object;
 use vpw_vbscript::value::Value;
 
@@ -61,7 +61,7 @@ fn a_flasher_starts_where_the_file_leaves_it() {
     assert_eq!(s.image_a, s.image_b);
     assert_eq!(s.filter, Filter::Additive);
     assert_eq!(s.filter_amount, 20.0);
-    assert!(!s.add_blend);
+    assert_eq!(s.blend_mode, BlendMode::Painted);
     // The file saves it shown and the script hides it on the way in — F-14's
     // `Table1_Init` runs `ref1.visible=0` and shows the reflections again
     // with the general illumination — and it is the script's word that has
@@ -131,7 +131,12 @@ fn every_member_a_script_writes_comes_back_and_reaches_the_renderer() {
     assert_eq!(s.image_b, "");
     assert_eq!((s.x, s.y, s.height), (300.0, 900.0, 120.0));
     assert_eq!(s.rot, [-45.0, 5.0, 90.0]);
-    assert!(s.add_blend);
+    assert_eq!(s.blend_mode, BlendMode::Add);
+    set(obj, "AddBlendMode", Value::Long(2));
+    assert_eq!(item.flasher_state().blend_mode, BlendMode::Absorb);
+    assert!(get(obj, "AddBlend").to_bool().unwrap());
+    set(obj, "AddBlend", Value::Bool(true));
+    assert_eq!(num(obj, "AddBlendMode"), 1.0);
     assert_eq!(s.modulate_vs_add, 0.5);
     assert_eq!(s.filter, Filter::Multiply);
     assert_eq!(s.filter_amount, 400.0);

@@ -276,6 +276,7 @@ impl Backbox {
             additive: None,
             depth_bias: 0.0,
             disable_lighting: 0.0,
+            disable_lighting_below: 0.0,
         }
     }
 
@@ -324,6 +325,7 @@ impl Backbox {
             additive: None,
             depth_bias: 0.0,
             disable_lighting: 0.0,
+            disable_lighting_below: 0.0,
         }
     }
 }

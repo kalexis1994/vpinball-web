@@ -35,6 +35,32 @@ fn rectangle(x0: f32, y0: f32, x1: f32, y1: f32) -> VpxFlasher {
     }
 }
 
+#[test]
+fn loading_a_table_preserves_the_absorbing_blend_in_the_scene() {
+    use std::io::{Cursor, Read, Seek, SeekFrom, Write};
+    use vpin::vpx::{VPX, gameitem::GameItemEnum};
+    use vpw_table::flasher::BlendMode;
+
+    let mut source = VPX::default();
+    let mut flasher = rectangle(100.0, 200.0, 300.0, 600.0);
+    flasher.add_blend = true;
+    source.add_game_item(GameItemEnum::Flasher(flasher));
+    let bytes = vpin::vpx::to_bytes(&source).unwrap();
+    let mut storage = cfb::CompoundFile::open(Cursor::new(bytes)).unwrap();
+    {
+        // vpin can serialize only the boolean variant of ADDB.
+        let mut stream = storage.open_stream("/GameStg/GameItem0").unwrap();
+        let mut item = Vec::new();
+        stream.read_to_end(&mut item).unwrap();
+        let offset = item.windows(4).position(|tag| tag == b"ADDB").unwrap();
+        stream.seek(SeekFrom::Start((offset + 4) as u64)).unwrap();
+        stream.write_all(&2_i32.to_le_bytes()).unwrap();
+    }
+    let bytes = storage.into_inner().into_inner();
+    let (_, scene) = vpw_table::read_for_play(&bytes).unwrap();
+    assert_eq!(scene.flashers[0].state.blend_mode, BlendMode::Absorb);
+}
+
 fn table() -> Bounds {
     Bounds {
         min: Vec3::ZERO,

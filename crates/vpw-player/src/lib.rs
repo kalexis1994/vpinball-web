@@ -838,27 +838,20 @@ fn sync(table: &mut Game, renderer: &mut TableRenderer, dt_ms: f32) {
         }
     }
 
-    // The flashers, on the same terms: the file leaves them mostly off, and
-    // the game fires them — `core.vbs` toggles `Visible` off the solenoids
-    // (`core.vbs:2534`), a table's own script fades `IntensityScale`. The
-    // renderer skips a flasher whose numbers have not moved, so handing every
-    // one over every frame costs a comparison each.
+    // Missing links leave the authored layer at full strength. Resolve hidden
+    // bulbs too, since the table may replace the bulb with baked artwork.
+    let lightmap_scale = |name: Option<&str>| {
+        name.and_then(|name| table.items().get(name))
+            .and_then(|item| item.lightmap_scale())
+            .unwrap_or(1.0)
+    };
     {
         let (flashers, device, queue) = renderer.flashers_mut();
         for i in 0..flashers.names.len() {
             let Some(item) = table.items().get(&flashers.names[i]) else {
                 continue;
             };
-            // `LMAP`: a flasher bound to a lamp fades with it, by the ratio
-            // of the lamp's current level to its full one
-            // (`flasher.cpp:1171-1177`). The fade itself lives in the light
-            // pass, which this cannot read; the switch is here, and a lamp
-            // either side of its fade is at the switch's value. A departure,
-            // and a small one: a lightmap flasher snaps where its lamp ramps.
-            let light_scale = match flashers.light_map(i).and_then(|n| table.items().get(n)) {
-                Some(lamp) if lamp.light_state() == 0 => 0.0,
-                _ => 1.0,
-            };
+            let light_scale = lightmap_scale(flashers.light_map(i));
             flashers.set_state(device, queue, i, &item.flasher_state(), light_scale);
         }
     }
@@ -878,18 +871,7 @@ fn sync(table: &mut Game, renderer: &mut TableRenderer, dt_ms: f32) {
     // borrow at once; a table with no layers collects nothing.
     let levels: Vec<(usize, f32)> = dynamic
         .layer_lights()
-        .map(|(i, name)| {
-            let level = match name.and_then(|n| table.items().get(n)) {
-                // `light_level` already folds the switch into the dimmer: it
-                // is zero with the lamp off, whatever the dimmer says.
-                Some(lamp) => lamp.light_level(),
-                // A layer tied to no lamp, or to one the table does not have,
-                // is simply always on — which is what the original does with a
-                // link that goes nowhere.
-                None => 1.0,
-            };
-            (i, level)
-        })
+        .map(|(i, name)| (i, lightmap_scale(name)))
         .collect();
     for i in 0..table.parts().len() {
         if let Some((opacity, lighting)) = table.part_appearance(i) {

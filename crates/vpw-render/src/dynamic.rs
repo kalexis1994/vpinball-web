@@ -240,7 +240,7 @@ impl DynamicParts {
                 material,
                 image,
                 matches!(mesh.kind, vpw_table::geometry::MeshKind::Playfield),
-                disable_lighting,
+                [disable_lighting, mesh.disable_lighting_below],
                 &mut images.textures,
             );
             let with_alpha = crate::scene::has_alpha_cached(&mut images.alpha, image);
@@ -608,6 +608,38 @@ impl DynamicParts {
     /// already; the pipeline too.
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, transparent: bool) {
         self.draw_filtered(pass, transparent, |_| true);
+    }
+
+    pub(crate) fn layer_depths(&self) -> impl Iterator<Item = (usize, f32, bool)> + '_ {
+        self.parts.iter().enumerate().filter_map(|(index, part)| {
+            if !part.visible || part.index_count == 0 {
+                return None;
+            }
+            match &part.layer {
+                Some(layer) if layer.written != 0.0 => Some((index, part.sort_key, true)),
+                None if part.transparent => Some((index, part.sort_key, false)),
+                _ => None,
+            }
+        })
+    }
+
+    pub(crate) fn draw_layers(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        indices: impl Iterator<Item = usize>,
+    ) {
+        pass.set_vertex_buffer(0, self.vertices.slice(..));
+        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+        for index in indices {
+            let part = &self.parts[index];
+            pass.set_bind_group(1, &part.material, &[]);
+            pass.set_bind_group(2, &part.model, &[]);
+            pass.draw_indexed(
+                part.first_index..part.first_index + part.index_count,
+                0,
+                0..1,
+            );
+        }
     }
 
     pub(crate) fn draw_filtered(

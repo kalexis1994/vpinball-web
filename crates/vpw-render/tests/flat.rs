@@ -65,6 +65,7 @@ fn floor_with_lamp() -> Scene {
         additive: None,
         depth_bias: 0.0,
         disable_lighting: 0.0,
+        disable_lighting_below: 0.0,
     };
 
     let lamp = 60.0;
@@ -87,6 +88,7 @@ fn floor_with_lamp() -> Scene {
         state: 1.0,
         blinking: false,
         is_bulb: false,
+        sort_depth: 0.0,
         transmission_scale: 0.5,
         modulate: 0.0,
         // One frame against one frame: a fade would measure the fade.

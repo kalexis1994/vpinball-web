@@ -86,6 +86,7 @@ fn scene(window: [f32; 4]) -> Scene {
         additive: None,
         depth_bias: 0.0,
         disable_lighting: 0.0,
+        disable_lighting_below: 0.0,
     };
     Scene {
         gate_depths: Default::default(),

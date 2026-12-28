@@ -676,7 +676,14 @@ fn script_lamps_preserve_fractional_state_and_animate_only_on_output_changes() {
             .unwrap(),
         2.0
     );
+    let scale = |game: &Game| game.items().get("InsertLamp").unwrap().lightmap_scale();
+    assert_eq!(scale(&game), Some(0.25));
+    game.script_mut()
+        .load("InsertLamp.IntensityScale = 0")
+        .unwrap();
+    assert_eq!(scale(&game), Some(0.0));
     game.script_mut().load("InsertLamp.Intensity = -5").unwrap();
+    assert_eq!(scale(&game), Some(0.0));
     assert!(
         game.script_mut()
             .load("ratio = 1 / InsertLamp.Intensity")

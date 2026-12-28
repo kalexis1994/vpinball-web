@@ -87,6 +87,7 @@ fn scene(image: &str, image_mode: bool, surface_image: &str, state: f32) -> Scen
         additive: None,
         depth_bias: 0.0,
         disable_lighting: 0.0,
+        disable_lighting_below: 0.0,
     };
 
     let (c, half) = (TABLE / 2.0, 60.0);
@@ -119,6 +120,7 @@ fn scene(image: &str, image_mode: bool, surface_image: &str, state: f32) -> Scen
         state,
         blinking: false,
         is_bulb: false,
+        sort_depth: 0.0,
         transmission_scale: 0.0,
         modulate: 0.0,
         fader: Fader::None,

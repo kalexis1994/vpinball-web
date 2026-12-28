@@ -336,6 +336,7 @@ fn strip(
         additive: None,
         depth_bias: 0.0,
         disable_lighting: 0.0,
+        disable_lighting_below: 0.0,
     }
 }
 
@@ -393,6 +394,7 @@ fn wires(ramp: &Ramp, c: &Outline) -> Vec<Mesh> {
                 additive: None,
                 depth_bias: 0.0,
                 disable_lighting: 0.0,
+                disable_lighting_below: 0.0,
             })
         })
         .collect()

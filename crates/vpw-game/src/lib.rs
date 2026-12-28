@@ -441,6 +441,13 @@ impl Game {
 
         let engine = Rc::new(RefCell::new(engine));
         let items = Items::new(vpx, &collision.owners, engine.clone());
+        // The parsed scene preserves the integer ADDB field that vpin
+        // exposes on the underlying game item only as a legacy boolean.
+        for flasher in &scene.flashers {
+            if let Some(item) = items.get(&flasher.name) {
+                item.set_flasher_blend(flasher.state.blend_mode);
+            }
+        }
         let state = Rc::new(GameState {
             table_object: table_object_name(&vpx.gamedata.name),
             tints: RefCell::new(HashMap::new()),

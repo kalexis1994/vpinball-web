@@ -1,10 +1,7 @@
 //! The flashers on the GPU.
 //!
-//! A pipeline of their own and a place of their own in the pass, after the
-//! rest of the table: a flasher is drawn blended over what is already there
-//! and writes no depth (`flasher.cpp:1300`), so nothing after it could be
-//! occluded by it anyway. What it *tests* depth against is the whole scene,
-//! which is what keeps a strobe under a ramp from shining through the ramp.
+//! Flashers share the transparent ordering of the rest of the table.
+//! Each tests opaque depth and blends without writing depth.
 //!
 //! # What changes, and how often
 //!
@@ -14,12 +11,12 @@
 //! way as the moving parts: on a table with forty-seven flashers the typical
 //! frame changes none of them, and the frame that fires a strobe changes one.
 //!
-//! # The two blends
+//! # Picture blending
 //!
 //! An additive flasher goes through the reverse-subtract blend the bulb light
 //! uses (`flasher.cpp:1303-1304`, and `fs_bulb` in `light.wgsl` for the
-//! algebra); a painted one is a plain alpha blend. They are two pipelines
-//! rather than a switch in the shader because the blend is fixed-function.
+//! algebra). Painted and absorbing flashers use straight and premultiplied
+//! alpha respectively. Each encoding needs matching fixed-function blending.
 //!
 //! # The display
 //!
@@ -30,7 +27,7 @@
 
 use crate::scene::{table_sampler, upload_texture, white_texture};
 use std::collections::HashMap;
-use vpw_table::flasher::{Flasher, RenderMode, State};
+use vpw_table::flasher::{BlendMode, Flasher, RenderMode, State};
 use vpw_table::geometry::Scene;
 use wgpu::util::DeviceExt;
 
@@ -96,6 +93,7 @@ pub struct Flashers {
     alpha: wgpu::RenderPipeline,
     /// Additive: the modulating reverse-subtract blend.
     add: wgpu::RenderPipeline,
+    absorb: wgpu::RenderPipeline,
     /// The display, painted and additive (`EnableAlphaBlend`,
     /// `RenderDevice.cpp:2497-2505`, as `flasher.cpp:1332` calls it).
     dmd_alpha: wgpu::RenderPipeline,
@@ -266,6 +264,11 @@ impl Flashers {
         Self {
             alpha: make("vpw-flasher", "fs_flasher", painted),
             add: make("vpw-flasher-add", "fs_flasher", additive),
+            absorb: make(
+                "vpw-flasher-absorb",
+                "fs_flasher",
+                wgpu::BlendComponent::OVER,
+            ),
             dmd_alpha: make("vpw-flasher-dmd", "fs_dmd", painted),
             dmd_add: make("vpw-flasher-dmd-add", "fs_dmd", dmd_additive),
             layout,
@@ -527,11 +530,16 @@ impl Flashers {
                 // one leaves both at the "never" of minus one
                 // (`flasher.cpp:1252`, `:1264`, `:1272`, `:1284`).
                 let test = |p: Option<&Picture>| {
-                    if s.add_blend {
+                    if s.blend_mode != BlendMode::Painted {
                         -1.0
                     } else {
                         p.map_or(-1.0, |p| p.alpha_test)
                     }
+                };
+                let modulation = if s.blend_mode == BlendMode::Absorb {
+                    -s.clamped_modulate()
+                } else {
+                    s.clamped_modulate()
                 };
                 GpuFlasher {
                     model,
@@ -540,9 +548,13 @@ impl Flashers {
                         test(a),
                         test(b),
                         s.filter as u8 as f32,
-                        if s.add_blend { 1.0 } else { 0.0 },
+                        if s.blend_mode == BlendMode::Painted {
+                            0.0
+                        } else {
+                            1.0
+                        },
                     ],
-                    blend: [s.filter_amount / 100.0, s.clamped_modulate(), mode, 0.0],
+                    blend: [s.filter_amount / 100.0, modulation, mode, 0.0],
                     res: [0.0; 4],
                 }
             }
@@ -703,39 +715,27 @@ impl Flashers {
         self.entries.len()
     }
 
-    /// Emits the flashers, back to front.
-    ///
-    /// Group 0 is the camera-only frame group the lights use. The order is
-    /// the original's for transparent draws: by `depthBias - z`, largest
-    /// first (`RenderPass.cpp:118-121`, `RenderDevice.cpp:2708`), and stable,
-    /// "since we don't want to change the order of blended draw calls between
-    /// frames". A display flasher sorts ten thousand further back so it lands
-    /// under every picture flasher (`flasher.cpp:1341-1343`).
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, frame: &wgpu::BindGroup) {
-        let (Some(vertices), Some(indices)) = (&self.vertices, &self.indices) else {
-            return;
-        };
-        let mut order: Vec<usize> = (0..self.entries.len())
-            .filter(|&i| {
-                let e = &self.entries[i];
-                // `flasher.cpp:1162`, `:1179`: hidden, black or faded to
-                // nothing is an early return, and a display without a frame
-                // yet is too (`:1328`) — here that is a texture of dark dots,
-                // which draws nothing either.
+    pub(crate) fn layer_depths(&self) -> impl Iterator<Item = (usize, f32)> + '_ {
+        self.entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| {
                 matches!(e.shape.mode, RenderMode::Flasher | RenderMode::Dmd)
                     && e.state.is_drawn()
                     && e.data.color[3] > 0.0
             })
-            .collect();
-        if order.is_empty() {
+            .map(|(i, e)| (i, e.shape.sort_depth(&e.state)))
+    }
+
+    pub(crate) fn draw_layers(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        frame: &wgpu::BindGroup,
+        order: impl Iterator<Item = usize>,
+    ) {
+        let (Some(vertices), Some(indices)) = (&self.vertices, &self.indices) else {
             return;
-        }
-        order.sort_by(|&a, &b| {
-            let (ea, eb) = (&self.entries[a], &self.entries[b]);
-            eb.shape
-                .sort_depth(&eb.state)
-                .total_cmp(&ea.shape.sort_depth(&ea.state))
-        });
+        };
 
         pass.set_bind_group(0, frame, &[]);
         pass.set_vertex_buffer(0, vertices.slice(..));
@@ -743,11 +743,12 @@ impl Flashers {
         let mut current: Option<&wgpu::RenderPipeline> = None;
         for i in order {
             let e = &self.entries[i];
-            let pipeline = match (e.shape.mode, e.state.add_blend) {
-                (RenderMode::Dmd, false) => &self.dmd_alpha,
-                (RenderMode::Dmd, true) => &self.dmd_add,
-                (_, false) => &self.alpha,
-                (_, true) => &self.add,
+            let pipeline = match (e.shape.mode, e.state.blend_mode) {
+                (RenderMode::Dmd, BlendMode::Painted) => &self.dmd_alpha,
+                (RenderMode::Dmd, _) => &self.dmd_add,
+                (_, BlendMode::Painted) => &self.alpha,
+                (_, BlendMode::Add) => &self.add,
+                (_, BlendMode::Absorb) => &self.absorb,
             };
             if !current.is_some_and(|c| std::ptr::eq(c, pipeline)) {
                 pass.set_pipeline(pipeline);

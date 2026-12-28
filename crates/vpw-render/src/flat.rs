@@ -1123,17 +1123,15 @@ fn fs_keep_depth(in : VsOut) -> @location(0) vec4<f32> {
             pass.set_pipeline(&pipeline.opaque);
             scene.draw_filtered(&mut pass, |b| is_live(b) && !b.transparent);
         }
-        if head && scene.batches.iter().any(|b| is_live(b) && b.transparent) {
-            pass.set_pipeline(&pipeline.blended);
-            scene.draw_filtered(&mut pass, |b| is_live(b) && b.transparent);
-        }
-        if let Some(d) = dynamic.filter(|d| d.any(true)) {
-            pass.set_pipeline(&pipeline.dynamic_blended);
-            d.draw(&mut pass, true);
-        }
-        if let Some(f) = flashers {
-            f.draw(&mut pass, &pipeline.light_frame_bind_group);
-        }
+        crate::pass::draw_layers(
+            &mut pass,
+            pipeline,
+            scene,
+            dynamic,
+            None,
+            flashers,
+            |batch| head && is_live(batch),
+        );
         // The score on the backdrop. Over the photograph whichever kind of
         // window it is: the photograph already has the table in it, and a
         // painted window the table stands on cannot go under it here. The

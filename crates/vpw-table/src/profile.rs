@@ -1,6 +1,7 @@
 //! Recover physics metadata skipped by vpin. Apply clearance changes only
 //! during explicit profile conversion.
 mod group_spaces;
+mod rendering;
 use crate::geometry::{self, Scene};
 use crate::source::TableInput;
 use std::io::{self, Cursor, Read, Seek, SeekFrom};
@@ -10,6 +11,7 @@ use vpw_physics::PhysicsProfile;
 fn parse_vpx(bytes: &[u8]) -> io::Result<VPX> {
     let mut vpx = vpin::vpx::from_bytes(bytes)?;
     group_spaces::resolve_group_spaces(&mut vpx, bytes);
+    rendering::apply_legacy_defaults(&mut vpx);
     Ok(vpx)
 }
 
@@ -46,6 +48,7 @@ pub struct ParsedTable {
     vpx: VPX,
     original: PhysicsProfile,
     depths: std::collections::BTreeMap<usize, f32>,
+    flasher_blends: rendering::FlasherBlends,
 }
 
 impl ParsedTable {
@@ -67,6 +70,7 @@ impl ParsedTable {
             embedded_rom: input.rom,
             original: vpx_profile(bytes),
             depths: gate_depths(&vpx, bytes),
+            flasher_blends: rendering::flasher_blends(&vpx, bytes),
             vpx,
         })
     }
@@ -89,6 +93,7 @@ impl ParsedTable {
             mut vpx,
             original,
             depths,
+            flasher_blends,
         } = self;
         let active = requested.unwrap_or(original);
         if original == PhysicsProfile::V10_8 && active == PhysicsProfile::V10_9 {
@@ -105,6 +110,11 @@ impl ParsedTable {
             }
         }
         let mut scene = geometry::extract_with_gate_depths(&vpx, depths);
+        for flasher in &mut scene.flashers {
+            if let Some(&mode) = flasher_blends.get(&flasher.name) {
+                flasher.state.blend_mode = mode;
+            }
+        }
         scene.physics.profile = active;
         (vpx, scene, original)
     }
