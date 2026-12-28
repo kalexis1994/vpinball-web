@@ -4,6 +4,7 @@
 node_modules
 *.tsbuildinfo
 *.vpx
+*.vpw
 web/.env.local
 web/debug-assets/
 /sound.wav

@@ -1,0 +1,62 @@
+use std::env;
+use std::error::Error;
+use std::fs::File;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use vpw_package::{Package, pack};
+
+const USAGE: &str = "Usage:
+  vpw-package pack TABLE.vpx OUTPUT.vpw [--rom SET] [--asset FILE]...
+  vpw-package list PACKAGE.vpw
+  vpw-package verify PACKAGE.vpw
+  vpw-package unpack PACKAGE.vpw NEW_DIRECTORY";
+
+fn run() -> Result<(), Box<dyn Error>> {
+    let mut args = env::args_os().skip(1);
+    let operation = args.next().ok_or(USAGE)?;
+    if operation == "--help" || operation == "-h" {
+        println!("{USAGE}");
+        return Ok(());
+    }
+    let source = args.next().ok_or(USAGE)?;
+    if operation == "pack" {
+        let destination = args.next().ok_or(USAGE)?;
+        let mut assets = Vec::new();
+        let mut rom = None;
+        while let Some(flag) = args.next() {
+            let value = args.next().ok_or(USAGE)?;
+            if flag == "--rom" && rom.is_none() {
+                rom = Some(value.into_string().map_err(|_| "invalid ROM identifier")?);
+            } else if flag == "--asset" {
+                assets.push(PathBuf::from(value));
+            } else {
+                return Err(USAGE.into());
+            }
+        }
+        pack(Path::new(&source), &assets, rom, Path::new(&destination))?;
+        return Ok(());
+    }
+
+    let destination = args.next();
+    if args.next().is_some() {
+        return Err(USAGE.into());
+    }
+    let mut package = Package::open(File::open(source)?)?;
+    match (operation.to_str(), destination) {
+        (Some("list"), None) => println!("{}", serde_json::to_string_pretty(package.manifest())?),
+        (Some("verify"), None) => package.verify()?,
+        (Some("unpack"), Some(path)) => package.unpack(Path::new(&path))?,
+        _ => return Err(USAGE.into()),
+    }
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("vpw-package: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
