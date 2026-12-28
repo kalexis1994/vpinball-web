@@ -83,11 +83,10 @@ fn centre_z(mesh: &Mesh) -> f32 {
 struct LightLayer {
     /// The uniform holding the material, to write the new brightness into.
     uniform: wgpu::Buffer,
-    /// The lamp's name as the file gives it, until [`DynamicParts::link_lights`]
-    /// turns it into an index.
+    /// Authored link for callers driving individual layers without a game.
     name: Option<String>,
     color: [f32; 3],
-    /// The layer's own alpha, before the lamp is taken into account.
+    /// Base alpha for standalone layers or resolved opacity from the game.
     alpha: f32,
     /// What was last written, so a still frame writes nothing.
     written: f32,
@@ -105,6 +104,8 @@ struct Part {
     image: String,
     image_revision: u32,
     appearance: [f32; 2],
+    tint: [f32; 3],
+    primitive_depth_mask: Option<bool>,
     model_buffer: wgpu::Buffer,
     model: wgpu::BindGroup,
     transparent: bool,
@@ -119,7 +120,7 @@ struct Part {
     /// and into the GPU process. The lights already skip an unchanged write
     /// (`Lights::set_state`); this is the same thing for the parts.
     written: Mat4,
-    /// Set when this piece is light rather than a thing. See [`Layer`].
+    /// Additive atlas contribution for a baked light.
     layer: Option<LightLayer>,
     /// Where this piece sorts among the see-through ones:
     /// `depthBias - center.z`, which is the original's key
@@ -292,6 +293,8 @@ impl DynamicParts {
                     image: mesh.image.clone(),
                     image_revision: 0,
                     appearance: [disable_lighting, 0.0],
+                    tint: [1.0; 3],
+                    primitive_depth_mask: None,
                     model,
                     model_buffer,
                     transparent,
@@ -316,13 +319,21 @@ impl DynamicParts {
                 true,
                 part.mesh.disable_lighting,
                 part.mesh.depth_bias,
-                centre_z(&part.mesh),
+                match part.anim {
+                    vpw_table::animation::Animation::Primitive { origin_z, .. } => origin_z,
+                    _ => centre_z(&part.mesh),
+                },
             );
+            if let vpw_table::animation::Animation::Primitive { depth_mask, .. } = part.anim {
+                part_made.primitive_depth_mask = Some(depth_mask);
+                part_made.transparent |= !depth_mask;
+            }
             // A piece that is light rather than a thing: its material is not a
             // surface at all, and its brightness follows a lamp. The slot's
             // uniform is overwritten rather than the group rebuilt, because it
             // will be overwritten again on the next frame the lamp moves.
             if let Some(a) = &part.mesh.additive {
+                part_made.tint = a.color;
                 queue.write_buffer(
                     &uniform,
                     0,
@@ -333,7 +344,7 @@ impl DynamicParts {
                     name: a.light.clone(),
                     color: a.color,
                     alpha: a.alpha,
-                    written: f32::NAN,
+                    written: a.alpha,
                 });
             }
             parts.push(part_made);
@@ -488,7 +499,9 @@ impl DynamicParts {
         }
         let alpha = picture.as_ref().is_some_and(|p| p.translucent);
         part.material_transparent = part.transparency_by_alpha[usize::from(alpha)];
-        part.transparent = part.material_transparent || part.appearance[1] > 0.0;
+        part.transparent = part.primitive_depth_mask == Some(false)
+            || part.material_transparent
+            || part.appearance[1] != 0.0;
         let textured = f32::from(picture.is_some());
         let threshold = picture.map_or(-1.0, |p| p.alpha_test);
         use crate::scene::GpuMaterial;
@@ -514,6 +527,31 @@ impl DynamicParts {
         self.write(queue, index, Some(m));
     }
 
+    pub fn set_part_tint(&mut self, queue: &wgpu::Queue, index: usize, tint: [f32; 3]) {
+        let Some(part) = self.parts.get_mut(index) else {
+            return;
+        };
+        if part.tint == tint {
+            return;
+        }
+        part.tint = tint;
+        part.image_revision = part.image_revision.wrapping_add(1);
+        if let Some(layer) = &mut part.layer {
+            layer.color = tint;
+            queue.write_buffer(
+                &layer.uniform,
+                0,
+                bytemuck::bytes_of(&crate::scene::additive_material(tint, layer.written)),
+            );
+        } else {
+            queue.write_buffer(
+                &part.material_uniform,
+                std::mem::offset_of!(crate::scene::GpuMaterial, tint) as u64,
+                bytemuck::bytes_of(&tint),
+            );
+        }
+    }
+
     /// The original multiplies the final shaded alpha by the primitive's
     /// percentage. This stays independent of the texture cutout threshold.
     pub fn set_part_appearance(
@@ -528,14 +566,18 @@ impl DynamicParts {
         };
         if let Some(layer) = &mut part.layer {
             layer.alpha = opacity;
+            self.set_layer_level(queue, index, 1.0);
             return;
         }
-        let appearance = [lighting.clamp(0.0, 1.0), 1.0 - opacity.clamp(0.0, 1.0)];
+        let appearance = [lighting, 1.0 - opacity.max(0.0)];
         if part.appearance == appearance {
             return;
         }
         part.appearance = appearance;
-        part.transparent = part.material_transparent || appearance[1] > 0.0;
+        part.image_revision = part.image_revision.wrapping_add(1);
+        part.transparent = part.primitive_depth_mask == Some(false)
+            || part.material_transparent
+            || appearance[1] != 0.0;
         queue.write_buffer(
             &part.material_uniform,
             std::mem::offset_of!(crate::scene::GpuMaterial, blend) as u64,
@@ -616,7 +658,7 @@ impl DynamicParts {
     /// full power, and the fraction in between while it fades.
     ///
     /// The original's `m_currentIntensity / (m_intensity * m_intensity_scale)`
-    /// (`primitive.cpp:1080`). Writes nothing when the lamp has not moved,
+    /// (`Primitive::Render`). Writes nothing when the lamp has not moved,
     /// which on a table with hundreds of lamps and a handful changing is
     /// nearly every layer, every frame.
     pub fn set_layer_level(&mut self, queue: &wgpu::Queue, index: usize, level: f32) {
@@ -624,8 +666,8 @@ impl DynamicParts {
             return;
         };
         let Some(layer) = &mut part.layer else { return };
-        let alpha = layer.alpha * level.clamp(0.0, 1.0);
-        if (alpha - layer.written).abs() < 1.0 / 512.0 {
+        let alpha = layer.alpha * level.max(0.0);
+        if alpha == layer.written {
             return;
         }
         layer.written = alpha;
@@ -679,14 +721,19 @@ impl DynamicParts {
         self.draw_filtered(pass, transparent, |_| true);
     }
 
-    pub(crate) fn layer_depths(&self) -> impl Iterator<Item = (usize, f32, bool)> + '_ {
+    pub(crate) fn layer_depths(&self) -> impl Iterator<Item = (usize, f32, bool, bool)> + '_ {
         self.parts.iter().enumerate().filter_map(|(index, part)| {
             if !part.visible || part.index_count == 0 {
                 return None;
             }
             match &part.layer {
-                Some(layer) if layer.written != 0.0 => Some((index, part.sort_key, true)),
-                None if part.transparent => Some((index, part.sort_key, false)),
+                Some(layer) if layer.written != 0.0 => Some((index, part.sort_key, true, false)),
+                None if part.transparent => Some((
+                    index,
+                    part.sort_key,
+                    false,
+                    part.primitive_depth_mask == Some(true),
+                )),
                 _ => None,
             }
         })

@@ -86,16 +86,9 @@ pub struct Mesh {
     /// coplanar with the playfield by construction, so `BM_Overlay` at −1 and
     /// `BM_plastics1` at −100 are the only thing keeping them in order.
     pub depth_bias: f32,
-    /// How much of the scene's light this part refuses, 0..1 — the primitive's
-    /// **BlendDisableLighting** (`m_disableLightingTop`).
-    ///
-    /// At 1 the surface is drawn as its own texture and the light loop is
-    /// skipped: the original lerps the lit result towards the raw diffuse by
-    /// this (`Material.fxh:144`). A table sets it on anything whose lighting
-    /// is already painted into the picture — a lit backglass, an insert's
-    /// "on" artwork, and every mesh of a baked table, whose whole point is
-    /// that the light is in the texture. Lighting those a second time is how
-    /// a baked table comes out white.
+    /// VPX BlendDisableLighting replaces each point light with the diffuse
+    /// color at 1. Environment lighting remains active. Scripts can use
+    /// values above 1 to brighten baked inserts.
     pub disable_lighting: f32,
     /// Fraction of the bulb light blocked underneath a translucent surface.
     pub disable_lighting_below: f32,
@@ -1320,6 +1313,19 @@ fn additive(p: &Primitive) -> Option<Additive> {
     })
 }
 
+/// Primitive::Load distinguishes the old boolean DILI=1 from the
+/// quantized percentage range. vpin already divided the byte by 255.
+pub fn primitive_lighting(p: &Primitive) -> f32 {
+    p.disable_lighting_top.unwrap_or_else(|| {
+        let legacy = p.disable_lighting_top_old.unwrap_or_default();
+        if (legacy * 255.0).round() == 1.0 {
+            1.0
+        } else {
+            legacy
+        }
+    })
+}
+
 fn primitive_mesh(p: &Primitive) -> Option<Mesh> {
     let raw = p.read_mesh().ok().flatten()?;
     let vertices = raw
@@ -1353,7 +1359,7 @@ fn primitive_mesh(p: &Primitive) -> Option<Mesh> {
         kind: MeshKind::Primitive,
         additive: additive(p),
         depth_bias: p.depth_bias,
-        disable_lighting: p.disable_lighting_top.unwrap_or(0.0).clamp(0.0, 1.0),
+        disable_lighting: primitive_lighting(p),
         // Primitive::Render blocks bulb transmission on static geometry
         // even when it is rendered in a live pass because of its opacity.
         disable_lighting_below: if p.static_rendering {

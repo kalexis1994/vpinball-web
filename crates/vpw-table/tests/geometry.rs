@@ -6,6 +6,24 @@
 use vpw_math::{Mat4, Vec3};
 use vpw_table::geometry::{Bounds, Material, Mesh, MeshKind, Vertex};
 
+#[test]
+fn primitive_lighting_distinguishes_boolean_and_quantized_legacy_values() {
+    use vpin::vpx::gameitem::primitive::Primitive;
+    use vpw_table::geometry::primitive_lighting;
+    let mut panel = Primitive {
+        disable_lighting_top_old: Some(1.0 / 255.0),
+        disable_lighting_top: None,
+        ..Default::default()
+    };
+    assert_eq!(primitive_lighting(&panel), 1.0);
+    panel.disable_lighting_top_old = Some(128.0 / 255.0);
+    assert_eq!(primitive_lighting(&panel), 128.0 / 255.0);
+    panel.disable_lighting_top = Some(0.0);
+    assert_eq!(primitive_lighting(&panel), 0.0);
+    panel.disable_lighting_top = Some(3.0);
+    assert_eq!(primitive_lighting(&panel), 3.0);
+}
+
 fn material(opacity: f32, active: bool) -> Material {
     Material {
         name: "m".into(),

@@ -131,6 +131,7 @@ struct Visual {
     /// swings into one that sits still at a wrong angle.
     rot_and_tra: Cell<[f32; 9]>,
     opacity_percent: Cell<f64>,
+    primitive_color: Cell<u32>,
     disable_lighting: Cell<f64>,
     /// Whether the part collides at all. A script turns this off to let a ball
     /// through a wall it has just opened.
@@ -273,6 +274,7 @@ impl Default for Visual {
             text: RefCell::new(Rc::from("")),
             rot_and_tra: Cell::new([0.0; 9]),
             opacity_percent: Cell::new(100.0),
+            primitive_color: Cell::new(0xffffff),
             disable_lighting: Cell::new(0.0),
             collidable: Cell::new(true),
             dropped: Cell::new(false),
@@ -382,12 +384,24 @@ pub struct Item {
     timers_changed: Rc<Cell<bool>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PrimitiveAppearance {
+    pub opacity: f32,
+    pub lighting: f32,
+    pub tint: [f32; 3],
+}
+
 impl Item {
     pub fn image_override(&self) -> Option<Rc<str>> {
         self.visual
             .image_overridden
             .get()
             .then(|| self.visual.image.borrow().clone())
+    }
+
+    pub fn primitive_tint(&self) -> [f32; 3] {
+        let color = self.visual.primitive_color.get();
+        [color, color >> 8, color >> 16].map(|channel| (channel & 255) as f32 / 255.0)
     }
 
     pub fn primitive_appearance(&self) -> (f32, f32) {
@@ -732,6 +746,7 @@ impl Item {
             "state" => Value::Long(v.state.get()),
             "intensityscale" => Value::Double(v.intensity_scale.get()),
             "opacity" if self.kind == Kind::Primitive => Value::Double(v.opacity_percent.get()),
+            "color" if self.kind == Kind::Primitive => Value::Long(v.primitive_color.get() as i32),
             "disablelighting" if self.kind == Kind::Primitive => {
                 Value::Bool(v.disable_lighting.get() != 0.0)
             }
@@ -803,6 +818,9 @@ impl Item {
             }
             "state" => v.state.set(value.to_int()?),
             "intensityscale" => v.intensity_scale.set(value.to_number()?),
+            "color" if self.kind == Kind::Primitive => {
+                v.primitive_color.set(value.to_int()? as u32);
+            }
             "opacity" if self.kind == Kind::Primitive => {
                 v.opacity_percent.set(value.to_number()?.max(0.0));
             }
@@ -1791,13 +1809,16 @@ impl Items {
 
             if let vpin::vpx::gameitem::GameItemEnum::Primitive(p) = item {
                 *visual.image.borrow_mut() = Rc::from(p.image.as_str());
+                if let Some(color) = &p.color {
+                    visual.primitive_color.set(color.to_win_color());
+                }
                 visual.collidable.set(p.is_collidable);
                 visual
                     .opacity_percent
                     .set(f64::from(p.alpha.unwrap_or(100.0).max(0.0)));
                 visual
                     .disable_lighting
-                    .set(f64::from(p.disable_lighting_top.unwrap_or_default()));
+                    .set(f64::from(vpw_table::geometry::primitive_lighting(p)));
             }
             let (hit_event, threshold) = hit_rules(item);
             let entry = Rc::new(Item {

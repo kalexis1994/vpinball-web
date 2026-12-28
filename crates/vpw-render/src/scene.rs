@@ -64,10 +64,12 @@ pub struct GpuMaterial {
     /// x = specular image lerp, y = thickness, z = alpha test,
     /// w = emissive: the texel is the light itself, skip the light loop
     pub extra: [f32; 4],
-    /// x = how much of the scene's light the part refuses, 0..1. See
+    /// x = point light replacement factor. See
     /// [`vpw_table::geometry::Mesh::disable_lighting`]. y = primitive transparency,
     /// z = blocked transmission from below.
     pub blend: [f32; 4],
+    /// VPX staticColor_Alpha RGB, separate from the BRDF inputs.
+    pub tint: [f32; 4],
 }
 
 impl GpuMaterial {
@@ -94,6 +96,7 @@ impl GpuMaterial {
             ],
             extra: [i.glossy_image_lerp, i.thickness, alpha_test, 0.0],
             blend: [0.0; 4],
+            tint: [1.0; 4],
         }
     }
 }

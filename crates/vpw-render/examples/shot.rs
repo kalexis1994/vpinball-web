@@ -326,7 +326,12 @@ fn main() {
                     mesh,
                     base: vpw_math::Mat4::IDENTITY,
                     local: vpw_math::Mat4::IDENTITY,
-                    anim: vpw_table::animation::Animation::Primitive { index },
+                    anim: vpw_table::animation::Animation::Primitive {
+                        index,
+                        origin_z: p.position.z,
+                        depth_mask: false,
+                        lamp_index: None,
+                    },
                 });
                 added += 1;
             }

@@ -81,6 +81,7 @@ struct MaterialData {
     extra      : vec4<f32>,
     // x and z are fDisableLighting_top_below. y is primitive transparency.
     blend      : vec4<f32>,
+    tint       : vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> frame : Frame;
@@ -168,9 +169,16 @@ fn env_uv(ray : vec3<f32>) -> vec2<f32> {
 
 // `DoEnvmapDiffuse`, `Material.fxh:150`. The irradiance map already comes
 // divided by PI, so it is a lookup and nothing more.
-fn env_diffuse(n : vec3<f32>, diffuse : vec3<f32>) -> vec3<f32> {
-    let e = textureSampleLevel(env_irradiance, env_samp, env_uv(n), 0.0).rgb;
-    return diffuse * e * frame.emission.a;
+fn glossy_level_height(power : f32) -> f32 {
+    return 1.0 + 0.5 * log2((power + 1.0) / 3.0);
+}
+
+// Share the irradiance lookup between diffuse and rough glossy reflections.
+fn env_irradiance_for_surface(n : vec3<f32>, diffuse : bool, glossy_max : f32, power : f32) -> vec3<f32> {
+    if (diffuse || (glossy_max > 0.0 && glossy_level_height(power) < 2.0)) {
+        return textureSampleLevel(env_irradiance, env_samp, env_uv(n), 0.0).rgb * frame.emission.a;
+    }
+    return vec3<f32>(0.0);
 }
 
 // The general illumination, as light and not as paint.
@@ -242,14 +250,10 @@ fn gi_baked(pos : vec3<f32>) -> vec3<f32> {
 
 // `DoEnvmapGlossy`, `Material.fxh:158`. Picking the mip by roughness is, in the
 // original's own words, a "very very crude approximation by abusing miplevels".
-fn env_glossy(r : vec3<f32>, glossy : vec3<f32>, glossy_power : f32, mip_floor : f32) -> vec3<f32> {
-    // The original uses the **height** of the map, not the width, even though
-    // the uniform is called `TexWidth`.
-    let log_h = log2(frame.env.y);
-    let mip = min(
-        log_h + log2(sqrt(3.0)) - 0.5 * log2(glossy_power + 1.0),
-        log_h - 1.0
-    );
+fn env_glossy(r : vec3<f32>, glossy : vec3<f32>, glossy_power : f32, mip_floor : f32,
+              irradiance : vec3<f32>, ndv : f32, edge : f32) -> vec3<f32> {
+    let height = glossy_level_height(glossy_power);
+    let mip = log2(max(frame.env.y, 1.0)) - height;
     // The floor is the geometry's, not the material's: where the reflection
     // vector whips around within a pixel — a wire, a screw head, the lip of
     // a ramp — the map has to be read as blurred as that sweep, or a small
@@ -262,7 +266,9 @@ fn env_glossy(r : vec3<f32>, glossy : vec3<f32>, glossy_power : f32, mip_floor :
         env_uv(r),
         clamp(max(mip, mip_floor), 0.0, frame.env.x - 1.0)
     ).rgb;
-    return glossy * e * frame.emission.a;
+    let weight = 1.0 / (1.0 + exp(-0.56 * (log2(glossy_power) - 6.49)));
+    let fresnel = mix(glossy, vec3<f32>(edge), weight * pow(1.0 - ndv, 5.0));
+    return fresnel * mix(irradiance, e * frame.emission.a, saturate(height - 1.0));
 }
 
 // `DoPointLight`, `Material.fxh:109`.
@@ -336,9 +342,6 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
     var texel = vec4<f32>(1.0);
     if (has_texture) {
         texel = textureSample(tex, samp, in.uv);
-        // The original clamps the texel because it may come from an HDR
-        // texture.
-        texel = vec4<f32>(saturate(texel.rgb), texel.a);
     }
 
     // An emissive surface: the texel is the light itself, not something the
@@ -375,7 +378,11 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
         return vec4<f32>(texel.rgb * 1.25, texel.a);
     }
 
-    // The alpha test. `BasicShader.hlsl:366`:
+    // BasicShader preserves the HDR range for baked surfaces and additive atlases.
+    if (material.blend.x < 1.0) {
+        texel = vec4<f32>(saturate(texel.rgb), texel.a);
+    }
+    // The alpha test. BasicShader.hlsl:366
     //
     //     clip(pixel.a <= alphaTestValue ? -1 : 1);
     //
@@ -447,7 +454,7 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
     // past one, both get scaled. Without this a large matte surface like the
     // playfield receives full specular over its entire extent.
     let sum = max_component(diffuse) + max_component(glossy);
-    if (sum > 1.0) {
+    if (sum > 1.0 && material.blend.x < 1.0) {
         diffuse = diffuse / sum;
         glossy = glossy / sum;
     }
@@ -457,24 +464,27 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
 
     var color = vec3<f32>(0.0);
     if ((!is_metal && max_component(diffuse) > 0.0) || max_component(glossy) > 0.0) {
-        color = color + point_light(frame.light0.xyz, in.world, n, v, diffuse, glossy, edge, glossy_power, wrap, is_metal);
-        color = color + point_light(frame.light1.xyz, in.world, n, v, diffuse, glossy, edge, glossy_power, wrap, is_metal);
+        // VPX preserves one copy of the diffuse color per point light.
+        // Scripts also use factors above one to overdrive painted inserts.
+        color = 2.0 * diffuse;
+        if (material.blend.x != 1.0) {
+            let direct = point_light(frame.light0.xyz, in.world, n, v, diffuse, glossy, edge, glossy_power, wrap, is_metal)
+                       + point_light(frame.light1.xyz, in.world, n, v, diffuse, glossy, edge, glossy_power, wrap, is_metal);
+            color = mix(direct, color, material.blend.x);
+        }
     }
 
-    // Environment (IBL). For many tables this is the term that rules: they
-    // leave the two scene lights black and all the light comes from here.
-    let ndv = min(max(dot(n, v), 0.0), 1.0);
-    if (!is_metal && max_component(diffuse) > 0.0) {
-        color = color + env_diffuse(n, diffuse);
-        color = color + gi_diffuse(in.world, n, diffuse);
-        // The baked half of the GI: each group traced with shadows and one
-        // bounce, its layer scaled by its live level. Only the playfield
-        // carries the flag — its UV spans the field, the lightmap's space.
-        if (material.extra.w > 1.5 && material.extra.w < 2.5) {
-            let layers = u32(frame.env.z);
-            for (var g = 0u; g < layers; g = g + 1u) {
-                let baked = textureSampleLevel(gi_lightmap, env_samp, in.uv, g, 0.0).rgb;
-                color = color + diffuse * baked * frame.gi_levels[g];
+    let ndv = saturate(dot(n, v));
+    let diffuse_env = !is_metal && max_component(diffuse) > 0.0;
+    let irradiance = env_irradiance_for_surface(n, diffuse_env, max_component(glossy), glossy_power);
+    if (diffuse_env) {
+        color = color + diffuse * irradiance;
+        // The renderer's optional GI augments only the portion without a bake.
+        let live = 1.0 - saturate(material.blend.x);
+        if (live > 0.0) {
+            color = color + live * gi_diffuse(in.world, n, diffuse);
+            if (material.extra.w > 1.5 && material.extra.w < 2.5) {
+                color = color + live * diffuse * gi_baked(in.world);
             }
         }
     }
@@ -603,7 +613,7 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
     if (max_component(glossy) > 0.0 || max_component(specular) > 0.0) {
         let refl = (2.0 * ndv) * n - v;
         if (max_component(glossy) > 0.0) {
-            color = color + env_glossy(refl, glossy, glossy_power, sweep_mip);
+            color = color + env_glossy(refl, glossy, glossy_power, sweep_mip, irradiance, ndv, edge);
         }
         // `DoEnvmap2ndLayer`, `Material.fxh:168`: the clearcoat layer mixes the
         // result with the environment according to the Fresnel.
@@ -672,22 +682,8 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
     // catch whatever overshoots — which is the order the original works in and
     // the reason its own tone mapper carries the note that overflow is handled
     // by bloom.
-    // BlendDisableLighting: how much of all that the part refuses.
-    //
-    // `lerp(result, diffuse, fDisableLighting_top_below.x)` — the original
-    // does it inside the light loop (`Material.fxh:144`) and again on the
-    // ambient; the visible effect is the same, and doing it once at the end
-    // leaves the loop above readable. At 1 the surface is simply its own
-    // texture.
-    //
-    // A table sets this on anything whose lighting is already painted into the
-    // picture. Every mesh of a **baked** table carries it, because that is
-    // what a bake is; lighting those a second time is how one comes out white.
-    if (material.blend.x > 0.0) {
-        color = mix(color, diffuse, material.blend.x);
-    }
 
     // Primitive opacity is applied after the material's angle-dependent
     // opacity, as in BasicShader's final staticColor_Alpha multiplication.
-    return vec4<f32>(color, alpha * (1.0 - material.blend.y));
+    return vec4<f32>(color * material.tint.rgb, alpha * (1.0 - material.blend.y));
 }

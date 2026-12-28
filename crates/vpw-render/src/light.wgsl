@@ -17,7 +17,7 @@
 // It is concatenated after `material.wgsl`, the way the table's vertex stages
 // are, and takes from it the frame (`frame`, group 0), the material and its
 // texture (`material`, `tex`, `samp`, group 1), the `VsOut` it fills in, and
-// the lighting — `point_light`, `env_diffuse`, `env_glossy`,
+// the lighting — `point_light`, `env_irradiance_for_surface`, `env_glossy`,
 // `fresnel_schlick`. The lit insert is the reason: the original lights the
 // insert's artwork with the very `lightLoop` its playfield uses
 // (`ClassicLightShader.hlsl:70`), and an insert lit by a second, slightly
@@ -233,8 +233,9 @@ fn light_loop(
         color = color + point_light(frame.light0.xyz, pos, n, v, diffuse, glossy, edge, glossy_power, wrap, is_metal);
         color = color + point_light(frame.light1.xyz, pos, n, v, diffuse, glossy, edge, glossy_power, wrap, is_metal);
     }
+    let irradiance = env_irradiance_for_surface(n, !is_metal && diffuse_max > 0.0, glossy_max, glossy_power);
     if (!is_metal && diffuse_max > 0.0) {
-        color = color + env_diffuse(n, diffuse);
+        color = color + diffuse * irradiance;
         // The GI lights an insert's artwork the same as the wood around it,
         // or a lit-through insert would sit in a darker room than its floor.
         color = color + gi_diffuse(pos, n, diffuse);
@@ -244,7 +245,7 @@ fn light_loop(
         if (glossy_max > 0.0) {
             // Floor zero: an insert is a flat disc on the playfield, and a
             // flat surface's reflection barely turns inside a pixel.
-            color = color + env_glossy(r, glossy, glossy_power, 0.0);
+            color = color + env_glossy(r, glossy, glossy_power, 0.0, irradiance, ndv, edge);
         }
         // `DoEnvmap2ndLayer`, `Material.fxh:167-172`. Its Fresnel takes the
         // *material's* edge, not the `edge` handed in — which for a metal is

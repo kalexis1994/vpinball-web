@@ -643,7 +643,7 @@ impl Game {
             return vpw_math::Mat4::IDENTITY;
         };
         match part.anim {
-            vpw_table::animation::Animation::Primitive { index } => self
+            vpw_table::animation::Animation::Primitive { index, .. } => self
                 .state
                 .items
                 .by_index(index)
@@ -658,18 +658,33 @@ impl Game {
     }
 
     pub fn part_image_override(&self, i: usize) -> Option<Rc<str>> {
-        let vpw_table::animation::Animation::Primitive { index } = self.parts.get(i)?.anim else {
+        let vpw_table::animation::Animation::Primitive { index, .. } = self.parts.get(i)?.anim
+        else {
             return None;
         };
         self.state.items.by_index(index)?.image_override()
     }
 
-    /// Primitive opacity and lighting override, including changes from VBScript.
-    pub fn part_appearance(&self, i: usize) -> Option<(f32, f32)> {
-        let vpw_table::animation::Animation::Primitive { index } = self.parts.get(i)?.anim else {
+    /// Resolve LMAP against the host, since baked lamps can be invisible.
+    /// VPX applies the link to opacity before choosing the blend mode.
+    pub fn part_appearance(&self, i: usize) -> Option<items::PrimitiveAppearance> {
+        let vpw_table::animation::Animation::Primitive {
+            index, lamp_index, ..
+        } = self.parts.get(i)?.anim
+        else {
             return None;
         };
-        Some(self.state.items.by_index(index)?.primitive_appearance())
+        let item = self.state.items.by_index(index)?;
+        let (opacity, lighting) = item.primitive_appearance();
+        let level = lamp_index
+            .and_then(|i| self.state.items.by_index(i))
+            .and_then(|lamp| lamp.lightmap_scale())
+            .unwrap_or(1.0);
+        Some(items::PrimitiveAppearance {
+            opacity: opacity * level,
+            lighting,
+            tint: item.primitive_tint(),
+        })
     }
 
     /// Whether the `i`th moving part should be drawn at all.

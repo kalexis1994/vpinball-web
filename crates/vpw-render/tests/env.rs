@@ -237,6 +237,24 @@ fn a_name_the_table_does_not_carry_or_cannot_decode_falls_back_to_the_default() 
 }
 
 #[test]
+fn baked_diffuse_replaces_both_point_lights_and_keeps_environment_light() {
+    let Some(mut held) = gpu() else { return };
+    let gpu = &mut *held;
+    let mut scene = floor_under("Env", vec![uniform_map("Env", 255)]);
+    scene.materials[0].base_color = [0.12; 3];
+    scene.lighting.env_scale = 0.0;
+    scene.lighting.ambient = [1.0; 3];
+    let two_lights = centre_brightness(gpu, &scene);
+    scene.lighting.ambient = [0.0; 3];
+    scene.meshes[0].disable_lighting = 1.0;
+    let baked = centre_brightness(gpu, &scene);
+    assert!(baked > 0.0 && (two_lights - baked).abs() <= 1.0);
+    scene.lighting.env_scale = 1.0;
+    let with_environment = centre_brightness(gpu, &scene);
+    assert!(with_environment > baked, "{with_environment} vs {baked}");
+}
+
+#[test]
 fn loading_a_table_lights_it_by_its_own_map() {
     // The map that matters is the one the frame is drawn with, not the one
     // that got loaded: a bind group still holding the old views would pass

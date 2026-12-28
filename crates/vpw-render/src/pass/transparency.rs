@@ -8,6 +8,7 @@ use crate::scene::Batch;
 enum Source {
     Surface,
     Moving,
+    MovingDepth,
     Additive,
     Light,
     Flasher,
@@ -39,9 +40,11 @@ pub(crate) fn draw_layers(
         }
     }
     if let Some(parts) = dynamic {
-        for (index, depth, additive) in parts.layer_depths() {
+        for (index, depth, additive, depth_mask) in parts.layer_depths() {
             let source = if additive {
                 Source::Additive
+            } else if depth_mask {
+                Source::MovingDepth
             } else {
                 Source::Moving
             };
@@ -91,9 +94,11 @@ pub(crate) fn draw_layers(
                     );
                 }
             }
-            Source::Moving | Source::Additive => {
+            Source::Moving | Source::MovingDepth | Source::Additive => {
                 let shader = if run[0].source == Source::Additive {
                     &pipeline.dynamic_additive
+                } else if run[0].source == Source::MovingDepth {
+                    &pipeline.dynamic_blended_depth
                 } else {
                     &pipeline.dynamic_blended
                 };

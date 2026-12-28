@@ -58,6 +58,21 @@ fn inspect(path: &str, scripts: &str) -> Value {
     let mut overlays = Vec::new();
     let mut faded = 0;
     let mut lit = 0;
+    let mut linked = 0;
+    let mut active = 0;
+    let mut tinted = 0;
+    for (index, part) in game.parts().iter().enumerate() {
+        let vpw_table::animation::Animation::Primitive { lamp_index, .. } = part.anim else {
+            continue;
+        };
+        let appearance = game.part_appearance(index).expect("primitive host");
+        assert!(appearance.opacity.is_finite() && appearance.lighting.is_finite());
+        tinted += usize::from(appearance.tint != [1.0; 3]);
+        if lamp_index.is_some() {
+            linked += 1;
+            active += usize::from(game.part_visible(index) && appearance.opacity > 0.0);
+        }
+    }
     let size = scene.playfield.max - scene.playfield.min;
     for (index, item) in vpx.gameitems.iter().enumerate() {
         let vpin::vpx::gameitem::GameItemEnum::Primitive(p) = item else {
@@ -69,7 +84,7 @@ fn inspect(path: &str, scripts: &str) -> Value {
         let (opacity, lighting) = live.primitive_appearance();
         faded += usize::from(live.visible() && opacity != 1.0);
         lit +=
-            usize::from(live.visible() && lighting != p.disable_lighting_top.unwrap_or_default());
+            usize::from(live.visible() && lighting != vpw_table::geometry::primitive_lighting(p));
         let mesh = scene
             .meshes
             .iter()
@@ -169,6 +184,7 @@ fn inspect(path: &str, scripts: &str) -> Value {
         "tone_mapper": format!("{:?}", lighting.tone_mapper), "exposure": lighting.exposure,
         "global": lighting.global, "bloom": lighting.bloom_strength, "swaps": swaps,
         "hdr_images":hdr_images, "environment":scene.env_image,
+        "linked_maps":linked, "active_maps":active, "tinted_parts":tinted,
         "file_version":vpx.version.u32(),
         "large_flashers":flashers,
         "playfield_image":scene.playfield_image, "surfaces":surfaces,

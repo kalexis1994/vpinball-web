@@ -15,6 +15,9 @@ fn table_lighting_and_primitive_images_follow_the_script() {
     table.gamedata.global_emission_scale = 0.2;
     table.gamedata.code = br#"Sub Table1_Init()
         Panel.Image = Panel.Image & Table1.NightDay
+        Panel.Color = RGB(255, 128, 0)
+        Panel.Opacity = 60
+        Panel.BlendDisableLighting = 3
         StaticPanel.Image = Panel.Image
         Table1.NightDay = 0
         Table1.EnvironmentEmissionScale = 7
@@ -31,6 +34,7 @@ fn table_lighting_and_primitive_images_follow_the_script() {
     let make_panel = || Primitive {
         name: "Panel".into(),
         image: "Gi".into(),
+        light_map: Some("hiddenGI".into()),
         static_rendering: false,
         use_3d_mesh: true,
         num_vertices: Some(3),
@@ -45,9 +49,23 @@ fn table_lighting_and_primitive_images_follow_the_script() {
     table.gameitems.push(GameItemEnum::Primitive(make_panel()));
     let mut panel = make_panel();
     panel.name = "StaticPanel".into();
+    panel.light_map = None;
     panel.static_rendering = true;
     panel.disable_lighting_below = Some(0.0);
     table.gameitems.push(GameItemEnum::Primitive(panel));
+    table
+        .gameitems
+        .push(GameItemEnum::Light(vpin::vpx::gameitem::light::Light {
+            name: "HiddenGi".into(),
+            state: None,
+            state_u32: 1,
+            intensity: 8.0,
+            visible: Some(false),
+            fade_speed_down: 1.0,
+            fade_speed_up: 1.0,
+            fader: None,
+            ..Default::default()
+        }));
     let mut scene = vpw_table::geometry::extract(&table);
     let mut game = Game::load(&table, &mut scene, Resources::new(Rc::new(NoLibraries))).unwrap();
     game.start().unwrap();
@@ -72,6 +90,20 @@ fn table_lighting_and_primitive_images_follow_the_script() {
         .position(|part| part.mesh.name == "Panel")
         .unwrap();
     assert_eq!(game.part_image_override(index).as_deref(), Some("Gi20"));
+    let appearance = game.part_appearance(index).unwrap();
+    assert_eq!(appearance.lighting, 3.0);
+    assert_eq!(appearance.tint, [1.0, 128.0 / 255.0, 0.0]);
+    assert_eq!(appearance.opacity, 0.6);
+    game.script_mut().load("HiddenGi.State = 0.25").unwrap();
+    for _ in 0..10 {
+        game.step();
+    }
+    game.new_frame();
+    assert_eq!(game.part_appearance(index).unwrap().opacity, 0.15);
+    game.script_mut()
+        .load("HiddenGi.IntensityScale = 0")
+        .unwrap();
+    assert_eq!(game.part_appearance(index).unwrap().opacity, 0.0);
 }
 
 #[test]

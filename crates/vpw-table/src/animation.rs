@@ -59,7 +59,14 @@ pub enum Animation {
     ///
     /// `index` is the part's place in `vpx.gameitems`, which is what a host
     /// needs to find the item the script is writing to.
-    Primitive { index: usize },
+    Primitive {
+        index: usize,
+        /// DrawMesh sorts by the authored pivot, even for partial atlas geometry.
+        origin_z: f32,
+        depth_mask: bool,
+        /// Index of the lamp driving the primitive's opacity, including hidden lamps.
+        lamp_index: Option<usize>,
+    },
     /// A part that never moves, and whose only animation is whether it is
     /// drawn at all.
     ///
@@ -295,13 +302,38 @@ fn flippers(vpx: &VPX, shapes: &[Shape], out: &mut Vec<AnimatedPart>) {
 /// primitives draws a flipper that never moves, with the hidden one poking out
 /// from under it.
 fn moving_primitives(vpx: &VPX, out: &mut Vec<AnimatedPart>) {
+    let lamps: std::collections::HashMap<_, _> = vpx
+        .gameitems
+        .iter()
+        .enumerate()
+        .filter_map(|(index, item)| {
+            let GameItemEnum::Light(light) = item else {
+                return None;
+            };
+            Some((light.name.to_ascii_lowercase(), index))
+        })
+        .collect();
     for (index, item) in vpx.gameitems.iter().enumerate() {
         let GameItemEnum::Primitive(p) = item else {
             continue;
         };
         // Part opacity is independent of the shared material. A faded
         // primitive needs its own uniform even if its vertices never move.
-        if p.static_rendering && p.alpha.unwrap_or(100.0) == 100.0 {
+        let lamp_index = p
+            .light_map
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .and_then(|name| lamps.get(&name.to_ascii_lowercase()).copied());
+        let tinted = p
+            .color
+            .as_ref()
+            .is_some_and(|color| color.to_win_color() & 0xffffff != 0xffffff);
+        if p.static_rendering
+            && p.alpha.unwrap_or(100.0) == 100.0
+            && !tinted
+            && !p.add_blend.unwrap_or(false)
+            && lamp_index.is_none()
+        {
             continue;
         }
         // Being hidden at load time is not a reason to leave it out. Whether a
@@ -317,7 +349,12 @@ fn moving_primitives(vpx: &VPX, out: &mut Vec<AnimatedPart>) {
             mesh,
             base: Mat4::IDENTITY,
             local: Mat4::IDENTITY,
-            anim: Animation::Primitive { index },
+            anim: Animation::Primitive {
+                index,
+                origin_z: p.position.z,
+                depth_mask: p.use_depth_mask.unwrap_or(true),
+                lamp_index,
+            },
         });
     }
 }

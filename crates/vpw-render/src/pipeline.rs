@@ -26,6 +26,7 @@ pub struct TablePipeline {
     /// — is shared.
     pub dynamic_opaque: wgpu::RenderPipeline,
     pub dynamic_blended: wgpu::RenderPipeline,
+    pub dynamic_blended_depth: wgpu::RenderPipeline,
     /// For the pieces that are **light** rather than things: added to what is
     /// already drawn, writing no depth and culling nothing, exactly as the
     /// original does for a primitive with Additive Blend
@@ -512,6 +513,14 @@ impl TablePipeline {
                 &dynamic_layout,
                 Some(wgpu::BlendState::ALPHA_BLENDING),
                 false,
+                None,
+            ),
+            dynamic_blended_depth: make_with(
+                "vpw-dynamic-transparent-depth",
+                &dynamic_shader,
+                &dynamic_layout,
+                Some(wgpu::BlendState::ALPHA_BLENDING),
+                true,
                 None,
             ),
             dynamic_additive: make_with(

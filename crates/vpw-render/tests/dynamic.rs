@@ -405,6 +405,87 @@ fn light_layer(name: &str, lamp: Option<&str>) -> AnimatedPart {
 }
 
 #[test]
+fn an_hdr_atlas_preserves_overbright_channels_and_live_tint() {
+    let Some(mut held) = gpu() else { return };
+    let gpu = &mut *held;
+    let mut scene = floor_scene();
+    scene.lighting.emission = [0.0; 3];
+    scene.lighting.ambient = [0.0; 3];
+    scene.lighting.env_scale = 0.0;
+    let mut bytes = Vec::new();
+    image::codecs::hdr::HdrEncoder::new(&mut bytes)
+        .encode(&[image::Rgb([4.0, 1.0, 0.25]); 128], 16, 8)
+        .unwrap();
+    scene.images.push(vpw_table::geometry::Image {
+        name: "Atlas".into(),
+        encoded: Some(bytes),
+        rgba: None,
+        width: 16,
+        height: 8,
+        has_alpha: false,
+        alpha_test: -1.0,
+        redrawn: false,
+    });
+    let uploaded = gpu.upload(&scene);
+    let mut layer = light_layer("Baked lamp", None);
+    layer.mesh.image = "Atlas".into();
+    gpu.upload_dynamic(&scene, &[layer]);
+    let center = ((H / 2 * W) + W / 2) as usize * 4;
+    gpu.dynamic
+        .as_mut()
+        .unwrap()
+        .set_part_appearance(&gpu.queue, 0, 0.5, 1.0);
+    let lit = gpu.render(&uploaded, &top_down());
+    let rgb = &lit[center..center + 3];
+    assert!(rgb[0] > rgb[1] && rgb[1] > rgb[2], "HDR channels {rgb:?}");
+    gpu.dynamic
+        .as_mut()
+        .unwrap()
+        .set_part_tint(&gpu.queue, 0, [0.0, 1.0, 0.0]);
+    let green = gpu.render(&uploaded, &top_down());
+    assert!(green[center] < green[center + 1]);
+    assert!(green[center + 2] < green[center + 1]);
+}
+
+#[test]
+fn a_baked_surface_can_occlude_a_later_light_map_behind_it() {
+    let Some(mut held) = gpu() else { return };
+    let gpu = &mut *held;
+    let mut scene = floor_scene();
+    scene.lighting.emission = [0.0; 3];
+    scene.lighting.ambient = [0.0; 3];
+    scene.lighting.env_scale = 0.0;
+    let uploaded = gpu.upload(&scene);
+    let mut render = |depth_mask| {
+        let mut surface = light_layer("Glass", None);
+        surface.mesh.additive = None;
+        surface.mesh.depth_bias = 100.0;
+        surface.anim = Animation::Primitive {
+            index: 0,
+            origin_z: 0.0,
+            depth_mask,
+            lamp_index: None,
+        };
+        surface.mesh.transform = Mat4::from_translation(Vec3::Z * 10.0);
+        let lamp = light_layer("Lamp", None);
+        gpu.upload_dynamic(&scene, &[surface, lamp]);
+        let parts = gpu.dynamic.as_mut().unwrap();
+        parts.set_part_appearance(&gpu.queue, 0, 0.5, 1.0);
+        parts.set_part_tint(&gpu.queue, 0, [0.0, 1.0, 0.0]);
+        parts.set_part_tint(&gpu.queue, 1, [1.0, 0.0, 0.0]);
+        let frame = gpu.render(&uploaded, &top_down());
+        let center = ((H / 2 * W) + W / 2) as usize * 4;
+        [frame[center], frame[center + 1]]
+    };
+    let masked = render(true);
+    let open = render(false);
+    assert!(
+        masked[1] > masked[0] && open[0] > masked[0],
+        "masked {masked:?}, open {open:?}"
+    );
+}
+
+#[test]
 fn swapping_a_primitive_image_preserves_appearance_and_changes_alpha_test() {
     let Some(mut held) = gpu() else { return };
     let gpu = &mut *held;

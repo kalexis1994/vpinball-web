@@ -866,30 +866,15 @@ fn sync(table: &mut Game, renderer: &mut TableRenderer, dt_ms: f32) {
         return;
     };
 
-    // The layers of light a baked table carries, each added in proportion to
-    // how bright its lamp is right now. Resolved through the table's lamps and
-    // not the renderer's: the lamps a bake has swallowed are switched
-    // invisible in the file, so they are not lights this renderer carries, and
-    // the script is the only place their state still lives. See
-    // [`vpw_table::geometry::Additive`].
-    //
-    // Collected first because reading the table and writing the layers cannot
-    // borrow at once; a table with no layers collects nothing.
-    let levels: Vec<(usize, f32)> = dynamic
-        .layer_lights()
-        .map(|(i, name)| (i, lightmap_scale(name)))
-        .collect();
     for i in 0..table.parts().len() {
-        if let Some((opacity, lighting)) = table.part_appearance(i) {
-            dynamic.set_part_appearance(&queue, i, opacity, lighting);
+        if let Some(appearance) = table.part_appearance(i) {
+            dynamic.set_part_tint(&queue, i, appearance.tint);
+            dynamic.set_part_appearance(&queue, i, appearance.opacity, appearance.lighting);
         }
         // Through the table rather than off the part: a primitive is placed by
         // the script, and only the table knows what the script has written.
         dynamic.set_part_transform(&queue, i, table.part_transform(i));
         dynamic.set_part_visible(i, table.part_visible(i));
-    }
-    for (i, level) in levels {
-        dynamic.set_layer_level(&queue, i, level);
     }
 
     let engine = table.engine.borrow();
