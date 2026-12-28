@@ -1480,10 +1480,6 @@ fn primitive(p: &vpin::vpx::gameitem::primitive::Primitive, vpx: &VPX, out: &mut
     if !p.is_collidable || p.is_toy {
         return;
     }
-    let Some(mesh) = p.read_mesh().ok().flatten() else {
-        return;
-    };
-
     // A primitive called `playfield_mesh` *is* the playfield, and takes the
     // table's own physics rather than a material of its own
     // (`primitive.h:271`, `primitive.cpp:330`).
@@ -1501,6 +1497,19 @@ fn primitive(p: &vpin::vpx::gameitem::primitive::Primitive, vpx: &VPX, out: &mut
     };
 
     let transform = crate::geometry::primitive_transform(p);
+    if !p.use_3d_mesh {
+        // A built-in primitive has no vertex stream. Even invisible posts
+        // can be the only thing keeping a captive ball out of the trough.
+        let (mut verts, indices) = builtin_prism(p.sides, p.draw_textures_inside);
+        for v in &mut verts {
+            *v = transform.transform_point3(*v);
+        }
+        push_mesh(&verts, &indices, &material, out);
+        return;
+    }
+    let Some(mesh) = p.read_mesh().ok().flatten() else {
+        return;
+    };
     let verts: Vec<Vec3> = mesh
         .vertices
         .iter()
@@ -1513,6 +1522,48 @@ fn primitive(p: &vpin::vpx::gameitem::primitive::Primitive, vpx: &VPX, out: &mut
         .collect();
 
     push_mesh(&verts, &indices, &material, out);
+}
+
+/// Primitive::CalculateBuiltinOriginal, in render order for push_mesh.
+/// The unit prism measures one unit between opposite flats. The side
+/// rings have separate indices from the caps in the VPX collision mesh.
+fn builtin_prism(sides: u32, inside: bool) -> (Vec<Vec3>, Vec<usize>) {
+    let n = sides.clamp(3, 100) as usize;
+    let offset = std::f32::consts::PI / n as f32;
+    let radius = -0.5 / offset.cos();
+    let bottom = n + 1;
+    let upper = 2 * bottom;
+    let lower = upper + n;
+    let mut verts = vec![Vec3::ZERO; lower + n];
+    verts[0].z = 0.5;
+    verts[bottom].z = -0.5;
+    for i in 0..n {
+        let (sin, cos) = (2.0 * offset * i as f32 + offset).sin_cos();
+        let xy = Vec2::new(sin, cos) * radius;
+        verts[1 + i] = xy.extend(0.5);
+        verts[bottom + 1 + i] = xy.extend(-0.5);
+        verts[upper + i] = verts[1 + i];
+        verts[lower + i] = verts[bottom + 1 + i];
+    }
+    let mut indices = Vec::with_capacity(n * if inside { 24 } else { 12 });
+    let mut face = |a, b, c| {
+        if inside {
+            indices.extend([a, c, b]);
+        }
+        indices.extend([a, b, c]);
+    };
+    for i in 0..n {
+        face(0, 1 + (i + 1) % n, 1 + i);
+    }
+    for i in 0..n {
+        face(bottom, bottom + 1 + i, bottom + 1 + (i + 1) % n);
+    }
+    for i in 0..n {
+        let j = (i + 1) % n;
+        face(upper + j, lower + i, upper + i);
+        face(upper + j, lower + j, lower + i);
+    }
+    (verts, indices)
 }
 
 #[cfg(test)]

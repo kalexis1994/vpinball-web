@@ -122,17 +122,30 @@ fn the_dips_take_the_matrixs_place_when_the_board_asks() {
 fn the_lamp_latches_are_a_column_and_four_lamps() {
     let mut mem = board();
     mem.write(0x0303, 0xFF); // port B all output
-    // Latch 3 — column 2, the first one a table can name — lamps 1 and 3.
+    // Latch 3 drives lamps 8 through 11.
     mem.write(0x0302, 0x30 | 0x05);
     assert_eq!(mem.io.lamps[2], 0x05);
-    assert!(mem.io.lamp_lit(0), "the first lamp a table can reach");
-    assert!(mem.io.lamp_lit(2));
-    assert!(!mem.io.lamp_lit(1));
+    assert!(mem.io.lamp_lit(8));
+    assert!(mem.io.lamp_lit(10));
+    assert!(!mem.io.lamp_lit(9));
+    assert!(!mem.io.lamp_lit(0));
 
-    // Latch zero is not a lamp at all: it is the game-on and tilt relays.
+    // The relays can be read as lamps too.
     mem.write(0x0302, 0x10 | 0x01);
+    assert!(mem.io.lamp_lit(0));
     assert!(mem.io.game_on());
     assert!(!mem.io.tilted());
+
+    mem.write(0x0302, 0x41);
+    assert!(mem.io.lamp_lit(12));
+    assert!(!mem.io.lamp_lit(20));
+    mem.write(0x0302, 0x40);
+    mem.write(0x0302, 0x61);
+    assert!(!mem.io.lamp_lit(12));
+    assert!(mem.io.lamp_lit(20));
+    mem.write(0x0302, 0xc8);
+    assert!(mem.io.lamp_lit(47));
+    assert!(!mem.io.lamp_lit(usize::MAX));
 }
 
 #[test]

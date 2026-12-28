@@ -106,7 +106,7 @@ fn main() {
     println!("  interrupts   {interrupts}");
     println!("  switch strobes {strobes}");
 
-    let lit = (1..=48).filter(|n| board.mem.io.lamp_lit(*n)).count();
+    let lit = (0..48).filter(|n| board.mem.io.lamp_lit(*n)).count();
     println!("  lamps lit    {lit}");
     println!(
         "  relays       game-on {}, tilt {}",

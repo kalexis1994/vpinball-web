@@ -1087,12 +1087,11 @@ impl Machine {
         let board = self.board.borrow();
         let mut seen = self.seen_lamps.borrow_mut();
         let mut rows = Vec::new();
-        // Every lamp the widest board here has. A System 11's sixty-four are
-        // the first sixty-four of them and the rest simply never light, which
-        // costs one comparison each and keeps this from having to know which
-        // machine it is reporting on.
+        // vp_getChangedLamps calls m2lamp with a one-based column. Gottlieb
+        // subtracts one column, so its first output is lamp 0 (Game On).
+        let gottlieb = matches!(&*board, Hardware::Gts80(_));
         for i in 0..LAMPS {
-            let number = lamp_number(i);
+            let number = if gottlieb { i as u8 } else { lamp_number(i) };
             let now = if scaled {
                 output_byte(board.lamp_level(number))
             } else {
@@ -1754,6 +1753,34 @@ mod tests {
                 (field(0), field(1))
             })
             .collect()
+    }
+
+    #[test]
+    fn gottlieb_lamp_reads_and_changes_share_zero_based_numbers() {
+        let machine = Rc::new(Machine::new());
+        let controller = Controller::new(machine.clone(), Rc::new(NoRoms));
+        let mut board = vpw_gts80::Board::new(vec![0xea; 2048], vec![0; 4096], vec![0; 4096]);
+        board.mem.io.lamps[0] = 1;
+        board.mem.io.lamps[3] = 1;
+        board.mem.io.lamps[11] = 8;
+        *machine.board.borrow_mut() = Hardware::Gts80(Box::new(board));
+        let lamp = |n| {
+            controller
+                .get("Lamp", &[Value::Long(n)])
+                .unwrap()
+                .to_int()
+                .unwrap()
+                != 0
+        };
+        assert!(lamp(0) && lamp(12) && lamp(47));
+        assert!(!lamp(4) && !lamp(20));
+        assert_eq!(machine.changed_lamps(), [(0, true), (12, true), (47, true)]);
+        assert!(machine.changed_lamps().is_empty());
+        if let Hardware::Gts80(b) = &mut *machine.board.borrow_mut() {
+            b.mem.io.lamps[3] = 0;
+        }
+        assert!(!lamp(12));
+        assert_eq!(machine.changed_lamps(), [(12, false)]);
     }
 
     #[test]

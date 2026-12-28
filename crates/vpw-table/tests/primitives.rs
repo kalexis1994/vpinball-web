@@ -18,13 +18,97 @@
 //! On F-14 that last flag does most of the work: a hundred and thirteen of a
 //! hundred and forty-six primitives are toys.
 
-use vpin::vpx::gameitem::GameItemEnum;
-use vpw_physics::engine::Shape;
+use vpin::vpx::{
+    VPX,
+    gameitem::{GameItemEnum, primitive::Primitive},
+};
+use vpw_math::Vec3;
+use vpw_physics::{
+    ball::Ball,
+    engine::{Engine, Shape},
+};
+
+fn post(x: f32) -> Primitive {
+    let mut p = Primitive::default();
+    p.position.x = x;
+    p.position.y = 500.0;
+    p.position.z = 25.0;
+    p.size.x = 20.0;
+    p.size.y = 20.0;
+    p.size.z = 50.0;
+    p.sides = 30;
+    p.rot_and_tra[2] = 6.0;
+    p.use_3d_mesh = false;
+    p.is_visible = false;
+    p.is_collidable = true;
+    p.is_toy = false;
+    p.overwrite_physics = Some(true);
+    p.elasticity = 0.25;
+    p
+}
+
+#[test]
+fn invisible_posts_keep_the_captive_ball_out_of_the_trough() {
+    // Two 20-unit posts 60 units apart leave less than a ball's diameter.
+    // Check the whole path including the seams between the side triangles.
+    let mut table = VPX::default();
+    table.gamedata.right = 1000.0;
+    table.gamedata.bottom = 2000.0;
+    for x in [470.0, 530.0] {
+        table.gameitems.push(GameItemEnum::Primitive(post(x)));
+    }
+    let collision = vpw_table::physics::build_with_owners(&table);
+    for id in 0..2 {
+        let faces = collision
+            .shapes_of(id)
+            .filter(|&i| matches!(collision.shapes[i], Shape::Triangle(_)))
+            .count();
+        assert_eq!(faces, 120);
+    }
+    let mut engine = Engine::new(collision.shapes, Vec3::ZERO);
+    let mut ball = Ball::new(Vec3::new(500.0, 350.0, 25.0), 25.0);
+    ball.vel = Vec3::Y * 5.0;
+    engine.add_ball(ball);
+    let mut furthest = 0.0_f32;
+    for _ in 0..600 {
+        engine.step();
+        furthest = furthest.max(engine.balls[0].pos.y);
+    }
+    assert!((475.0..490.0).contains(&furthest), "reached {furthest}");
+}
+
+#[test]
+fn builtins_respect_side_limits_winding_and_collision_flags() {
+    let mut table = VPX::default();
+    let mut minimum = post(100.0);
+    minimum.sides = 0;
+    let mut maximum = post(200.0);
+    maximum.sides = u32::MAX;
+    maximum.draw_textures_inside = true;
+    let mut toy = post(300.0);
+    toy.is_toy = true;
+    let mut disabled = post(400.0);
+    disabled.is_collidable = false;
+    let mut missing_mesh = post(500.0);
+    missing_mesh.use_3d_mesh = true;
+    for prism in [minimum, maximum, toy, disabled, missing_mesh] {
+        table.gameitems.push(GameItemEnum::Primitive(prism));
+    }
+    let collision = vpw_table::physics::build_with_owners(&table);
+    for (id, expected) in [12, 800, 0, 0, 0].into_iter().enumerate() {
+        let faces = collision
+            .shapes_of(id)
+            .filter(|&i| matches!(collision.shapes[i], Shape::Triangle(_)))
+            .count();
+        assert_eq!(faces, expected, "primitive {id}");
+        if expected == 0 {
+            assert_eq!(collision.shapes_of(id).count(), 0);
+        }
+    }
+}
 
 #[test]
 fn an_explicit_playfield_replaces_only_the_ground_plane() {
-    use vpin::vpx::{VPX, gameitem::primitive::Primitive};
-
     let mut table = VPX::default();
     let mut mesh = Primitive::default();
     mesh.name = "PlayField_Mesh".into();
@@ -47,7 +131,7 @@ fn an_explicit_playfield_replaces_only_the_ground_plane() {
 
 #[test]
 fn an_implicit_playfield_uses_table_physics_even_with_a_named_visual_material() {
-    use vpin::vpx::{VPX, material::Material};
+    use vpin::vpx::material::Material;
 
     let mut table = VPX::default();
     let mut visual = Material::default();
@@ -118,9 +202,8 @@ fn only_the_solid_primitives_become_shapes() {
         let GameItemEnum::Primitive(p) = item else {
             continue;
         };
-        // A primitive with no mesh in the file cannot collide whatever its
-        // flags say, and a few on this table have none.
-        if p.read_mesh().ok().flatten().is_none() {
+        // Only imported primitives require a vertex stream in the file.
+        if p.use_3d_mesh && p.read_mesh().ok().flatten().is_none() {
             continue;
         }
         if p.is_toy {

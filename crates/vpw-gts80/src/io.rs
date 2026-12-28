@@ -59,7 +59,7 @@ pub struct Io {
     /// The lamp matrix: four lamps per latch, twelve latches, indexed by the
     /// column the hardware selects.
     ///
-    /// Column 0 is not lamps at all: its bit 0 is the **game-on** relay and
+    /// Column 0 also drives relays: its bit 0 is the **game-on** relay and
     /// bit 1 the **tilt** relay, which is how a System 80 tells the playfield
     /// it is live. A table reads them as solenoids 10 and 11 — `sys80.vbs:20`
     /// names solenoid 10 `GameOnSolenoid`, and `vpmFlips` will not move a
@@ -199,12 +199,12 @@ impl Io {
 
     /// Whether a lamp is lit, by the number a table uses.
     ///
-    /// `GTS80_lamp2m` is `no + 8` (`gts80.c:126`), and the board packs four
-    /// lamps into each column — so lamp 0 is the *third* column's first bit,
-    /// and the two columns before it are the relays and their neighbours.
+    /// PinMAME's vp_getLampIndex subtracts 8 after GTS80_lamp2m adds 8.
+    /// Lamp 12 is latch 4, bit 0 (Haunted House's basement up-kicker).
     pub fn lamp_lit(&self, number: usize) -> bool {
-        let m = number + 8;
-        m / 4 < LAMP_COLUMNS && self.lamps[m / 4] & (1 << (m % 4)) != 0
+        self.lamps
+            .get(number / 4)
+            .is_some_and(|latch| latch & (1 << (number % 4)) != 0)
     }
 
     /// Whether the game-on relay is pulled in, which is a System 80's way of
