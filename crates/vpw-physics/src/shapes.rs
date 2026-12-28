@@ -572,33 +572,23 @@ pub struct HitPoly {
 }
 
 impl HitPoly {
-    /// Builds the polygon, computing its normal from the first three
-    /// vertices. Returns `None` if they are collinear.
+    /// Builds a one-sided polygon. A zero-area outline has no normal.
     pub fn new(verts: Vec<Vec3>, material: Material) -> Option<Self> {
         if verts.len() < 3 {
             return None;
         }
-        // `Hit3DPoly::Init` (`collideex.cpp:494-511`) builds the normal with
-        // Newell's method and then multiplies by **minus** one over the length,
-        // with the comment "NOTE: normal is flipped! Thus we need vertices in
-        // CCW order". For a triangle Newell's sum is `(v1-v0) x (v2-v0)`, so
-        // the normal the original ends up with is that cross product negated —
-        // the same convention its own `HitTriangle` uses.
-        //
-        // Taking the un-negated one instead points every one of these faces the
-        // other way, and a face only blocks from the side its normal is on. On
-        // a table that means every wall's top and bottom lid faces away from
-        // the ball: measured on F-14, all thirty-one collidable walls let a
-        // ball dropped on them fall straight through, and a wall that is solid
-        // underneath then catches it from above so it ends up riding around
-        // inside the wall's shell.
-        let n = (verts[2] - verts[0]).cross(verts[1] - verts[0]);
-        if n.length_squared() < 1e-12 {
-            return None;
+        // Hit3DPoly::Init (collideex.cpp) uses Newell's method with the
+        // normal flipped. The first corner can be concave (Taxi's spinout)
+        // or collinear even when the whole outline has a definite winding.
+        let mut n = Vec3::ZERO;
+        for (&a, &b) in verts.iter().zip(verts.iter().cycle().skip(1)) {
+            n.x += (a.y - b.y) * (a.z + b.z);
+            n.y += (a.z - b.z) * (a.x + b.x);
+            n.z += (a.x - b.x) * (a.y + b.y);
         }
         Some(Self {
             verts,
-            normal: n.normalize(),
+            normal: -n.try_normalize()?,
             material,
         })
     }

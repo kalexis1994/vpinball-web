@@ -76,6 +76,23 @@ fn a_ball_up_above_does_not_fire_the_trigger() {
 }
 
 #[test]
+fn zero_height_button_senses_a_ball_dropping_into_a_saucer() {
+    let mut t = circle(25.0);
+    t.z_high = 0.0;
+    assert!(!t.contains(&ball_at(0.0, 0.0, 5.01)));
+    assert!(t.contains(&ball_at(0.0, 0.0, 4.99)));
+    assert!(!t.contains(&ball_at(20.0, 0.0, 4.99)));
+    assert!(t.contains(&ball_at(20.0, 0.0, 0.0)));
+    assert_eq!(t.bbox().max.z, 5.0);
+    let below = ball_at(0.0, 0.0, -3.0);
+    assert_eq!(t.update(0, &below), Some(Crossing::Entered));
+    assert_eq!(t.update(0, &below), None);
+    assert!(t.contains(&ball_at(0.0, 0.0, -R * 0.5)));
+    let out = ball_at(0.0, 0.0, -R * 0.5 - 0.01);
+    assert_eq!(t.update(0, &out), Some(Crossing::Exited));
+}
+
+#[test]
 fn raised_wire_checks_half_the_actual_radius_on_each_side() {
     // F-14 Trigger3 spans 17 units above a ramp at about z=59.
     let mut t = square();

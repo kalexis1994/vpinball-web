@@ -21,6 +21,54 @@
 use vpin::vpx::gameitem::GameItemEnum;
 use vpw_physics::engine::Shape;
 
+#[test]
+fn an_explicit_playfield_replaces_only_the_ground_plane() {
+    use vpin::vpx::{VPX, gameitem::primitive::Primitive};
+
+    let mut table = VPX::default();
+    let mut mesh = Primitive::default();
+    mesh.name = "PlayField_Mesh".into();
+    table.gameitems.push(GameItemEnum::Primitive(mesh));
+    let collision = vpw_table::physics::build_with_owners(&table);
+    assert_eq!(collision.owners.len(), collision.shapes.len());
+    assert!(
+        !collision
+            .shapes
+            .iter()
+            .any(|s| matches!(s, Shape::Plane(p) if p.normal.z > 0.0))
+    );
+    assert!(
+        collision
+            .shapes
+            .iter()
+            .any(|s| matches!(s, Shape::Plane(p) if p.normal.z < 0.0))
+    );
+}
+
+#[test]
+fn an_implicit_playfield_uses_table_physics_even_with_a_named_visual_material() {
+    use vpin::vpx::{VPX, material::Material};
+
+    let mut table = VPX::default();
+    let mut visual = Material::default();
+    visual.name = "Artwork".into();
+    visual.friction = 0.0;
+    table.gamedata.playfield_material = visual.name.clone();
+    table.gamedata.materials = Some(vec![visual]);
+    table.gamedata.friction = 0.23;
+    table.gamedata.elasticity = 0.4;
+    table.gamedata.elastic_falloff = 0.12;
+    table.gamedata.scatter = 3.0;
+    let shapes = vpw_table::physics::build(&table);
+    let Shape::Plane(floor) = &shapes[0] else {
+        panic!("missing ground plane")
+    };
+    assert_eq!(floor.material.friction, 0.23);
+    assert_eq!(floor.material.elasticity, 0.4);
+    assert_eq!(floor.material.elasticity_falloff, 0.12);
+    assert_eq!(floor.material.scatter, 3.0_f32.to_radians());
+}
+
 /// The table, or nothing if it is not here.
 ///
 /// It is not in the repository — a real one is over a hundred megabytes, and it

@@ -630,10 +630,10 @@ impl Flipper {
         let (mut ballvtx, mut ballvty) = (0.0f32, 0.0f32);
         let mut bffnd = 0.0f32;
         let mut k = 1u32;
-        let mut touching = false;
+        let mut contact_ang = self.angle_cur;
 
         while k <= C_INTERATIONS {
-            let contact_ang = (self.angle_cur + anglespeed * t).clamp(angle_min, angle_max);
+            contact_ang = (self.angle_cur + anglespeed * t).clamp(angle_min, angle_max);
             let (rs, rc) = contact_ang.sin_cos();
 
             // Green's transform: rotate the normal and the starting point to
@@ -657,7 +657,6 @@ impl Flipper {
                     return None; // on the wrong side, or too far inside
                 }
                 if bffnd <= PHYS_TOUCH {
-                    touching = true;
                     break;
                 }
                 t0 = 0.0;
@@ -705,7 +704,6 @@ impl Flipper {
         {
             return None;
         }
-        let _ = touching;
 
         // Does the contact fall within the length of the face?
         let tangent = if left_face {
@@ -724,8 +722,24 @@ impl Flipper {
             return None;
         }
 
-        let bnv = ball.vel.x * f.x + ball.vel.y * f.y;
-        let is_contact = bnv.abs() <= C_CONTACTVEL && bffnd.abs() <= PHYS_TOUCH;
+        // HitFlipper::HitTestFlipperFace compares speeds at the projected
+        // contact point. At the stop the face can no longer move past it.
+        let arm = ball.pos.truncate() + ball.vel.truncate() * t - ball.radius * f - self.center;
+        let omega = if (contact_ang >= angle_max && anglespeed > 0.0)
+            || (contact_ang <= angle_min && anglespeed < 0.0)
+        {
+            0.0
+        } else {
+            anglespeed
+        };
+        let face_velocity = Vec2::new(-arm.y, arm.x) * omega;
+        let bnv = (ball.vel.truncate() - face_velocity).dot(f);
+        // A slow embedded ball stays in contact. Repeated zero-time hits
+        // would otherwise starve the playfield during a flipper cradle.
+        let is_contact = bnv.abs() <= C_CONTACTVEL && bffnd <= PHYS_TOUCH;
+        if !is_contact && bnv > C_LOWNORMVEL {
+            return None;
+        }
 
         Some(CollisionEvent {
             hit_time: t,

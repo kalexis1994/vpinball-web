@@ -323,6 +323,37 @@ fn the_tip_moves_with_the_angle() {
 }
 
 #[test]
+fn a_cradled_ball_does_not_repeat_zero_time_impacts() {
+    let mut f = flipper();
+    f.angle_cur = 0.0;
+    // Slightly more than PHYS_TOUCH inside the right face at mid-arm.
+    let mut b = Ball::new(Vec3::new(R + 16.5, -65.0, R), R);
+    let contact = f.hit_test(&b, PHYS_FACTOR).unwrap();
+    assert!(contact.hit_distance < -vpw_physics::constants::PHYS_TOUCH);
+    assert!(contact.is_contact);
+    b.vel = Vec3::X;
+    assert!(f.hit_test(&b, PHYS_FACTOR).is_none());
+}
+
+#[test]
+fn the_face_uses_relative_speed_until_the_stop() {
+    let mut f = flipper();
+    f.angle_cur = 0.0;
+    f.angle_speed = 0.1;
+    let mut b = Ball::new(Vec3::new(R + 16.5, -65.0, R), R);
+    let strike = f.hit_test(&b, PHYS_FACTOR).unwrap();
+    assert!(!strike.is_contact);
+    let arm = b.pos - strike.hit_normal * R;
+    b.vel = f.surface_velocity(arm);
+    let contact = f.hit_test(&b, PHYS_FACTOR).unwrap();
+    assert!(contact.is_contact);
+    assert!(contact.hit_org_normal_velocity.abs() < 1e-5);
+    f.angle_end = f.angle_cur;
+    b.vel = Vec3::ZERO;
+    assert!(f.hit_test(&b, PHYS_FACTOR).unwrap().is_contact);
+}
+
+#[test]
 fn the_middle_of_the_arm_hits_too() {
     // It is what the two flat faces contribute. Without them, a flipper is two
     // circles with a gap in between: a ball resting halfway along the arm

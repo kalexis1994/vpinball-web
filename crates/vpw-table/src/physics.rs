@@ -107,10 +107,13 @@ fn find_material(vpx: &VPX, name: &str) -> PhysMaterial {
             scatter: m.scatter_angle.to_radians(),
         };
     }
-    // With no material declared, the values **the table** carries. They are not
-    // constants of ours: every `.vpx` stores its own friction, elasticity and
-    // scatter, and those are what define how it feels to roll across that
-    // playfield (`pintable.cpp:3835`).
+    playfield_physics(vpx)
+}
+
+// PhysicsEngine and Primitive::SetupHitObject both read the table settings
+// directly. The material selected for drawing the playfield can have zero
+// physics coefficients even when the table specifies friction and bounce.
+fn playfield_physics(vpx: &VPX) -> PhysMaterial {
     PhysMaterial {
         elasticity: vpx.gamedata.elasticity,
         elasticity_falloff: vpx.gamedata.elastic_falloff,
@@ -144,8 +147,7 @@ impl Collision {
 
 /// All the collision shapes of a table, with no record of where they came from.
 ///
-/// Includes the playfield and the glass on top, which the original always tests
-/// and which therefore do not go into the tree.
+/// Includes the glass and, for tables without a playfield mesh, the ground plane.
 pub fn build(vpx: &VPX) -> Vec<Shape> {
     build_with_owners(vpx).shapes
 }
@@ -160,13 +162,19 @@ pub fn build_for_profile(vpx: &VPX, profile: PhysicsProfile) -> Collision {
     let g = &vpx.gamedata;
     let mut shapes = Vec::new();
 
-    // The playfield, with the table's material.
-    let pf = find_material(vpx, &g.playfield_material);
-    shapes.push(Shape::Plane(HitPlane {
-        normal: Vec3::Z,
-        d: 0.0,
-        material: pf,
-    }));
+    // GameSession checks for an explicit playfield before creating its
+    // implicit mesh. PhysicsEngine only tests the infinite plane in the
+    // implicit case. A second floor would seal holes and double contacts.
+    let explicit = vpx.gameitems.iter().any(|item| {
+        matches!(item, GameItemEnum::Primitive(p) if p.name.eq_ignore_ascii_case("playfield_mesh"))
+    });
+    if !explicit {
+        shapes.push(Shape::Plane(HitPlane {
+            normal: Vec3::Z,
+            d: 0.0,
+            material: playfield_physics(vpx),
+        }));
+    }
 
     // The glass plane and the upper edges of the cabinet share both heights.
     // Older files have just the top height. Keep malformed tables playable.
@@ -1480,7 +1488,7 @@ fn primitive(p: &vpin::vpx::gameitem::primitive::Primitive, vpx: &VPX, out: &mut
     // table's own physics rather than a material of its own
     // (`primitive.h:271`, `primitive.cpp:330`).
     let material = if p.name.eq_ignore_ascii_case("playfield_mesh") {
-        find_material(vpx, &vpx.gamedata.playfield_material)
+        playfield_physics(vpx)
     } else if p.overwrite_physics.unwrap_or(false) {
         PhysMaterial {
             elasticity: p.elasticity,

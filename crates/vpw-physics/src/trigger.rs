@@ -145,9 +145,13 @@ impl Trigger {
     /// The box that contains it, to discard it quickly.
     pub fn bbox(&self) -> Aabb {
         let (min, max) = self.area.flat_box();
+        let cap = match self.area {
+            Zone::Circle { radius, .. } => radius / 5.0,
+            Zone::Polygon { .. } => 0.0,
+        };
         Aabb {
             min: Vec3::new(min.x, min.y, self.z_low),
-            max: Vec3::new(max.x, max.y, self.z_high),
+            max: Vec3::new(max.x, max.y, self.z_high + cap),
         }
     }
 
@@ -158,18 +162,22 @@ impl Trigger {
     /// `lateral = false` (`collideex.cpp:TriggerLineSeg::HitTest`): a trigger
     /// fires when the ball passes over it, not when it grazes it.
     pub fn contains(&self, ball: &Ball) -> bool {
-        // VPX TriggerLineSeg::HitTest uses LineSeg::HitTestBasic with
-        // half a ball radius of vertical tolerance on either side. The
-        // horizontal test still uses the rolling point. Circles use a
-        // different hit test in VPX and do not inherit this margin.
-        let margin = match self.area {
-            Zone::Polygon { .. } => ball.radius * 0.5,
-            Zone::Circle { .. } => 0.0,
-        };
-        self.enabled
-            && ball.pos.z + margin >= self.z_low
-            && ball.pos.z - margin <= self.z_high
-            && self.area.contains(Vec2::new(ball.pos.x, ball.pos.y))
+        let margin = ball.radius * 0.5;
+        if !self.enabled || ball.pos.z + margin < self.z_low {
+            return false;
+        }
+        // TriggerHitCircle calls HitTestBasicRadius with lateral=false.
+        // Above the cylinder VPX tests a spherical cap of height r/5.
+        // The lower tolerance also lets a ball sinking into a physical
+        // saucer trip a zero-height switch below the playfield.
+        if let Zone::Circle { center, radius } = self.area
+            && ball.pos.z > self.z_high
+        {
+            let dz = ball.pos.z - self.z_high + radius * (12.0 / 5.0);
+            let r = radius * (13.0 / 5.0);
+            return ball.pos.truncate().distance_squared(center) + dz * dz <= r * r;
+        }
+        ball.pos.z - margin <= self.z_high && self.area.contains(ball.pos.truncate())
     }
 
     /// Whether this ball believes it is inside.

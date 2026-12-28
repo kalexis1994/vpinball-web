@@ -403,6 +403,41 @@ fn the_normal_is_the_originals_and_not_its_opposite() {
 }
 
 #[test]
+fn concave_lid_catches_the_ball_for_every_starting_vertex() {
+    // One inward turn and a straight run at the back. Using just the
+    // first three points either flips the floor or drops it entirely.
+    let mut verts = vec![
+        Vec3::new(0.0, 0.0, 135.0),
+        Vec3::new(0.0, 100.0, 135.0),
+        Vec3::new(40.0, 100.0, 135.0),
+        Vec3::new(40.0, 60.0, 135.0),
+        Vec3::new(100.0, 60.0, 135.0),
+        Vec3::new(100.0, 0.0, 135.0),
+        Vec3::new(50.0, 0.0, 135.0),
+    ];
+    let mut ball = Ball::new(Vec3::new(70.0, 30.0, 161.0), DEFAULT_BALL_SIZE);
+    ball.vel = -Vec3::Z * 10.0;
+    for _ in 0..verts.len() {
+        let lid = HitPoly::new(verts.clone(), Material::default()).unwrap();
+        let hit = lid.hit_test(&ball, 0.2).expect("solid floor");
+        assert!(hit.hit_normal.z > 0.999);
+        assert!((hit.hit_time - 0.1).abs() < 1e-5);
+        let mut underside = verts.clone();
+        underside.reverse();
+        let ceiling = HitPoly::new(underside, Material::default()).unwrap();
+        assert!(ceiling.hit_test(&ball, 0.2).is_none());
+        verts.rotate_left(1);
+    }
+    assert!(
+        HitPoly::new(
+            vec![Vec3::ZERO, Vec3::X, 2.0 * Vec3::X],
+            Material::default()
+        )
+        .is_none()
+    );
+}
+
+#[test]
 fn a_lid_faces_up_and_catches_a_ball_falling_onto_it() {
     // The whole point of a wall's top. Face it the other way and the ball goes
     // straight through — which is what every one of F-14's thirty-one walls did
