@@ -81,6 +81,7 @@ fn floor_scene() -> Scene {
     };
 
     Scene {
+        gate_depths: Default::default(),
         view: vpw_table::geometry::AuthoredView::default(),
         cabinet: vpw_table::geometry::AuthoredView::default(),
         built_head: true,

@@ -139,7 +139,7 @@ impl Shape {
             Shape::Slingshot(s) => Some(s.bbox()),
             Shape::Bumper(s) => Some(s.circle.bbox()),
             Shape::Kicker(s) => Some(s.circle.bbox()),
-            Shape::Gate(s) => Some(s.seg.bbox()),
+            Shape::Gate(s) => Some(s.bounds()),
             Shape::Spinner(s) => Some(s.seg.bbox()),
             Shape::Flipper(s) => Some(s.bbox()),
             Shape::Plunger(s) => Some(s.bbox()),
@@ -172,6 +172,10 @@ enum Target {
 /// listening.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Event {
+    /// A free spinner passed the inverted position.
+    Spin { shape: usize },
+    /// Angular stop reached. Speed is in degrees per VP time unit.
+    Limit { shape: usize, end: bool, speed: f32 },
     /// A ball entered or left a trigger.
     Trigger {
         trigger: usize,
@@ -317,8 +321,11 @@ impl Engine {
         let mut bumpers = Vec::new();
         let mut kickers = Vec::new();
         for (i, s) in shapes.iter_mut().enumerate() {
-            if let Shape::Flipper(f) = s {
-                f.set_profile(physics_profile);
+            match s {
+                Shape::Flipper(f) => f.set_profile(physics_profile),
+                Shape::Gate(g) => g.set_profile(physics_profile),
+                Shape::Spinner(s) => s.set_profile(physics_profile),
+                _ => {}
             }
             match s.bbox() {
                 Some(bbox) => entries.push(Entry { bbox, index: i }),
@@ -502,6 +509,9 @@ impl Engine {
         }
         let removed = self.balls.remove(ball);
         for s in &mut self.shapes {
+            if let Shape::Gate(g) = s {
+                g.forget_ball(ball);
+            }
             if let Shape::Kicker(k) = s {
                 if k.last_captured_id == Some(removed.id) {
                     k.last_captured_id = None;
@@ -1038,9 +1048,12 @@ impl Engine {
                 b.update_displacements(hittime);
             }
             for &i in &self.movers {
+                let report = self.reports_hits(i);
                 match &mut self.shapes[i] {
-                    Shape::Gate(g) => g.update_displacements(hittime),
-                    Shape::Spinner(sp) => sp.update_displacements(hittime),
+                    Shape::Gate(g) => {
+                        g.advance(hittime, &mut self.balls, i, report, &mut self.events)
+                    }
+                    Shape::Spinner(sp) => sp.advance(hittime, &self.balls, i, &mut self.events),
                     Shape::Flipper(f) => f.update_displacements(hittime),
                     Shape::Plunger(pl) => pl.update_displacements(hittime),
                     _ => {}
@@ -1099,7 +1112,11 @@ impl Engine {
                 // would pulse a saucer's switch every time a ball crossed it.
                 let is_slingshot = matches!(self.shapes[s], Shape::Slingshot(_));
                 let is_kicker = matches!(self.shapes[s], Shape::Kicker(_));
+                // Moving parts in 10.9 signal crossings and turns from their movers.
+                let moving_switch =
+                    modern && matches!(self.shapes[s], Shape::Gate(_) | Shape::Spinner(_));
                 if !is_slingshot
+                    && !moving_switch
                     && !is_kicker
                     && self.reports_hits(s)
                     && self.balls[i].fires_event()
@@ -1155,16 +1172,10 @@ impl Engine {
                         // again: it has had its millisecond.
                         kicker.mark_touched(i);
                     }
-                    // Gate and spinner are **pass-through**: the ball carries
-                    // straight on without being deflected and the only thing
-                    // that changes is the angle of the piece. On a one-way
-                    // gate, what stops the ball on the wrong side is a separate
-                    // rigid `Line`. The flipper is the only one that **gives
-                    // back** impulse: the ball brakes it as much as it pushes
-                    // the ball.
+                    // A modern gate only returns rigid hits at its stops.
                     Shape::Flipper(flipper) => flipper.collide(&mut self.balls[i], &coll),
                     Shape::Plunger(pl) => pl.collide(&mut self.balls[i], &coll, scatter),
-                    Shape::Gate(gate) => gate.collide(&self.balls[i], &coll),
+                    Shape::Gate(gate) if !modern => gate.collide(&self.balls[i], &coll),
                     Shape::Spinner(spinner) => {
                         spinner.collide(&self.balls[i], &coll);
                     }

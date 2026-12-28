@@ -9,6 +9,81 @@ fn game(script: &str) -> Game {
 }
 
 #[test]
+fn modern_motion_events_and_live_gate_properties_reach_vbscript() {
+    use vpin::vpx::gameitem::{GameItemEnum, gate::Gate, spinner::Spinner};
+    use vpw_physics::{PhysicsProfile, engine::Shape};
+    let mut table = vpin::vpx::VPX::default();
+    table.gameitems.push(GameItemEnum::Gate(Gate {
+        name: "Door".into(),
+        two_way: true,
+        is_collidable: true,
+        show_bracket: false,
+        length: 100.0,
+        height: 55.0,
+        angle_min: 0.0,
+        angle_max: 1.57,
+        ..Default::default()
+    }));
+    table.gameitems.push(GameItemEnum::Spinner(Spinner {
+        name: "Rotor".into(),
+        angle_min: 0.0,
+        angle_max: 0.0,
+        damping: 1.0,
+        length: 100.0,
+        height: 50.0,
+        ..Default::default()
+    }));
+    table.gamedata.code = r#"
+        Dim spins, stops, disabled
+        spins = 0
+        stops = 0
+        Sub Table1_Init()
+            Door.TwoWay = False
+            Door.Friction = 1.25
+            Door.Open = True
+            If Not Door.Collidable Then disabled = 1
+            Rotor.Damping = 0.9
+        End Sub
+        Sub Rotor_Spin()
+            spins = spins + 1
+        End Sub
+        Sub Door_EOS(speed)
+            If speed > 0 Then stops = stops + 1
+        End Sub
+    "#
+    .as_bytes()
+    .into();
+    let mut scene = vpw_table::geometry::extract(&table);
+    scene.physics.profile = PhysicsProfile::V10_9;
+    let mut game = Game::load(&table, &mut scene, Resources::new(Rc::new(NoLibraries))).unwrap();
+    game.start().unwrap();
+    for shape in game.engine.borrow_mut().shapes_mut() {
+        match shape {
+            Shape::Gate(gate) => {
+                assert!(!gate.two_way && !gate.enabled && gate.open);
+                assert_eq!(gate.seg.material.friction, 1.25);
+            }
+            Shape::Spinner(vane) => {
+                assert!(vane.damping < 1.0);
+                vane.angle = std::f32::consts::PI - 0.001;
+                vane.angle_speed = 0.1;
+            }
+            _ => {}
+        }
+    }
+    for _ in 0..110 {
+        game.step();
+    }
+    for name in ["spins", "stops", "disabled"] {
+        assert_eq!(
+            game.script().get_global(name).unwrap().to_int().unwrap(),
+            1,
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn kicker_handlers_generated_during_init_receive_physical_hits() {
     use vpin::vpx::gameitem::{GameItemEnum, kicker::Kicker};
     use vpw_math::Vec3;

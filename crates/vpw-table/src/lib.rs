@@ -18,7 +18,7 @@ pub mod light;
 pub mod meshes;
 pub mod physics;
 mod profile;
-pub use profile::{physics_profile, read_for_play};
+pub use profile::{extract_for_play, physics_profile, read_for_play, read_with_profile};
 pub mod plunger;
 pub mod ramp;
 pub mod rom;

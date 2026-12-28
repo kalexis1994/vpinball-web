@@ -43,6 +43,7 @@ use std::rc::Rc;
 use vpin::vpx::VPX;
 use vpw_math::Vec3;
 use vpw_physics::ball::Ball;
+use vpw_physics::constants::PHYS_FACTOR;
 use vpw_physics::engine::{Engine, Shape};
 use vpw_vbscript::error::{Error, Result};
 use vpw_vbscript::instance::{MAX_NAME, folded_name};
@@ -474,13 +475,12 @@ impl Item {
             .find(|&i| engine.shapes().get(i).is_some_and(&wanted))
     }
 
-    /// The leaf: the pass-through line that swings.
+    /// The moving leaf, independent of any fixed bracket colliders.
     fn gate_leaf(&self) -> Option<usize> {
         self.shape_like(|s| matches!(s, Shape::Gate(_)))
     }
 
-    /// The rigid segment that stops the ball coming back the wrong way through
-    /// a **one-way** gate. A two-way gate has none, so this is `None` there.
+    /// Only legacy one-way gates have a separate blocking shape.
     fn gate_blocker(&self) -> Option<usize> {
         self.shape_like(|s| matches!(s, Shape::Line(_)))
     }
@@ -572,6 +572,7 @@ impl Object for Item {
         let specific = match self.kind {
             Kind::Flipper => self.flipper_set(&lower, &value),
             Kind::Gate => self.gate_set(&lower, &value),
+            Kind::Spinner => self.spinner_set(&lower, &value),
             Kind::Kicker => self.kicker_set(&lower, &value),
             Kind::Bumper => self.bumper_set(&lower, &value),
             Kind::Flasher => self.flasher_set(&lower, &value),
@@ -683,6 +684,15 @@ impl Item {
             "state" => Value::Long(v.state.get()),
             "intensityscale" => Value::Double(v.intensity_scale.get()),
             "disablelighting" | "disablelightingtop" => Value::Double(v.disable_lighting.get()),
+            "collidable" | "iscollidable" if matches!(self.kind, Kind::Gate) => {
+                let enabled = self.gate_leaf().and_then(|index| {
+                    match self.engine.borrow().shapes().get(index) {
+                        Some(Shape::Gate(gate)) => Some(gate.enabled),
+                        _ => None,
+                    }
+                });
+                Value::Bool(enabled.unwrap_or(v.collidable.get()))
+            }
             "collidable" | "iscollidable" => Value::Bool(v.collidable.get()),
             "isdropped" => Value::Bool(v.dropped.get()),
             "timerenabled" => Value::Bool(self.timer.enabled.get()),
@@ -961,6 +971,13 @@ impl Item {
     fn set_collidable(&self, on: bool) {
         let mut engine = self.engine.borrow_mut();
         for &s in &self.shapes {
+            // The fixed side plates belong to the mounting, not the moving leaf.
+            if matches!(self.kind, Kind::Gate)
+                && engine.physics_profile() == vpw_physics::PhysicsProfile::V10_9
+                && !matches!(engine.shapes().get(s), Some(Shape::Gate(_)))
+            {
+                continue;
+            }
             engine.set_shape_enabled(s, on);
         }
         if let Some(t) = self.trigger {
@@ -1179,6 +1196,11 @@ impl Item {
         };
         match name {
             "currentangle" => Ok(Value::Double(g.angle.to_degrees().into())),
+            "twoway" => Ok(Value::Bool(g.two_way)),
+            "damping" => Ok(Value::Double(g.damping.powf(PHYS_FACTOR.recip()).into())),
+            "gravityfactor" => Ok(Value::Double(g.gravity_factor.into())),
+            "elasticity" => Ok(Value::Double(g.seg.material.elasticity.into())),
+            "friction" => Ok(Value::Double(g.seg.material.friction.into())),
             "open" => Ok(Value::Bool(g.open)),
             // The player's live limits, not the file's (`gate.cpp:145`,
             // `:169`): a `Move` or an earlier write may have narrowed them, and
@@ -1210,6 +1232,15 @@ impl Item {
             // switches the leaf off, kicks it so it visibly swings, **and**
             // switches off the blocking segment beside it. Leave that segment
             // on and the script opens a gate onto an invisible wall.
+            "twoway" => g.two_way = value.to_bool()?,
+            "elasticity" => g.seg.material.elasticity = value.to_number()? as f32,
+            "friction" => g.seg.material.friction = (value.to_number()? as f32).max(0.0),
+            "gravityfactor" => g.gravity_factor = (value.to_number()? as f32).clamp(0.0, 100.0),
+            "damping" => {
+                g.damping = (value.to_number()? as f32)
+                    .clamp(0.0, 1.0)
+                    .powf(PHYS_FACTOR)
+            }
             "open" => {
                 let open = value.to_bool()?;
                 g.set_open(open);
@@ -1273,12 +1304,39 @@ impl Item {
         self.with_shape(|s| match s {
             Shape::Spinner(sp) => match name {
                 "currentangle" => Some(Value::Double(sp.angle.to_degrees().into())),
+                "anglemin" => Some(Value::Double(sp.angle_min.to_degrees().into())),
+                "anglemax" => Some(Value::Double(sp.angle_max.to_degrees().into())),
+                "elasticity" => Some(Value::Double(sp.elasticity.into())),
+                "damping" => Some(Value::Double(sp.damping.powf(PHYS_FACTOR.recip()).into())),
                 _ => None,
             },
             _ => None,
         })
         .flatten()
         .ok_or_else(|| Error::no_such_member(name))
+    }
+
+    fn spinner_set(&self, name: &str, value: &Value) -> Result<()> {
+        let Some(index) = self.shape() else {
+            return Err(Error::no_such_member(name));
+        };
+        let mut engine = self.engine.borrow_mut();
+        let Some(Shape::Spinner(spinner)) = engine.shape_mut(index) else {
+            return Err(Error::no_such_member(name));
+        };
+        match name {
+            "damping" => {
+                spinner.damping = (value.to_number()? as f32)
+                    .clamp(0.0, 1.0)
+                    .powf(PHYS_FACTOR)
+            }
+            "elasticity" => spinner.elasticity = value.to_number()? as f32,
+            "anglemax" | "anglemin" => {
+                spinner.set_limit(name == "anglemax", (value.to_number()? as f32).to_radians())
+            }
+            _ => return Err(Error::no_such_member(name)),
+        }
+        Ok(())
     }
 
     // -- kicker -----------------------------------------------------------

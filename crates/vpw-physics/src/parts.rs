@@ -12,6 +12,10 @@ use crate::constants::{PHYS_FACTOR, PHYS_SKIN};
 use crate::shapes::{HitCircle, LineSeg};
 use vpw_math::{Vec2, Vec3};
 
+mod motion;
+mod swing;
+pub use motion::GateStyle;
+
 /// A bumper: a circle that kicks.
 ///
 /// Port of `BumperHitCircle::Collide` (`collideex.cpp:24`).
@@ -139,15 +143,17 @@ impl Bumper {
 /// The ball pushes it and goes through; from the other side, it bounces. It is
 /// what keeps a ball from coming back the way it came.
 ///
-/// The ball is **not** deflected when it crosses: the gate is a pass-through
-/// line, and what stops it on the wrong side is a separate rigid `LineSeg` the
-/// table adds only when the door is one-way (`gate.cpp:PhysicSetup`).
+/// In 10.8 the blocking segment is separate. In 10.9 the leaf owns the
+/// stop so its state can follow changes to the angle and direction.
 ///
 /// Port of `HitGate` and `GateMoverObject` (`collideex.cpp:192` and `:303`).
 #[derive(Debug, Clone)]
 pub struct Gate {
-    /// The axis of the door, as a pass-through line. It is tested on both
-    /// faces.
+    axis: PivotAxis,
+    motion: Option<Box<motion::GateMotion>>,
+    /// HISC is independent of the axle offset. Older files use uniform scale.
+    pub leaf_depth: Option<f32>,
+    /// Legacy crossing axis or the resting one-way stop in 10.9.
     pub seg: LineSeg,
     /// Height of the door. It divides the velocity, so hitting it low makes it
     /// spin more — like a real door, more leverage down low.
@@ -217,6 +223,9 @@ impl Gate {
     pub fn new(pivot: PivotAxis, gravity_factor: f32, two_way: bool) -> Self {
         let (min, max) = sort_limits(pivot.angle_min, pivot.angle_max);
         Self {
+            axis: pivot,
+            motion: None,
+            leaf_depth: None,
             seg: pivot_segment(&pivot),
             height: pivot.height,
             angle: min,
@@ -236,13 +245,14 @@ impl Gate {
         }
     }
 
-    /// Tests both faces (`HitGate::HitTest`, `collideex.cpp:246`).
-    ///
-    /// `hit_flag` encodes **which face** the ball came in through, and from
-    /// that we later work out whether the door gives way or only bounces.
+    /// Returns a rigid hit at a stop in 10.9. Legacy gates instead return
+    /// the crossing face in `hit_flag` so the mover can apply its kick.
     pub fn hit_test(&self, ball: &Ball, dtime: f32) -> Option<CollisionEvent> {
         if !self.enabled {
             return None;
+        }
+        if let Some(motion) = &self.motion {
+            return self.test_stops(motion, ball, dtime);
         }
         if let Some(mut c) = self.seg.hit_test_through(ball, dtime) {
             c.hit_flag = false;
@@ -344,7 +354,7 @@ impl Gate {
             self.angle = self.angle_min;
             self.angle_speed = 0.0;
         }
-        if self.angle_speed != 0.0 && self.angle != self.angle_min {
+        if (self.motion.is_some() || self.angle_speed != 0.0) && self.angle != self.angle_min {
             self.angle_speed -= self.angle.sin() * self.gravity_factor * (PHYS_FACTOR / 100.0);
             self.angle_speed *= self.damping;
         }
@@ -490,6 +500,8 @@ impl Gate {
 /// Port of `HitSpinner` and `SpinnerMoverObject` (`collideex.cpp:390`).
 #[derive(Debug, Clone)]
 pub struct Spinner {
+    axis: PivotAxis,
+    plate: Option<swing::Plate>,
     pub seg: LineSeg,
     pub height: f32,
 
@@ -508,6 +520,8 @@ impl Spinner {
     pub fn new(pivot: PivotAxis, elasticity: f32) -> Self {
         let (min, max) = sort_limits(pivot.angle_min, pivot.angle_max);
         Self {
+            axis: pivot,
+            plate: None,
             seg: pivot_segment(&pivot),
             height: pivot.height,
             angle: 0.0f32.clamp(min, max),

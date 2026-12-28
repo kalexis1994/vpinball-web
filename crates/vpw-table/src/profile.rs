@@ -1,15 +1,159 @@
-//! VPX stores PHPR in GameStg/GameData. vpin 0.27 skips that field.
-//! Read just the BIFF headers from a borrowed buffer until vpin exposes it.
+//! Recover PHPR from GameData and HISC from gate streams until vpin exposes
+//! both fields. Apply clearance changes only during explicit profile conversion.
 use crate::geometry::{self, Scene};
 use std::io::{self, Cursor, Read, Seek, SeekFrom};
 use vpin::vpx::VPX;
 use vpw_physics::PhysicsProfile;
 
 pub fn read_for_play(bytes: &[u8]) -> io::Result<(VPX, Scene)> {
-    let vpx = vpin::vpx::from_bytes(bytes)?;
-    let mut scene = geometry::extract(&vpx);
-    scene.physics.profile = physics_profile(bytes);
+    let (vpx, scene, _) = read_with_profile(bytes, None)?;
     Ok((vpx, scene))
+}
+
+/// Load a table with an optional profile override. Only conversion from a
+/// legacy file applies the VPX migration wizard's gate clearance correction.
+pub fn read_with_profile(
+    bytes: &[u8],
+    requested: Option<PhysicsProfile>,
+) -> io::Result<(VPX, Scene, PhysicsProfile)> {
+    let mut vpx = vpin::vpx::from_bytes(bytes)?;
+    let original = physics_profile(bytes);
+    let active = requested.unwrap_or(original);
+    let depths = gate_depths(&vpx, bytes);
+    if original == PhysicsProfile::V10_8 && active == PhysicsProfile::V10_9 {
+        for index in 0..vpx.gameitems.len() {
+            use vpin::vpx::gameitem::GameItemEnum;
+            let GameItemEnum::Gate(gate) = &vpx.gameitems[index] else {
+                continue;
+            };
+            let depth = depths.get(&index).copied();
+            let rise = ramp_lip_rise(&vpx, gate, depth);
+            if let GameItemEnum::Gate(gate) = &mut vpx.gameitems[index] {
+                raise_low_gate(gate, depth, rise);
+            }
+        }
+    }
+    let mut scene = geometry::extract_with_gate_depths(&vpx, depths);
+    scene.physics.profile = active;
+    Ok((vpx, scene, original))
+}
+
+/// A legacy ramp can end under the open leaf, higher than the surface at
+/// the axle center. Reserve clearance over that lip during conversion only.
+fn ramp_lip_rise(vpx: &VPX, gate: &vpin::vpx::gameitem::gate::Gate, depth: Option<f32>) -> f32 {
+    use vpin::vpx::gameitem::GameItemEnum;
+    use vpw_math::Vec2;
+    if gate.surface.is_empty() {
+        return 0.0;
+    }
+    let Some(ramp) = vpx.gameitems.iter().find_map(|item| match item {
+        GameItemEnum::Ramp(ramp) if ramp.name.eq_ignore_ascii_case(&gate.surface) => Some(ramp),
+        _ => None,
+    }) else {
+        return 0.0;
+    };
+    let points = crate::dragpoint::from_vpin(&ramp.drag_points);
+    let (Some(start), Some(end)) = (points.first(), points.last()) else {
+        return 0.0;
+    };
+    let base = crate::builtin::ramp_surface_height(ramp, gate.center.x, gate.center.y);
+    let (sin, cos) = gate.rotation.to_radians().sin_cos();
+    let (half_span, reference, _) = gate_style(gate).dimensions();
+    let reach = depth.unwrap_or(reference * gate.length);
+    let mut rise = 0.0f32;
+    for (point, height) in [(start, ramp.height_bottom), (end, ramp.height_top)] {
+        let offset = point.pos.truncate() - Vec2::new(gate.center.x, gate.center.y);
+        let across = offset.dot(Vec2::new(-sin, cos));
+        if offset.dot(Vec2::new(cos, sin)).abs() <= half_span * gate.length
+            && across.abs() <= reach
+            && (gate.two_way || across <= 0.0)
+        {
+            rise = rise.max(height - base);
+        }
+    }
+    rise
+}
+
+/// PhysicsProfileMigration::GateClearanceHeight also covers invisible gates.
+/// Raise the axle only if the resting leaf will still intersect a standard ball.
+fn raise_low_gate(gate: &mut vpin::vpx::gameitem::gate::Gate, depth: Option<f32>, rise: f32) {
+    const DIAMETER: f32 = 50.0;
+    let (_, reference, thickness) = gate_style(gate).dimensions();
+    // A visible, bare wire may sit immediately under a second playfield.
+    // Raising it for a nonexistent bracket would block the lane above.
+    // Preserve the wizard's mounting allowance for hidden logic gates.
+    let below = if gate.is_visible && !gate.show_bracket {
+        thickness * gate.length
+    } else {
+        0.050 * gate.length
+    };
+    if gate.height - below >= DIAMETER + rise || gate.height + 0.088 * gate.length <= 0.0 {
+        return;
+    }
+    let raised = ((DIAMETER + rise + below + 1.0) * 10.0).ceil() / 10.0;
+    let hanging = depth.unwrap_or(reference * gate.length);
+    let rest = gate.angle_min.min(gate.angle_max);
+    if raised - hanging * rest.cos() - thickness * gate.length < DIAMETER {
+        gate.height = raised;
+    }
+}
+
+pub(crate) fn gate_style(gate: &vpin::vpx::gameitem::gate::Gate) -> vpw_physics::parts::GateStyle {
+    use vpin::vpx::gameitem::gate::GateType;
+    use vpw_physics::parts::GateStyle;
+    match gate.gate_type {
+        Some(GateType::WireRectangle) => GateStyle::Rectangle,
+        Some(GateType::Plate) => GateStyle::Plate,
+        Some(GateType::LongPlate) => GateStyle::LongPlate,
+        _ => GateStyle::Wire,
+    }
+}
+
+/// vpin 0.27 retains HGTH (axle offset) but skips HISC (physical depth).
+/// Keep the extra dimensions keyed by game item index, including hidden gates.
+fn gate_depths(vpx: &VPX, bytes: &[u8]) -> std::collections::BTreeMap<usize, f32> {
+    let mut depths = std::collections::BTreeMap::new();
+    if let Ok(mut file) = cfb::CompoundFile::open(Cursor::new(bytes)) {
+        for (index, item) in vpx.gameitems.iter().enumerate() {
+            if matches!(item, vpin::vpx::gameitem::GameItemEnum::Gate(_))
+                && let Ok(stream) = file.open_stream(format!("/GameStg/GameItem{index}"))
+                && let Ok(Some(depth)) = read_gate_depth(stream)
+            {
+                depths.insert(index, depth);
+            }
+        }
+    }
+    depths
+}
+
+pub fn extract_for_play(vpx: &VPX, bytes: &[u8]) -> Scene {
+    let mut scene = geometry::extract_with_gate_depths(vpx, gate_depths(vpx, bytes));
+    scene.physics.profile = physics_profile(bytes);
+    scene
+}
+
+fn read_gate_depth(mut stream: impl Read + Seek) -> io::Result<Option<f32>> {
+    stream.seek(SeekFrom::Start(4))?; // game item type
+    loop {
+        let mut header = [0; 8];
+        stream.read_exact(&mut header)?;
+        let size = u32::from_le_bytes(header[..4].try_into().unwrap());
+        let Some(payload) = size.checked_sub(4) else {
+            return Ok(None);
+        };
+        match &header[4..] {
+            b"HISC" if payload == 4 => {
+                let mut value = [0; 4];
+                stream.read_exact(&mut value)?;
+                let depth = f32::from_le_bytes(value);
+                return Ok((depth.is_finite() && depth >= 0.0).then_some(depth));
+            }
+            b"ENDB" => return Ok(None),
+            _ => {
+                stream.seek(SeekFrom::Current(payload.into()))?;
+            }
+        }
+    }
 }
 
 /// VPX loads pre-profile tables and unknown identifiers with the 10.8 rules.
@@ -63,6 +207,43 @@ mod tests {
     use super::*;
     use std::io::Write;
 
+    #[test]
+    fn gate_depth_is_independent_of_the_pivot_height() {
+        let mut data = 10u32.to_le_bytes().to_vec();
+        for (tag, number) in [(b"HGTH", 50.0f32), (b"HISC", 28.5)] {
+            data.extend(8u32.to_le_bytes());
+            data.extend(tag);
+            data.extend(number.to_le_bytes());
+        }
+        assert_eq!(read_gate_depth(Cursor::new(&data)).unwrap(), Some(28.5));
+        data.pop();
+        assert!(read_gate_depth(Cursor::new(&data)).is_err());
+    }
+
+    #[test]
+    fn gate_conversion_preserves_rest_contact_and_clears_the_ball() {
+        let mut gate = vpin::vpx::gameitem::gate::Gate {
+            length: 90.0,
+            height: 50.0,
+            angle_min: 0.0,
+            angle_max: 1.57,
+            ..Default::default()
+        };
+        raise_low_gate(&mut gate, None, 0.0);
+        assert_eq!(gate.height, 55.5);
+        gate.height = 50.0;
+        raise_low_gate(&mut gate, Some(3.0), 0.0);
+        assert_eq!(gate.height, 50.0);
+        raise_low_gate(&mut gate, None, 10.0);
+        assert_eq!(gate.height, 65.5);
+        gate.is_visible = true;
+        gate.show_bracket = false;
+        gate.height = 50.0;
+        gate.gate_type = Some(vpin::vpx::gameitem::gate::GateType::WireW);
+        raise_low_gate(&mut gate, None, 0.0);
+        assert_eq!(gate.height, 51.6);
+    }
+
     fn record(value: i32) -> Vec<u8> {
         [8u32.to_le_bytes(), *b"PHPR", value.to_le_bytes()].concat()
     }
@@ -90,6 +271,60 @@ mod tests {
                 PhysicsProfile::V10_8
             );
         }
+    }
+
+    #[test]
+    fn loading_an_explicit_depth_preserves_the_authored_axle_and_mesh_scale() {
+        use vpin::vpx::gameitem::{
+            GameItemEnum,
+            gate::{Gate, GateType},
+        };
+        use vpw_physics::engine::Shape;
+        let mut table = VPX::default();
+        table.add_game_item(GameItemEnum::Gate(Gate {
+            name: "TestGate".into(),
+            height: 50.0,
+            length: 100.0,
+            gate_type: Some(GateType::Plate),
+            angle_min: 0.0,
+            angle_max: 1.57,
+            ..Default::default()
+        }));
+        let bytes = vpin::vpx::to_bytes(&table).unwrap();
+        let mut file = cfb::CompoundFile::open(Cursor::new(bytes)).unwrap();
+        for (name, tag, payload, offset) in [
+            ("GameStg/GameData", b"PHPR", 1u32.to_le_bytes(), 0),
+            ("GameStg/GameItem0", b"HISC", 17.5f32.to_le_bytes(), 4),
+        ] {
+            let mut data = Vec::new();
+            file.open_stream(name)
+                .unwrap()
+                .read_to_end(&mut data)
+                .unwrap();
+            let mut stream = file.create_stream(name).unwrap();
+            stream.write_all(&data[..offset]).unwrap();
+            stream.write_all(&8u32.to_le_bytes()).unwrap();
+            stream.write_all(tag).unwrap();
+            stream.write_all(&payload).unwrap();
+            stream.write_all(&data[offset..]).unwrap();
+        }
+        let bytes = file.into_inner().into_inner();
+        let (vpx, scene, _) = read_with_profile(&bytes, Some(PhysicsProfile::V10_9)).unwrap();
+        assert_eq!(scene.gate_depths.get(&0), Some(&17.5));
+        let GameItemEnum::Gate(gate) = &vpx.gameitems[0] else {
+            panic!("gate expected")
+        };
+        assert_eq!(gate.height, 50.0);
+        let scale = crate::builtin::gate_scale(gate, scene.gate_depths.get(&0).copied());
+        assert!((scale.z_axis.z - 50.0).abs() < 0.001);
+        let collision =
+            crate::physics::build_with_gate_depths(&vpx, scene.physics.profile, &scene.gate_depths);
+        assert!(
+            collision
+                .shapes
+                .iter()
+                .any(|s| matches!(s,Shape::Gate(leaf) if (leaf.seg.z_low-32.0).abs()<0.001))
+        );
     }
 
     #[test]

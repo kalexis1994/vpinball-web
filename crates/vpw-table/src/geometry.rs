@@ -512,6 +512,8 @@ impl Default for AuthoredView {
 /// Everything drawable in a table.
 #[derive(Debug, Clone)]
 pub struct Scene {
+    /// Explicit gate leaf depths, indexed in VPX game item order.
+    pub gate_depths: std::collections::BTreeMap<usize, f32>,
     /// The camera its author set up for a desktop. See [`AuthoredView`].
     pub view: AuthoredView,
     /// And the one they set up for a cabinet: a long lens low down, looking
@@ -838,6 +840,13 @@ use vpin::vpx::gameitem::primitive::Primitive;
 
 /// Builds the drawable scene of an already parsed table.
 pub fn extract(vpx: &VPX) -> Scene {
+    extract_with_gate_depths(vpx, Default::default())
+}
+
+pub(crate) fn extract_with_gate_depths(
+    vpx: &VPX,
+    gate_depths: std::collections::BTreeMap<usize, f32>,
+) -> Scene {
     let g = &vpx.gamedata;
     let playfield = Bounds {
         min: Vec3::new(g.left, g.top, 0.0),
@@ -859,7 +868,7 @@ pub fn extract(vpx: &VPX) -> Scene {
         meshes.push(playfield_quad(playfield, &g.image, &g.playfield_material));
     }
 
-    for item in &vpx.gameitems {
+    for (index, item) in vpx.gameitems.iter().enumerate() {
         // Neither walls nor rubbers ship a mesh: they are generated from their
         // control points.
         if let GameItemEnum::Wall(w) = item {
@@ -886,8 +895,9 @@ pub fn extract(vpx: &VPX) -> Scene {
             }
             GameItemEnum::HitTarget(t) => meshes.extend(crate::builtin::hit_target(t)),
             GameItemEnum::Gate(g) => {
-                meshes.extend(crate::builtin::gate(
+                meshes.extend(crate::builtin::gate_with_depth(
                     g,
+                    gate_depths.get(&index).copied(),
                     surface_height(&g.surface, g.center.x, g.center.y),
                 ));
             }
@@ -1088,6 +1098,7 @@ pub fn extract(vpx: &VPX) -> Scene {
     // [`crate::backdrop`].
     let score_windows = crate::backdrop::score_windows(vpx, &images, &backdrop_image);
     Scene {
+        gate_depths,
         view: AuthoredView {
             // A file that never wrote a field leaves a zero there, and zero is
             // not a camera: an inclination of zero looks along the playfield

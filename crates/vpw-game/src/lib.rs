@@ -428,7 +428,11 @@ impl Game {
                 )
             })
             .collect();
-        let collision = vpw_table::physics::build_for_profile(vpx, scene.physics.profile);
+        let collision = vpw_table::physics::build_with_gate_depths(
+            vpx,
+            scene.physics.profile,
+            &scene.gate_depths,
+        );
 
         // The table's own slope and its own gravity, not the maximum and a
         // constant. See `vpw_table::geometry::TablePhysics`: a table gives a
@@ -1126,6 +1130,27 @@ impl Game {
                         Crossing::Exited => UNHIT,
                     };
                     self.fire(&name, suffix, ids.get(ball).copied());
+                }
+                Event::Spin { shape } => {
+                    if let Some(item) = self.state.items.by_shape(shape) {
+                        self.fire(&item.name, SPIN, None);
+                    }
+                }
+                Event::Limit { shape, end, speed } => {
+                    if let Some(item) = self.state.items.by_shape(shape) {
+                        let suffix = if end { "EOS" } else { "BOS" };
+                        let handler = format!("{}_{suffix}", item.name);
+                        if self.script.procedure_arity(&handler).is_some() {
+                            self.fired.set(self.fired.get() + 1);
+                            if let Err(error) = self.call_as(
+                                &handler,
+                                self.state.items.get(&item.name),
+                                &[Value::Double(speed.into())],
+                            ) {
+                                log::error!("{handler} {error}");
+                            }
+                        }
+                    }
                 }
                 Event::Hit { shape, ball, speed } => {
                     let Some(item) = self.state.items.by_shape(shape) else {

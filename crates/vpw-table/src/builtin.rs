@@ -300,10 +300,25 @@ pub fn hit_target(t: &vpin::vpx::gameitem::hittarget::HitTarget) -> Option<Mesh>
     )
 }
 
+pub(crate) fn gate_scale(g: &vpin::vpx::gameitem::gate::Gate, depth: Option<f32>) -> Mat4 {
+    let scale_z = depth.map_or(g.length, |d| {
+        d / crate::profile::gate_style(g).dimensions().1
+    });
+    Mat4::from_scale(Vec3::new(g.length, g.length, scale_z))
+}
+
 /// Gate: the wire plus, if it is there, the bracket.
 ///
 /// The length scales the mesh in the plane; the height raises it.
 pub fn gate(g: &vpin::vpx::gameitem::gate::Gate, base_z: f32) -> Vec<Mesh> {
+    gate_with_depth(g, None, base_z)
+}
+
+pub(crate) fn gate_with_depth(
+    g: &vpin::vpx::gameitem::gate::Gate,
+    depth: Option<f32>,
+    base_z: f32,
+) -> Vec<Mesh> {
     if !g.is_visible {
         return Vec::new();
     }
@@ -319,14 +334,15 @@ pub fn gate(g: &vpin::vpx::gameitem::gate::Gate, base_z: f32) -> Vec<Mesh> {
         GateType::Unknown(_) => "gateWire",
     };
 
-    let transform = Mat4::from_translation(Vec3::new(g.center.x, g.center.y, g.height + base_z))
-        * Mat4::from_rotation_z(g.rotation.to_radians())
-        * Mat4::from_scale(Vec3::splat(g.length));
+    let pivot = Mat4::from_translation(Vec3::new(g.center.x, g.center.y, g.height + base_z))
+        * Mat4::from_rotation_z(g.rotation.to_radians());
+    let transform = pivot * Mat4::from_scale(Vec3::splat(g.length));
+    let leaf = pivot * gate_scale(g, depth);
 
     let mut meshes: Vec<Mesh> = place(
         mesh,
         g.name.clone(),
-        transform,
+        leaf,
         g.material.clone(),
         String::new(),
         MeshKind::Builtin,

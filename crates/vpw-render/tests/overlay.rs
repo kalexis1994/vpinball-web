@@ -88,6 +88,7 @@ fn scene(window: [f32; 4]) -> Scene {
         disable_lighting: 0.0,
     };
     Scene {
+        gate_depths: Default::default(),
         view: vpw_table::geometry::AuthoredView::default(),
         cabinet: vpw_table::geometry::AuthoredView::default(),
         built_head: false,

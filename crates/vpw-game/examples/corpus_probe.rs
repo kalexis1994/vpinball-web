@@ -463,10 +463,9 @@ fn probe(
 ) -> Result<Value, String> {
     eprintln!("parse");
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let (vpx, mut scene) = vpw_table::read_for_play(&bytes).map_err(|e| e.to_string())?;
+    let (vpx, mut scene, file_profile) =
+        vpw_table::read_with_profile(&bytes, override_profile).map_err(|e| e.to_string())?;
     drop(bytes);
-    let file_profile = scene.physics.profile;
-    scene.physics.profile = override_profile.unwrap_or(file_profile);
     let script = &vpx.gamedata.code.string;
     let rom = vpw_table::rom::detect(script);
     let rom_file = rom.zip_file_name();

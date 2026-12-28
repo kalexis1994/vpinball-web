@@ -47,11 +47,10 @@ pub(super) fn play(
 ) -> Result<Value, String> {
     let start = Instant::now();
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let (table, mut scene) = vpw_table::read_for_play(&bytes).map_err(|e| e.to_string())?;
+    let (table, mut scene, original) =
+        vpw_table::read_with_profile(&bytes, profile).map_err(|e| e.to_string())?;
     drop(bytes);
-    let original = scene.physics.profile;
     let mid_y = (table.gamedata.top + table.gamedata.bottom) * 0.5;
-    scene.physics.profile = profile.unwrap_or(original);
     let resources = Resources::new(Rc::new(LibraryDir(scripts))).with_roms(dirs.clone());
     let mut game = Game::load(&table, &mut scene, resources).map_err(|e| e.to_string())?;
     drop(scene);

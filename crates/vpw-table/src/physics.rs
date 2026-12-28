@@ -7,6 +7,7 @@
 //!
 //! This module builds the second one. Port of each piece's `PhysicSetup`.
 
+mod gate_bracket;
 use crate::builtin::surface_height;
 use crate::dragpoint;
 use vpin::vpx::VPX;
@@ -150,6 +151,14 @@ pub fn build_with_owners(vpx: &VPX) -> Collision {
 
 /// Use the same profile as the engine. The parsed VPX alone lacks PHPR.
 pub fn build_for_profile(vpx: &VPX, profile: PhysicsProfile) -> Collision {
+    build_with_gate_depths(vpx, profile, &Default::default())
+}
+
+pub fn build_with_gate_depths(
+    vpx: &VPX,
+    profile: PhysicsProfile,
+    depths: &std::collections::BTreeMap<usize, f32>,
+) -> Collision {
     let g = &vpx.gamedata;
     let mut shapes = Vec::new();
 
@@ -235,8 +244,10 @@ pub fn build_for_profile(vpx: &VPX, profile: PhysicsProfile) -> Collision {
             GameItemEnum::Rubber(r) => rubber(r, vpx, &mut shapes),
             GameItemEnum::Bumper(b) => bumper(b, vpx, &mut shapes),
             GameItemEnum::Kicker(k) => kicker(k, vpx, &mut shapes),
-            GameItemEnum::Gate(g) => gate(g, vpx, &mut shapes),
-            GameItemEnum::Spinner(sp) => spinner(sp, vpx, &mut shapes),
+            GameItemEnum::Gate(g) => {
+                gate(g, vpx, profile, depths.get(&index).copied(), &mut shapes)
+            }
+            GameItemEnum::Spinner(sp) => spinner(sp, vpx, profile, &mut shapes),
             GameItemEnum::Flipper(f) => flipper(f, vpx, &mut shapes),
             GameItemEnum::Plunger(p) => plunger(p, vpx, &mut shapes),
             GameItemEnum::HitTarget(t) => hit_target(t, vpx, &mut shapes),
@@ -610,34 +621,24 @@ fn kicker(k: &vpin::vpx::gameitem::kicker::Kicker, vpx: &VPX, out: &mut Vec<Shap
     ));
 }
 
-/// A gate (`Gate::PhysicSetup`, `gate.cpp:291`).
-///
-/// The gate itself lets things through: the ball crosses it and only makes it
-/// swing. What stops it from coming back the way it came, when the gate is
-/// **one-way**, is a separate rigid segment at the height of a ball. Without it
-/// a one-way gate would not stop anything.
-///
-/// And if it has a bracket, two finite posts at the ends: the ball can hit them
-/// if the frame ends up low enough.
-///
-/// The gate's angles come in **radians** in the `.vpx` (the spinner's come in
-/// degrees; it is an asymmetry of the format, not an oversight).
-fn gate(g: &vpin::vpx::gameitem::gate::Gate, vpx: &VPX, out: &mut Vec<Shape>) {
-    // A gate that is not collidable still **exists**, and building nothing for
-    // it was wrong twice over. `Gate::PhysicSetup` (`gate.cpp:322-333`) always
-    // creates the leaf and, on a one-way gate, the blocking segment beside it;
-    // the flag only ends up on the leaf, as `m_phitgate->m_enabled =
-    // m_d.m_collidable`. A script that later writes `Collidable = True` — or
-    // `Open = False`, which restores the leaf to that same value — has
-    // something to switch back on. Skipping the build left it with nothing, and
-    // left the drawing code, which pairs meshes with shapes by order, one short
-    // for every gate after it.
+/// Gate::PhysicSetup. The VPX stores gate angles in radians and spinner angles in degrees.
+/// 10.8 uses two posts and a separate blocking line. The 10.9 leaf owns its
+/// angle-dependent stop, while the bracket remains fixed to the table.
+fn gate(
+    g: &vpin::vpx::gameitem::gate::Gate,
+    vpx: &VPX,
+    profile: PhysicsProfile,
+    depth: Option<f32>,
+    out: &mut Vec<Shape>,
+) {
+    // Build every leaf in file order, including decorative gates. Scripts can
+    // enable them after loading and animation pairs the meshes by order.
     let base_z = surface_height(&vpx.gameitems, &g.surface, g.center.x, g.center.y);
     let (sn, cs) = g.rotation.to_radians().sin_cos();
     let half = g.length * 0.5;
     let center = Vec2::new(g.center.x, g.center.y);
 
-    if !g.two_way {
+    if profile == PhysicsProfile::V10_8 && !g.two_way {
         let tip = Vec2::new(cs * (half + PHYS_SKIN), sn * (half + PHYS_SKIN));
         out.push(Shape::Line(LineSeg::new(
             center + tip,
@@ -667,16 +668,25 @@ fn gate(g: &vpin::vpx::gameitem::gate::Gate, vpx: &VPX, out: &mut Vec<Shape>) {
         g.gravity_factor.unwrap_or(0.25),
         g.two_way,
     );
-    // The file's `GCOL`. It is kept beside `enabled` rather than folded into it
-    // because `Open = False` puts the leaf back to *this* and not to whatever a
-    // script last wrote (`gate.cpp:753`). Note that the blocking segment above
-    // is left switched on either way: the original never gives it the flag at
-    // build time, only `put_Collidable` and `put_Open` ever touch it. It is a
-    // strange asymmetry to copy, and copying it is the point — a table that
-    // ships a non-collidable one-way gate is relying on the ball still not
-    // getting back through it.
+    // Closing restores the file's GCOL flag. Only the legacy blocking line
+    // starts active independently of the leaf.
     leaf.collidable = g.is_collidable;
     leaf.enabled = g.is_collidable;
+    leaf.leaf_depth = depth;
+    if profile == PhysicsProfile::V10_9 {
+        let material = material(
+            vpx,
+            Some(&g.material),
+            Some(true),
+            (g.elasticity, 0.0, g.friction, 0.0),
+        );
+        leaf.configure_leaf(crate::profile::gate_style(g), depth, material);
+        out.push(Shape::Gate(leaf));
+        if g.show_bracket && g.is_visible {
+            gate_bracket::add_bracket(g, base_z, material, out);
+        }
+        return;
+    }
     out.push(Shape::Gate(leaf));
 
     if g.show_bracket {
@@ -701,11 +711,16 @@ fn gate(g: &vpin::vpx::gameitem::gate::Gate, vpx: &VPX, out: &mut Vec<Shape>) {
 /// floor.
 ///
 /// Its angles come in **degrees**, the other way around from the gate's.
-fn spinner(sp: &vpin::vpx::gameitem::spinner::Spinner, vpx: &VPX, out: &mut Vec<Shape>) {
+fn spinner(
+    sp: &vpin::vpx::gameitem::spinner::Spinner,
+    vpx: &VPX,
+    profile: PhysicsProfile,
+    out: &mut Vec<Shape>,
+) {
     let base_z = surface_height(&vpx.gameitems, &sp.surface, sp.center.x, sp.center.y);
     let center = Vec2::new(sp.center.x, sp.center.y);
 
-    out.push(Shape::Spinner(Spinner::new(
+    let mut spinner = Spinner::new(
         PivotAxis {
             center,
             length: sp.length,
@@ -717,7 +732,9 @@ fn spinner(sp: &vpin::vpx::gameitem::spinner::Spinner, vpx: &VPX, out: &mut Vec<
             damping: sp.damping,
         },
         sp.elasticity,
-    )));
+    );
+    spinner.set_profile(profile);
+    out.push(Shape::Spinner(spinner));
 
     if sp.show_bracket {
         // The extra 0.1875 leaves the posts outside the plate.
@@ -1699,9 +1716,75 @@ mod part_tests {
         }
     }
 
+    #[test]
+    fn modern_bracket_has_two_sided_plates_only_when_visible() {
+        let mut g = a_gate();
+        g.is_visible = true;
+        g.is_collidable = false;
+        let mut shapes = Vec::new();
+        gate(&g, &blank_table(), PhysicsProfile::V10_9, None, &mut shapes);
+        assert_eq!(shapes.len(), 41);
+        assert!(matches!(&shapes[0], Shape::Gate(leaf) if !leaf.enabled));
+        assert_eq!(
+            shapes
+                .iter()
+                .filter(|s| matches!(s, Shape::Triangle(_)))
+                .count(),
+            8
+        );
+        assert_eq!(
+            shapes
+                .iter()
+                .filter(|s| matches!(s, Shape::Point(_)))
+                .count(),
+            16
+        );
+        assert_eq!(
+            shapes
+                .iter()
+                .filter(|s| matches!(s, Shape::Line3D(_)))
+                .count(),
+            8
+        );
+        assert_eq!(
+            shapes
+                .iter()
+                .filter(|s| matches!(s, Shape::LineZ(_)))
+                .count(),
+            8
+        );
+        g.is_visible = false;
+        shapes.clear();
+        gate(&g, &blank_table(), PhysicsProfile::V10_9, None, &mut shapes);
+        assert!(matches!(shapes.as_slice(), [Shape::Gate(_)]));
+    }
+
+    #[test]
+    fn modern_leaf_matches_the_four_vpx_gate_meshes() {
+        use vpin::vpx::gameitem::gate::GateType;
+        let mut g = a_gate();
+        g.show_bracket = false;
+        g.length = 100.0;
+        for (style, span, reach) in [
+            (GateType::WireW, 48.0, 35.8),
+            (GateType::WireRectangle, 43.2, 34.6),
+            (GateType::Plate, 47.2, 35.5),
+            (GateType::LongPlate, 32.2, 49.5),
+        ] {
+            g.gate_type = Some(style);
+            let mut shapes = Vec::new();
+            gate(&g, &blank_table(), PhysicsProfile::V10_9, None, &mut shapes);
+            let Shape::Gate(leaf) = &shapes[0] else {
+                unreachable!()
+            };
+            assert!((leaf.seg.length - span).abs() < 0.001);
+            assert!((g.height - leaf.seg.z_low - reach).abs() < 0.001);
+        }
+    }
+
     fn built(g: &vpin::vpx::gameitem::gate::Gate) -> Vec<Shape> {
         let mut out = Vec::new();
-        gate(g, &blank_table(), &mut out);
+        gate(g, &blank_table(), PhysicsProfile::V10_8, None, &mut out);
         out
     }
 

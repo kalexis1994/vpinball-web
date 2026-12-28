@@ -45,6 +45,7 @@ pub struct LineSeg {
     pub z_high: f32,
     pub material: Material,
     has_wall_edges: bool,
+    ball_tolerance: bool,
 }
 
 impl LineSeg {
@@ -73,6 +74,7 @@ impl LineSeg {
             z_high,
             material,
             has_wall_edges: false,
+            ball_tolerance: false,
         }
     }
 
@@ -81,6 +83,28 @@ impl LineSeg {
     pub fn with_wall_edges(mut self) -> Self {
         self.has_wall_edges = true;
         self
+    }
+
+    pub(crate) fn with_ball_tolerance(mut self) -> Self {
+        self.ball_tolerance = true;
+        self
+    }
+
+    fn outside_ends(&self, distance: f32, radius: f32) -> bool {
+        let tolerance = if self.ball_tolerance {
+            radius
+        } else {
+            C_TOL_ENDPNTS
+        };
+        distance < -tolerance || distance > self.length + tolerance
+    }
+
+    fn height_tolerance(&self, radius: f32) -> f32 {
+        if self.ball_tolerance {
+            radius
+        } else {
+            radius * 0.5
+        }
     }
 
     pub fn bbox(&self) -> Aabb {
@@ -136,7 +160,7 @@ impl LineSeg {
         let btd = (ball.pos.x - self.v1.x) * self.normal.y
             - (ball.pos.y - self.v1.y) * self.normal.x
             + btv * hittime;
-        if btd < -C_TOL_ENDPNTS || btd > self.length + C_TOL_ENDPNTS {
+        if self.outside_ends(btd, ball.radius) {
             return None;
         }
 
@@ -147,11 +171,15 @@ impl LineSeg {
         // the ball against the opposite rim. Beyond a covered face, let
         // HitLine3D compute the time and the inclined normal of the edge.
         let exact = self.has_wall_edges && ball.physics_profile == PhysicsProfile::V10_9;
-        let above = if exact { 0.0 } else { ball.radius * 0.5 };
+        let above = if exact {
+            0.0
+        } else {
+            self.height_tolerance(ball.radius)
+        };
         let below = if exact && self.z_low != 0.0 {
             0.0
         } else {
-            ball.radius * 0.5
+            self.height_tolerance(ball.radius)
         };
         if hitz + below < self.z_low || hitz - above > self.z_high {
             return None;
@@ -223,12 +251,13 @@ impl LineSeg {
         let btd = (ball.pos.x - self.v1.x) * self.normal.y
             - (ball.pos.y - self.v1.y) * self.normal.x
             + btv * hittime;
-        if btd < -C_TOL_ENDPNTS || btd > self.length + C_TOL_ENDPNTS {
+        if self.outside_ends(btd, ball.radius) {
             return None;
         }
 
         let hitz = ball.pos.z + ball.vel.z * hittime;
-        if hitz + ball.radius * 0.5 < self.z_low || hitz - ball.radius * 0.5 > self.z_high {
+        let margin = self.height_tolerance(ball.radius);
+        if hitz + margin < self.z_low || hitz - margin > self.z_high {
             return None;
         }
 

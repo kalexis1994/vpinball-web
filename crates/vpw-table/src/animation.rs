@@ -374,11 +374,16 @@ fn gates(vpx: &VPX, shapes: &[Shape], out: &mut Vec<AnimatedPart>) {
     for (g, &shape) in items.zip(&shape_indices) {
         // The bracket does not move: the static scene draws it. What gets
         // animated is the wire, which is the first mesh `builtin` produces.
-        let Some(mesh) =
-            crate::builtin::gate(g, surface_height(vpx, &g.surface, g.center.x, g.center.y))
-                .into_iter()
-                .next()
-        else {
+        let Shape::Gate(leaf) = &shapes[shape] else {
+            continue;
+        };
+        let Some(mesh) = crate::builtin::gate_with_depth(
+            g,
+            leaf.leaf_depth,
+            surface_height(vpx, &g.surface, g.center.x, g.center.y),
+        )
+        .into_iter()
+        .next() else {
             continue;
         };
         let base = Mat4::from_translation(Vec3::new(
@@ -386,7 +391,7 @@ fn gates(vpx: &VPX, shapes: &[Shape], out: &mut Vec<AnimatedPart>) {
             g.center.y,
             g.height + surface_height(vpx, &g.surface, g.center.x, g.center.y),
         )) * Mat4::from_rotation_z(g.rotation.to_radians());
-        let local = Mat4::from_scale(Vec3::splat(g.length));
+        let local = crate::builtin::gate_scale(g, leaf.leaf_depth);
         out.push(AnimatedPart {
             mesh,
             base,

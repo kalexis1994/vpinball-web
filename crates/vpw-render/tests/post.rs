@@ -115,6 +115,7 @@ fn one_bright_light(intensity: f32, alpha: f32) -> Scene {
     };
 
     Scene {
+        gate_depths: Default::default(),
         view: vpw_table::geometry::AuthoredView::default(),
         cabinet: vpw_table::geometry::AuthoredView::default(),
         built_head: true,

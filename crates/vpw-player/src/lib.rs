@@ -2310,8 +2310,7 @@ pub fn load_table(bytes: &[u8]) -> Result<SceneStats, JsValue> {
     let vpx = vpin::vpx::from_bytes(bytes)
         .map_err(|e| JsValue::from_str(&format!("could not read the .vpx: {e}")))?;
     let t1 = clock_ms();
-    let mut scene = vpw_table::geometry::extract(&vpx);
-    scene.physics.profile = vpw_table::physics_profile(bytes);
+    let mut scene = vpw_table::extract_for_play(&vpx, bytes);
     let t2 = clock_ms();
 
     PLAYER.with(|p| {
