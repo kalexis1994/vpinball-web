@@ -30,7 +30,11 @@ test('graphics presets and individual overrides survive a reload', async ({ page
     await expect(occlusion).toHaveAccessibleName('Ambient occlusion unavailable');
   }
   await button(page, 'HDR exposure 100%').click();
+  await expect(button(page, 'HDR exposure 125%')).toBeVisible();
   await button(page, 'Tone mapping Table').click();
+  // A previous override already deselected Medium. Wait for the worker to
+  // apply the last change before reloading the page and checking persistence.
+  await expect(button(page, 'Tone mapping Reinhard')).toBeVisible();
   await expect(button(page, 'Medium')).toHaveAttribute('aria-pressed', 'false');
   await page.reload();
   await open();
