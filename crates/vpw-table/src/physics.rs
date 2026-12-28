@@ -8,6 +8,8 @@
 //! This module builds the second one. Port of each piece's `PhysicSetup`.
 
 mod gate_bracket;
+mod mesh_reduction;
+mod primitive_rims;
 use crate::builtin::surface_height;
 use crate::dragpoint;
 use vpin::vpx::VPX;
@@ -159,6 +161,21 @@ pub fn build_with_gate_depths(
     profile: PhysicsProfile,
     depths: &std::collections::BTreeMap<usize, f32>,
 ) -> Collision {
+    build_colliders(vpx, profile, depths, false)
+}
+
+/// A running game needs initially disabled meshes for later Collidable writes.
+/// Static queries have no script host to keep these shapes disabled.
+pub fn build_for_game(vpx: &VPX, scene: &crate::geometry::Scene) -> Collision {
+    build_colliders(vpx, scene.physics.profile, &scene.gate_depths, true)
+}
+
+fn build_colliders(
+    vpx: &VPX,
+    profile: PhysicsProfile,
+    depths: &std::collections::BTreeMap<usize, f32>,
+    scripted: bool,
+) -> Collision {
     let g = &vpx.gamedata;
     let mut shapes = Vec::new();
 
@@ -250,8 +267,12 @@ pub fn build_with_gate_depths(
             GameItemEnum::Spinner(sp) => spinner(sp, vpx, profile, &mut shapes),
             GameItemEnum::Flipper(f) => flipper(f, vpx, &mut shapes),
             GameItemEnum::Plunger(p) => plunger(p, vpx, &mut shapes),
-            GameItemEnum::HitTarget(t) => hit_target(t, vpx, &mut shapes),
-            GameItemEnum::Primitive(p) => primitive(p, vpx, &mut shapes),
+            GameItemEnum::HitTarget(t) => hit_target(t, vpx, profile, &mut shapes),
+            GameItemEnum::Primitive(p)
+                if p.is_collidable || (scripted && profile == PhysicsProfile::V10_9) =>
+            {
+                primitive(p, vpx, profile, &mut shapes)
+            }
             _ => {}
         }
         owners.resize(shapes.len(), Some(index));
@@ -1391,7 +1412,12 @@ fn drops(t: &vpin::vpx::gameitem::hittarget::TargetType) -> bool {
 /// off it without knocking it down. In legacy mode the plane is not built and
 /// the mesh reports hits itself, which is what tables written before the plane
 /// existed expect.
-fn hit_target(t: &vpin::vpx::gameitem::hittarget::HitTarget, vpx: &VPX, out: &mut Vec<Shape>) {
+fn hit_target(
+    t: &vpin::vpx::gameitem::hittarget::HitTarget,
+    vpx: &VPX,
+    profile: PhysicsProfile,
+    out: &mut Vec<Shape>,
+) {
     let Some(mesh) = crate::builtin::target_collision_mesh(t) else {
         return;
     };
@@ -1403,7 +1429,7 @@ fn hit_target(t: &vpin::vpx::gameitem::hittarget::HitTarget, vpx: &VPX, out: &mu
         (t.elasticity, t.elasticity_falloff, t.friction, t.scatter),
     );
 
-    push_mesh(&mesh.0, &mesh.1, &material, out);
+    push_mesh(&mesh.0, &mesh.1, &material, profile, out);
 
     if drops(&t.target_type) && !t.is_legacy {
         let offset = hit_plane_offset(&t.target_type);
@@ -1412,7 +1438,13 @@ fn hit_target(t: &vpin::vpx::gameitem::hittarget::HitTarget, vpx: &VPX, out: &mu
             .iter()
             .map(|v| transform.transform_point3(Vec3::new(v[0], v[1] + offset, v[2])))
             .collect();
-        push_mesh(&verts, &DROP_TARGET_HIT_PLANE_INDICES, &material, out);
+        push_mesh(
+            &verts,
+            &DROP_TARGET_HIT_PLANE_INDICES,
+            &material,
+            profile,
+            out,
+        );
     }
 }
 
@@ -1423,7 +1455,13 @@ fn hit_target(t: &vpin::vpx::gameitem::hittarget::HitTarget, vpx: &VPX, out: &mu
 /// built so a shared one is not added twice; the same reasoning applies to the
 /// vertices, which the original handles by walking the vertex list rather than
 /// the index list.
-fn push_mesh(verts: &[Vec3], indices: &[usize], material: &PhysMaterial, out: &mut Vec<Shape>) {
+fn push_mesh(
+    verts: &[Vec3],
+    indices: &[usize],
+    material: &PhysMaterial,
+    profile: PhysicsProfile,
+    out: &mut Vec<Shape>,
+) {
     let mut edges: std::collections::HashSet<(usize, usize)> = std::collections::HashSet::new();
 
     for tri in indices.as_chunks::<3>().0 {
@@ -1432,15 +1470,23 @@ fn push_mesh(verts: &[Vec3], indices: &[usize], material: &PhysMaterial, out: &m
         let (Some(&v1), Some(&v2)) = (verts.get(i1), verts.get(i2)) else {
             continue;
         };
-        // The renderer's winding; `HitTriangle` wants the other one and does
-        // the swap itself.
-        if let Some(t) = HitTriangle::from_render_order(v0, v1, v2, *material) {
+        // VPX reverses the renderer's winding and discards thin faces in
+        // 10.9. Their edges and points still take part in collision.
+        if let Some(t) = HitTriangle::for_profile([v0, v2, v1], *material, profile) {
             out.push(Shape::Triangle(t));
         }
         for (a, b) in [(i0, i1), (i1, i2), (i2, i0)] {
             let key = (a.min(b), a.max(b));
+            // Primitive::AddHitEdge sorts only the lookup key. The first
+            // triangle defines the orientation of the local collision frame.
+            // Keep the old frame in 10.8 for reproducible legacy trajectories.
+            let (a, b) = if profile == PhysicsProfile::V10_9 {
+                (a, b)
+            } else {
+                key
+            };
             if edges.insert(key)
-                && let Some(edge) = HitLine3D::new(verts[key.0], verts[key.1], *material)
+                && let Some(edge) = HitLine3D::new(verts[a], verts[b], *material)
             {
                 out.push(Shape::Line3D(edge));
             }
@@ -1471,17 +1517,15 @@ fn push_mesh(verts: &[Vec3], indices: &[usize], material: &PhysMaterial, out: &m
 /// marked collidable, which is the first thing the original checks
 /// (`primitive.cpp:187`).
 ///
-/// # What is not ported
-///
-/// The original can **simplify** a mesh before colliding with it, running it
-/// through a progressive-mesh reduction down to a vertex count the table asks
-/// for (`primitive.cpp:194`). It only does so above four hundred and twenty
-/// vertices and only when the author has set a reduction factor, and F-14 has
-/// no primitive anywhere near that. Leaving it out means a table that asked for
-/// a simpler collision mesh gets the full one: more accurate than it asked for,
-/// and slower, which is the safe direction to be wrong in.
-fn primitive(p: &vpin::vpx::gameitem::primitive::Primitive, vpx: &VPX, out: &mut Vec<Shape>) {
-    if !p.is_collidable || p.is_toy {
+/// VPX 10.9 reduces the imported collision mesh when requested by the author.
+/// Rendering continues to use the original vertices.
+fn primitive(
+    p: &vpin::vpx::gameitem::primitive::Primitive,
+    vpx: &VPX,
+    profile: PhysicsProfile,
+    out: &mut Vec<Shape>,
+) {
+    if p.is_toy || !in_playfield_space(vpx, p.part_group_name.as_deref()) {
         return;
     }
     // A primitive called `playfield_mesh` *is* the playfield, and takes the
@@ -1506,24 +1550,47 @@ fn primitive(p: &vpin::vpx::gameitem::primitive::Primitive, vpx: &VPX, out: &mut
         for v in &mut verts {
             *v = transform.transform_point3(*v);
         }
-        push_mesh(&verts, &indices, &material, out);
+        push_mesh(&verts, &indices, &material, profile, out);
         return;
     }
     let Some(mesh) = p.read_mesh().ok().flatten() else {
         return;
     };
-    let verts: Vec<Vec3> = mesh
+    let mut verts: Vec<Vec3> = mesh
         .vertices
         .iter()
         .map(|w| transform.transform_point3(Vec3::new(w.vertex.x, w.vertex.y, w.vertex.z)))
         .collect();
-    let indices: Vec<usize> = mesh
+    let mut indices: Vec<usize> = mesh
         .indices
         .iter()
         .flat_map(|f| [f.i0 as usize, f.i1 as usize, f.i2 as usize])
         .collect();
 
-    push_mesh(&verts, &indices, &material, out);
+    if profile == PhysicsProfile::V10_9 {
+        mesh_reduction::reduce(&mut verts, &mut indices, p.collision_reduction_factor);
+        primitive_rims::refine_openings(&mut verts, &mut indices);
+    }
+    push_mesh(&verts, &indices, &material, profile, out);
+}
+
+fn in_playfield_space(vpx: &VPX, group: Option<&str>) -> bool {
+    use vpin::vpx::gameitem::partgroup::SpaceReference;
+    let Some(name) = group.filter(|name| !name.is_empty()) else {
+        return true;
+    };
+    vpx.gameitems
+        .iter()
+        .find_map(|item| match item {
+            GameItemEnum::PartGroup(part) if part.name.eq_ignore_ascii_case(name) => {
+                Some(matches!(
+                    part.space_reference,
+                    SpaceReference::Playfield | SpaceReference::Inherit
+                ))
+            }
+            _ => None,
+        })
+        .unwrap_or(true)
 }
 
 /// Primitive::CalculateBuiltinOriginal, in render order for push_mesh.
@@ -1597,6 +1664,7 @@ mod target_tests {
         hit_target(
             &target(TargetType::HitTargetRound),
             &blank_table(),
+            PhysicsProfile::V10_8,
             &mut shapes,
         );
 
@@ -1627,7 +1695,7 @@ mod target_tests {
         let table = blank_table();
         let count = |t: HitTarget| {
             let mut shapes = Vec::new();
-            hit_target(&t, &table, &mut shapes);
+            hit_target(&t, &table, PhysicsProfile::V10_8, &mut shapes);
             shapes
                 .iter()
                 .filter(|s| matches!(s, Shape::Triangle(_)))
@@ -1655,7 +1723,7 @@ mod target_tests {
         let mut t = target(TargetType::HitTargetRound);
         t.is_collidable = false;
         let mut shapes = Vec::new();
-        hit_target(&t, &blank_table(), &mut shapes);
+        hit_target(&t, &blank_table(), PhysicsProfile::V10_8, &mut shapes);
         assert!(shapes.is_empty());
     }
 
@@ -1671,6 +1739,7 @@ mod target_tests {
         hit_target(
             &target(TargetType::DropTargetBeveled),
             &blank_table(),
+            PhysicsProfile::V10_8,
             &mut shapes,
         );
         for s in &shapes {

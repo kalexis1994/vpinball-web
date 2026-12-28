@@ -428,11 +428,7 @@ impl Game {
                 )
             })
             .collect();
-        let collision = vpw_table::physics::build_with_gate_depths(
-            vpx,
-            scene.physics.profile,
-            &scene.gate_depths,
-        );
+        let collision = vpw_table::physics::build_for_game(vpx, scene);
 
         // The table's own slope and its own gravity, not the maximum and a
         // constant. See `vpw_table::geometry::TablePhysics`: a table gives a
@@ -463,7 +459,7 @@ impl Game {
             DEFAULT_TABLE_GRAVITY_VPU
         };
         let mut engine = Engine::with_profile(
-            collision.shapes.clone(),
+            collision.shapes,
             Engine::gravity_from_slope(table.slope_deg, strength),
             table.profile,
         );
@@ -477,7 +473,7 @@ impl Game {
         scene.remove(&vpw_table::animation::names(&parts));
 
         let engine = Rc::new(RefCell::new(engine));
-        let items = Items::new(vpx, &collision, engine.clone());
+        let items = Items::new(vpx, &collision.owners, engine.clone());
         let state = Rc::new(GameState {
             table_object: table_object_name(&vpx.gamedata.name),
             tints: RefCell::new(HashMap::new()),

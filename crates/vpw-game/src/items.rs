@@ -1629,16 +1629,30 @@ impl Items {
     /// Builds the set from a parsed table and its collision shapes.
     pub fn new(
         vpx: &vpin::vpx::VPX,
-        collision: &vpw_table::physics::Collision,
+        owners: &[Option<usize>],
         engine: Rc<RefCell<Engine>>,
     ) -> Self {
         // Shared by every item built below, so that any of them can mark the
         // armed-timer list stale without knowing anything about the others.
         let dirty = Rc::new(Cell::new(true));
 
-        // `physics::triggers` walks the game items in order and keeps the
-        // enabled ones, so the n-th trigger it produced is the n-th enabled
-        // trigger in the file. That is the only way back to a name.
+        // Each primitive can own thousands of colliders. Index them once
+        // and disable complete meshes before any table script can run.
+        let mut shapes_by_item = vec![Vec::new(); vpx.gameitems.len()];
+        {
+            let mut physics = engine.borrow_mut();
+            for (shape, owner) in owners.iter().enumerate() {
+                let Some(index) = *owner else {
+                    continue;
+                };
+                shapes_by_item[index].push(shape);
+                if matches!(&vpx.gameitems[index], vpin::vpx::gameitem::GameItemEnum::Primitive(p) if !p.is_collidable)
+                {
+                    physics.set_shape_enabled(shape, false);
+                }
+            }
+        }
+        // The engine stores enabled triggers in file order.
         let mut trigger_index = 0usize;
         let ball_refs = Rc::new(crate::BallRefs::new(
             engine.clone(),
@@ -1700,6 +1714,9 @@ impl Items {
                 }
             }
 
+            if let vpin::vpx::gameitem::GameItemEnum::Primitive(p) = item {
+                visual.collidable.set(p.is_collidable);
+            }
             let (hit_event, threshold) = hit_rules(item);
             let entry = Rc::new(Item {
                 lamp,
@@ -1708,7 +1725,7 @@ impl Items {
                 name: name.clone(),
                 kind,
                 index,
-                shapes: collision.shapes_of(index).collect(),
+                shapes: std::mem::take(&mut shapes_by_item[index]),
                 trigger,
                 timer: item_timer(item),
                 position: Cell::new(item_position(item)),

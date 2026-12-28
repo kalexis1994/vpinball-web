@@ -161,6 +161,9 @@ fn an_implicit_playfield_uses_table_physics_even_with_a_named_visual_material() 
 /// `web/debug-assets/`" into a red build on every machine but one, which is
 /// what it did until a CI runner tried it.
 fn table_bytes() -> Option<Vec<u8>> {
+    if let Some(path) = std::env::var_os("VPW_F14_TABLE") {
+        return Some(std::fs::read(path).expect("Cannot read VPW_F14_TABLE"));
+    }
     const PATH: &str = "../../web/debug-assets/f14.vpx";
     match std::fs::read(PATH) {
         Ok(bytes) => Some(bytes),

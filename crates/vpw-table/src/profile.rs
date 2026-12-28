@@ -1,9 +1,17 @@
-//! Recover PHPR from GameData and HISC from gate streams until vpin exposes
-//! both fields. Apply clearance changes only during explicit profile conversion.
+//! Recover physics metadata skipped by vpin. Apply clearance changes only
+//! during explicit profile conversion.
+mod group_spaces;
 use crate::geometry::{self, Scene};
 use std::io::{self, Cursor, Read, Seek, SeekFrom};
 use vpin::vpx::VPX;
 use vpw_physics::PhysicsProfile;
+
+/// Keep the player's timed parse and the simulator on the same loader.
+pub fn parse_for_play(bytes: &[u8]) -> io::Result<VPX> {
+    let mut vpx = vpin::vpx::from_bytes(bytes)?;
+    group_spaces::resolve_group_spaces(&mut vpx, bytes);
+    Ok(vpx)
+}
 
 pub fn read_for_play(bytes: &[u8]) -> io::Result<(VPX, Scene)> {
     let (vpx, scene, _) = read_with_profile(bytes, None)?;
@@ -16,7 +24,7 @@ pub fn read_with_profile(
     bytes: &[u8],
     requested: Option<PhysicsProfile>,
 ) -> io::Result<(VPX, Scene, PhysicsProfile)> {
-    let mut vpx = vpin::vpx::from_bytes(bytes)?;
+    let mut vpx = parse_for_play(bytes)?;
     let original = physics_profile(bytes);
     let active = requested.unwrap_or(original);
     let depths = gate_depths(&vpx, bytes);
@@ -132,28 +140,30 @@ pub fn extract_for_play(vpx: &VPX, bytes: &[u8]) -> Scene {
     scene
 }
 
+/// Fixed-length BIFF fields shared by gate and group streams.
+fn read_field_header(stream: &mut impl Read) -> io::Result<Option<([u8; 4], u32)>> {
+    let mut header = [0; 8];
+    stream.read_exact(&mut header)?;
+    let size = u32::from_le_bytes(header[..4].try_into().unwrap());
+    let tag = header[4..].try_into().unwrap();
+    if &tag == b"ENDB" {
+        return Ok(None);
+    }
+    Ok(size.checked_sub(4).map(|payload| (tag, payload)))
+}
+
 fn read_gate_depth(mut stream: impl Read + Seek) -> io::Result<Option<f32>> {
     stream.seek(SeekFrom::Start(4))?; // game item type
-    loop {
-        let mut header = [0; 8];
-        stream.read_exact(&mut header)?;
-        let size = u32::from_le_bytes(header[..4].try_into().unwrap());
-        let Some(payload) = size.checked_sub(4) else {
-            return Ok(None);
-        };
-        match &header[4..] {
-            b"HISC" if payload == 4 => {
-                let mut value = [0; 4];
-                stream.read_exact(&mut value)?;
-                let depth = f32::from_le_bytes(value);
-                return Ok((depth.is_finite() && depth >= 0.0).then_some(depth));
-            }
-            b"ENDB" => return Ok(None),
-            _ => {
-                stream.seek(SeekFrom::Current(payload.into()))?;
-            }
+    while let Some((tag, payload)) = read_field_header(&mut stream)? {
+        if &tag == b"HISC" && payload == 4 {
+            let mut value = [0; 4];
+            stream.read_exact(&mut value)?;
+            let depth = f32::from_le_bytes(value);
+            return Ok((depth.is_finite() && depth >= 0.0).then_some(depth));
         }
+        stream.seek(SeekFrom::Current(payload.into()))?;
     }
+    Ok(None)
 }
 
 /// VPX loads pre-profile tables and unknown identifiers with the 10.8 rules.

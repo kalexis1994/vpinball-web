@@ -2307,7 +2307,7 @@ pub fn camera_zoom(_out: bool) {
 #[wasm_bindgen(js_name = loadTable)]
 pub fn load_table(bytes: &[u8]) -> Result<SceneStats, JsValue> {
     let t0 = clock_ms();
-    let vpx = vpin::vpx::from_bytes(bytes)
+    let vpx = vpw_table::parse_for_play(bytes)
         .map_err(|e| JsValue::from_str(&format!("could not read the .vpx: {e}")))?;
     let t1 = clock_ms();
     let mut scene = vpw_table::extract_for_play(&vpx, bytes);

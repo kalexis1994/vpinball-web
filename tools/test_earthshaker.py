@@ -13,13 +13,19 @@ import table_corpus as corpus
                      "Set VPW_EARTHSHAKER_TABLE and VPW_ROMS to use local files")
 @unittest.skipIf(os.getenv("VPW_PINMAME_DLL"), "Game state requires the Rust System 11 board")
 class EarthshakerTests(unittest.TestCase):
-    def test_third_ball_reaches_game_over_with_modern_surface_contacts(self):
+    def test_central_ramp_and_all_three_balls_finish_with_modern_contacts(self):
         table = Path(os.environ["VPW_EARTHSHAKER_TABLE"])
         roms = Path(os.environ["VPW_ROMS"])
         expected_rom = corpus.fingerprint(roms / "esha_la3.zip")
         args = SimpleNamespace(scripts=corpus.ROOT / "web/src/scripts", seconds=240,
                                roms=[roms], physics_profile="10.9", timeout=300)
-        result = autoplay.session(corpus.build_probe(True), table, args, seed=2)
+        probe = corpus.build_probe(True)
+        for seed in (1, 2, 6):
+            with self.subTest(seed=seed):
+                result = autoplay.session(probe, table, args, seed=seed)
+                self.check_game(result, expected_rom)
+
+    def check_game(self, result, expected_rom):
         self.assertEqual(result["status"], "completed",
                          result.get("error") or result.get("game_state"))
         self.assertEqual(result["physics_profile"], "10.9")

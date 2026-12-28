@@ -9,6 +9,52 @@ fn game(script: &str) -> Game {
 }
 
 #[test]
+fn modern_primitive_can_be_enabled_by_the_table_after_load() {
+    use vpin::vpx::gameitem::{GameItemEnum, primitive::Primitive};
+    use vpw_math::Vec3;
+    use vpw_physics::{PhysicsProfile, ball::Ball};
+
+    let mut table = vpin::vpx::VPX::default();
+    table.gamedata.right = 1000.0;
+    table.gamedata.bottom = 2000.0;
+    let mut post = Primitive {
+        name: "LockPost".into(),
+        is_toy: false,
+        is_visible: false,
+        is_collidable: false,
+        use_3d_mesh: false,
+        sides: 16,
+        ..Default::default()
+    };
+    post.position.x = 500.0;
+    post.position.y = 500.0;
+    post.position.z = 25.0;
+    post.size.x = 20.0;
+    post.size.y = 20.0;
+    post.size.z = 50.0;
+    table.gameitems.push(GameItemEnum::Primitive(post));
+    table.gamedata.code = b"Sub Table1_Init()\n If Not LockPost.Collidable Then LockPost.Collidable = True\nEnd Sub\n".as_slice().into();
+    let mut scene = vpw_table::geometry::extract(&table);
+    scene.physics.profile = PhysicsProfile::V10_9;
+    let mut game = Game::load(&table, &mut scene, Resources::new(Rc::new(NoLibraries))).unwrap();
+    let shoot = |game: &Game| {
+        let mut engine = game.engine.borrow_mut();
+        let mut ball = Ball::new(Vec3::new(500.0, 450.0, 25.0), 25.0);
+        ball.vel = Vec3::Y * 10.0;
+        let index = engine.add_ball(ball);
+        for _ in 0..10 {
+            engine.simulate_cycle(1.0);
+        }
+        let y = engine.balls[index].pos.y;
+        engine.remove_ball(index);
+        y
+    };
+    assert!(shoot(&game) > 540.0);
+    game.start().unwrap();
+    assert!(shoot(&game) < 470.0);
+}
+
+#[test]
 fn modern_motion_events_and_live_gate_properties_reach_vbscript() {
     use vpin::vpx::gameitem::{GameItemEnum, gate::Gate, spinner::Spinner};
     use vpw_physics::{PhysicsProfile, engine::Shape};
