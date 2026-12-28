@@ -52,6 +52,7 @@ struct Frame {
     clip       : vec4<f32>,
     // xyz = the normal of the surface that reflects, w = how strongly.
     mirror     : vec4<f32>,
+    balls      : array<vec4<f32>, 8>,
     // rgb = the GI's first bounce off the glass and the plastics: flat, in
     // the lit bulbs' average colour. See `GpuFrame::gi_bounce`.
     gi_bounce  : vec4<f32>,
@@ -82,6 +83,7 @@ struct MaterialData {
     // x and z are fDisableLighting_top_below. y is primitive transparency.
     blend      : vec4<f32>,
     tint       : vec4<f32>,
+    shadow_light : vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> frame : Frame;
@@ -367,7 +369,7 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
         // the layer's **coverage** — where the atlas holds nothing for this
         // lamp, nothing is added. Dropping it adds the whole atlas everywhere
         // and the table comes out white.
-        return material.base_color * texel;
+        return material.base_color * texel * ball_visibility(material.shadow_light, in.world);
     }
 
     // The head's artwork: also its own light — a sheet with tubes behind it —
@@ -643,26 +645,12 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
         }
     }
 
-    // What the playfield is mirroring, if this surface faces it.
-    //
-    // `compute_reflection`, `BasicShader.hlsl:199`. Two things about it are
-    // worth keeping as they are. It is **added** rather than mixed in by the
-    // Fresnel term, which the original notes is a simplification and which
-    // stops a strong reflection from hiding the artwork at a grazing angle. And
-    // the smoothstep is what selects: a surface square to the probe takes the
-    // whole reflection, one tilted past sixty degrees takes none, so the
-    // playfield and the flat tops of the things on it mirror and the walls do
-    // not. The original calls those two numbers magic and says they came from
-    // looking at it.
-    // Not on metal. The probe is the floor's own reflection, sampled in
-    // screen space — on the floor that is exactly right, and on the crown of
-    // a ball (whose normal also faces up) it paints the mirrored field over
-    // the steel at the ball's own pixels: the background, worn as a hat,
-    // reading as a hole straight through the ball. A metal's reflections are
-    // its own — environment, mirrored field, glints — all directional.
-    if (frame.mirror.w > 0.0 && !is_metal) {
-        // Half a texel off, so the hardware's own filtering blurs it a little —
-        // the original's trick, and cheaper than blurring.
+    // BasicShader shadows the lit surface before adding the probe.
+    color *= ball_visibility(material.shadow_light, in.world);
+    // Only the playfield inherits the table setting. Other receivers
+    // explicitly name their probe and carry their own strength.
+    let strength = select(material.blend.w, frame.mirror.w, material.extra.w == 2.0);
+    if (frame.clip.z == 0.0 && frame.mirror.w >= 0.0 && strength > 0.0) {
         //
         // Sampled with an explicit level and outside any branch that depends on
         // this fragment. `textureSample` picks its mip from the derivatives of
@@ -674,7 +662,7 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
         let uv = in.clip.xy * frame.screen.xy + 0.5 * frame.screen.xy;
         let mirrored = textureSampleLevel(reflected, transmitted_samp, uv, 0.0).rgb;
         let facing = smoothstep(0.5, 0.9, dot(frame.mirror.xyz, n));
-        color = color + facing * frame.mirror.w * mirrored;
+        color = color + facing * strength * mirrored;
     }
 
     // Linear, and deliberately with no ceiling on it. The tone mapping happens

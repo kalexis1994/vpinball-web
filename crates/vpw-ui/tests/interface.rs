@@ -158,6 +158,7 @@ fn controls_stay_in_bounds_and_reachable_on_small_and_wide_panels() {
             Screen::Content,
             Screen::Play,
             Screen::Settings,
+            Screen::Graphics { paused: false },
             Screen::Game,
             Screen::Pause,
         ] {
@@ -177,5 +178,69 @@ fn controls_stay_in_bounds_and_reachable_on_small_and_wide_panels() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn graphics_changes_restore_the_correct_parent_and_keep_unrelated_settings() {
+    use vpw_ui::graphics::Graphics;
+    let mut ui = start();
+    send(&mut ui, "activate", json!(["settings"]));
+    send(&mut ui, "activate", json!(["graphics"]));
+    let response = send(&mut ui, "activate", json!(["graphics:Medium"]));
+    assert_eq!(response["effect"][0], "settings");
+    let saved = &response["effect"][1];
+    assert_eq!(Graphics::read(saved), Graphics::MEDIUM);
+    assert_eq!(saved["camera"], "overhead");
+    send(&mut ui, "back", Value::Null);
+    assert_eq!(ui.state.screen, Screen::Settings);
+    assert_eq!(send(&mut ui, "game", Value::Null)["bakeIndirect"], true);
+    send(&mut ui, "back", Value::Null);
+    send(&mut ui, "activate", json!(["graphics"]));
+    assert_eq!(ui.state.screen, Screen::Graphics { paused: true });
+    send(&mut ui, "activate", json!(["graphics:adaptive"]));
+    assert!(!Graphics::read(&ui.state.model.settings).adaptive);
+    assert_eq!(ui.state.model.settings["adaptive"], false);
+    send(&mut ui, "activate", json!(["graphics:Low"]));
+    send(&mut ui, "back", Value::Null);
+    assert_eq!(ui.state.screen, Screen::Pause);
+    assert_eq!(
+        send(&mut ui, "activate", json!(["resume"]))["bakeIndirect"],
+        false
+    );
+}
+
+#[test]
+fn unavailable_depth_sampling_preserves_the_preference_for_other_devices() {
+    let mut ui = start();
+    ui.state.model.occlusion_unavailable = true;
+    send(&mut ui, "activate", json!(["settings"]));
+    send(&mut ui, "activate", json!(["graphics"]));
+    let id = "graphics:occlusion";
+    assert!(
+        ui.page
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .any(|n| n.id == id && n.disabled)
+    );
+    assert!(ui.dispatch("activate", json!([id])).unwrap().is_empty());
+    assert!(vpw_ui::graphics::Graphics::read(&ui.state.model.settings).occlusion);
+}
+
+#[test]
+fn graphics_preferences_accept_legacy_saves_and_bound_render_inputs() {
+    use vpw_ui::graphics::Graphics;
+    let mut settings = json!({"adaptive":false,"graphics":{"exposure":240,"resolution":0}});
+    let options = Graphics::read(&settings);
+    assert!(!options.adaptive);
+    assert_eq!(options.exposure, 150);
+    assert_eq!(options.resolution, 40);
+    for (name, preset) in Graphics::PRESETS {
+        Graphics::change(&mut settings, name);
+        assert_eq!(Graphics::read(&settings), preset);
+        Graphics::change(&mut settings, "bloom");
+        assert_eq!(Graphics::read(&settings).bloom, !preset.bloom);
     }
 }

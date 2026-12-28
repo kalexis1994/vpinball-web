@@ -124,7 +124,8 @@ fn fs_bulb(in : LightVsOut) -> @location(0) vec4<f32> {
     // to at most ×9 — a bulb's worth of glare, not a detonation.
     let c = atten * in.l_color.a;
     let capped = c / (1.0 + c / 8.0);
-    return vec4<f32>(lcolor * (-m * capped), 1.0 / m - 1.0);
+    let visible = ball_visibility(vec4<f32>(in.l_center.xyz, in.l_blend.w), in.world);
+    return vec4<f32>(lcolor * (-m * capped * visible), 1.0 / m - 1.0);
 }
 
 /// The same halo, into the transmitted-light buffer.

@@ -320,8 +320,9 @@ impl Flat {
             label: Some("vpw-flat-depth-shader"),
             source: wgpu::ShaderSource::Wgsl(
                 format!(
-                    "{}{}{}",
+                    "{}{}{}{}",
                     include_str!("material.wgsl"),
+                    include_str!("ball_shadows.wgsl"),
                     include_str!("table_vs.wgsl"),
                     "@fragment
 fn fs_keep_depth(in : VsOut) -> @location(0) vec4<f32> {
@@ -774,7 +775,7 @@ fn fs_keep_depth(in : VsOut) -> @location(0) vec4<f32> {
                 view: &post.depth,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.0),
-                    store: wgpu::StoreOp::Discard,
+                    store: crate::pass::depth_store(&post.depth),
                 }),
                 stencil_ops: None,
             }),
@@ -850,6 +851,7 @@ fn fs_keep_depth(in : VsOut) -> @location(0) vec4<f32> {
                 baked.size,
                 &dark_gi,
                 scene.field,
+                None,
             );
             let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("vpw-flat-bake-base"),
@@ -945,6 +947,7 @@ fn fs_keep_depth(in : VsOut) -> @location(0) vec4<f32> {
                 (w, h),
                 &lights.gi_solo(layer.light),
                 scene.field,
+                None,
             );
             // Where on screen the photograph's rect lives, in uv, and how the
             // atlas slot maps back onto it.

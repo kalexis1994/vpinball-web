@@ -18,6 +18,7 @@ export interface NodeInfo {
 export interface Page {
   screen: string;
   live: boolean;
+  bakeIndirect: boolean | null;
   modal: boolean;
   capture: boolean;
   monitor: boolean;

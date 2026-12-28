@@ -6,6 +6,7 @@ use vpw_math::Vec2;
 pub enum PauseAction {
     Resume,
     Monitor,
+    Graphics,
     Quit,
 }
 
@@ -32,8 +33,8 @@ impl PauseMenu {
         self.interaction.handle(&self.controls(size), event)
     }
     fn layout(size: Vec2) -> (Rect, f32) {
-        let scale = (size.x / 348.0).min(size.y / 384.0).clamp(0.0, 1.0);
-        let extent = Vec2::new((size.x - 32.0 * scale).min(436.0 * scale), 350.0 * scale);
+        let scale = (size.x / 348.0).min(size.y / 450.0).clamp(0.0, 1.0);
+        let extent = Vec2::new((size.x - 32.0 * scale).min(436.0 * scale), 416.0 * scale);
         (
             Rect {
                 origin: (size - extent) * 0.5,
@@ -42,7 +43,7 @@ impl PauseMenu {
             scale,
         )
     }
-    pub fn controls(&self, size: Vec2) -> [Control<PauseAction>; 3] {
+    pub fn controls(&self, size: Vec2) -> [Control<PauseAction>; 4] {
         let (panel, s) = Self::layout(size);
         let row = |y| {
             Rect::new(
@@ -66,9 +67,15 @@ impl PauseMenu {
                 checked: Some(self.monitor),
             },
             Control {
+                action: PauseAction::Graphics,
+                label: "Graphics",
+                bounds: row(250.0),
+                checked: None,
+            },
+            Control {
                 action: PauseAction::Quit,
                 label: "Quit",
-                bounds: row(250.0),
+                bounds: row(316.0),
                 checked: None,
             },
         ]
@@ -157,11 +164,11 @@ impl PauseMenu {
         }
         widgets::ribbon(
             &mut frame,
-            Rect::new(center - width / 2., at(323.).y, 50. * s, 9. * s),
+            Rect::new(center - width / 2., at(389.).y, 50. * s, 9. * s),
         );
         frame.text(
             "Esc   /   Resume",
-            at(328.),
+            at(394.),
             true,
             SMALL * s,
             width - 104. * s,

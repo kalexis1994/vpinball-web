@@ -37,7 +37,14 @@ let ready: Promise<PlayerHost> | null = null;
  * that only make sense against a running player wait on this. */
 let started: Promise<void> | null = null;
 /** Key of the loaded table, so the work is not repeated. */
-let loaded: { key: string; stats: Promise<LoadStats> } | null = null;
+interface LoadedTable {
+  key: string;
+  stats: Promise<LoadStats>;
+  bake: (signal: AbortSignal) => Promise<void>;
+  tracing?: AbortController;
+  baked?: boolean;
+}
+let loaded: LoadedTable | null = null;
 
 /** The host, remembered for the synchronous reads. */
 function host(): Promise<PlayerHost> {
@@ -264,7 +271,9 @@ export function hidePlayer(): void {
  * again makes that ask happen a second time.
  */
 export function forgetLoadedTable(): void {
+  loaded?.tracing?.abort();
   loaded = null;
+  setBakeStep('idle');
 }
 
 /**
@@ -287,6 +296,7 @@ export function loadTable(
 ): Promise<LoadStats> {
   const cacheKey = `${key}|${rom?.name ?? ''}`;
   if (loaded?.key === cacheKey) return loaded.stats;
+  forgetLoadedTable();
 
   const stats = (async () => {
     const h = await host();
@@ -302,30 +312,42 @@ export function loadTable(
     // own values inside `Init`, which runs as part of the load.
     await h.call('restoreTableValues', [await readTableValues(key)]);
     const s = await h.call<SceneStats>('loadTable', [bytes], [bytes.buffer as ArrayBuffer]);
-    // The lightmaps, in the background: from the cache when a visit already
-    // paid for them, traced in the bake worker when not. The table is already
-    // playing either way; the light arrives when it arrives.
-    void ensureGiBake(key, fetchBytes, rom).catch((e) => {
-      console.warn('[bake] the GI bake failed:', e);
-      // The screen is told it is over either way: a bake that failed is not
-      // still running, and an indicator that never stops is a worse lie than
-      // one that never appeared.
-      setBakeStep('done');
-    });
     return { ...s, bytes: size, fetchMs };
   })();
 
-  loaded = { key: cacheKey, stats };
+  loaded = { key: cacheKey, stats, bake: signal => ensureGiBake(signal, key, fetchBytes, rom) };
   // If it fails, forget it so it can be retried.
   stats.catch(() => {
-    if (loaded?.key === cacheKey) loaded = null;
+    if (loaded?.stats === stats) forgetLoadedTable();
   });
   return stats;
 }
 
-/** The bakes already being traced or applied, so a strict-mode double mount
- * does not trace twice. */
-const baking = new Set<string>();
+/** Rust requests tracing on launch or resume. Keep completed maps resident
+ * across preset changes and release the worker if its result is no longer needed. */
+export function setGiBakeEnabled(enabled: boolean): void {
+  const table = loaded;
+  if (!table || table.baked) return;
+  if (!enabled) {
+    table.tracing?.abort();
+    table.tracing = undefined;
+    setBakeStep('idle');
+    return;
+  }
+  if (table.tracing) return;
+  const controller = new AbortController();
+  table.tracing = controller;
+  void table.bake(controller.signal).then(() => {
+    if (!controller.signal.aborted) table.baked = true;
+  }).catch(error => {
+    if (!controller.signal.aborted) console.warn('[bake] the GI bake failed:', error);
+  }).finally(() => {
+    if (!controller.signal.aborted) {
+      table.tracing = undefined;
+      setBakeStep('done');
+    }
+  });
+}
 
 /**
  * What the light bake is doing.
@@ -366,13 +388,13 @@ export function onBake(watch: (step: BakeStep) => void): () => void {
  * also put away for every visit after.
  */
 async function ensureGiBake(
+  signal: AbortSignal,
   key: string,
   fetchBytes: () => Promise<Uint8Array>,
   rom?: RomInfo,
 ): Promise<void> {
-  if (baking.has(key)) return;
-  baking.add(key);
   const h = await host();
+  signal.throwIfAborted();
   setBakeStep('reading');
 
   const apply = (bake: GiBake) =>
@@ -389,10 +411,10 @@ async function ensureGiBake(
       : Promise.resolve();
 
   const cached = await readBake(key);
+  signal.throwIfAborted();
   if (cached) {
     setBakeStep('applying');
     await apply(cached);
-    setBakeStep('done');
     return;
   }
 
@@ -400,12 +422,18 @@ async function ensureGiBake(
   // ROM beside it, so the baker can boot the machine and watch which lamps
   // it switches together instead of guessing from names.
   const bytes = await fetchBytes();
+  signal.throwIfAborted();
   const zip = rom?.name && !rom.embedded ? ((await readRom(rom.name)) ?? (await devRom(rom.name))) : null;
+  signal.throwIfAborted();
   setBakeStep('tracing');
   const result = await new Promise<BakeResponse>((resolve, reject) => {
     // A worker per bake, and gone straight after: it holds a wasm instance
     // and the whole table, which is not a thing to keep around idle.
     const worker = new BakeWorker();
+    signal.addEventListener('abort', () => {
+      worker.terminate();
+      reject(signal.reason);
+    }, { once: true });
     worker.onmessage = (e: MessageEvent<BakeResponse>) => {
       worker.terminate();
       resolve(e.data);
@@ -423,12 +451,8 @@ async function ensureGiBake(
     if (request.rom) transfer.push(request.rom.zip);
     worker.postMessage(request, transfer);
   });
-  if (!result.ok) {
-    console.warn('[bake] the trace failed:', result.error);
-    baking.delete(key);
-    setBakeStep('done');
-    return;
-  }
+  signal.throwIfAborted();
+  if (!result.ok) throw new Error(result.error);
   setBakeStep('applying');
 
   const bake: GiBake = {
@@ -442,8 +466,8 @@ async function ensureGiBake(
   // Stored even when there was nothing to bake, so a table with no GI string
   // is not re-parsed on every visit to find that out again.
   await writeBake(key, bake);
+  signal.throwIfAborted();
   await apply(bake);
-  setBakeStep('done');
 }
 
 export type { Loop };

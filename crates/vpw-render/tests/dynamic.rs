@@ -82,6 +82,7 @@ fn floor_scene() -> Scene {
     };
 
     Scene {
+        effects: Default::default(),
         gate_depths: Default::default(),
         view: vpw_table::geometry::AuthoredView::default(),
         cabinet: vpw_table::geometry::AuthoredView::default(),
@@ -842,6 +843,134 @@ fn the_depth_bias_decides_which_coplanar_sheet_is_on_top() {
         a, b,
         "the order they were handed over in changed the picture, so the bias          is not what decided it"
     );
+}
+
+#[test]
+fn a_baked_lamp_casts_a_finite_shadow_even_with_an_empty_first_ball_slot() {
+    let Some(mut held) = gpu() else { return };
+    let gpu = &mut *held;
+    let mut scene = floor_scene();
+    scene.lighting.ambient = [0.0; 3];
+    scene.lighting.emission = [0.0; 3];
+    scene.lighting.env_scale = 0.0;
+    scene.effects.surfaces.insert(
+        "Map".into(),
+        vpw_table::geometry::ProbeSurface {
+            shadow_light: [-240.0, 0.0, 121.0, 12.0],
+            ..Default::default()
+        },
+    );
+    let uploaded = gpu.upload(&scene);
+    gpu.upload_dynamic(&scene, &[light_layer("Map", Some("Lamp"))]);
+    let mut camera = top_down();
+    camera.target = Vec3::Z;
+    let mut render = |x: Option<f32>, opacity| {
+        let parts = gpu.dynamic.as_mut().unwrap();
+        parts.set_part_appearance(&gpu.queue, 0, opacity, 1.0);
+        parts.set_part_tint(&gpu.queue, 0, [1.0, 0.5, 0.0]);
+        parts.set_ball_transform(
+            &gpu.queue,
+            2,
+            x.map(|x| Mat4::from_translation(Vec3::Z * 31.0) * ball_at(x, 0.0, 30.0)),
+        );
+        let frame = gpu.render(&uploaded, &camera);
+        frame[((H / 2 * W + W / 2) * 4) as usize]
+    };
+    let clear = render(None, 0.75);
+    // BallShadows.fxh leaves 10% of the lamp, before blending and tone mapping.
+    let residual = render(None, 0.075);
+    let blocked = render(Some(-120.0), 0.75);
+    assert!(
+        clear > blocked && residual.abs_diff(blocked) <= 2,
+        "blocked {blocked}, residual {residual}, clear {clear}"
+    );
+    assert_eq!(clear, render(Some(-340.0), 0.75));
+    assert_eq!(clear, render(None, 0.75));
+}
+
+#[test]
+fn ambient_occlusion_darkens_contacts_and_releases_depth_when_disabled() {
+    let Some(mut held) = gpu() else { return };
+    let gpu = &mut *held;
+    let mut scene = floor_scene();
+    scene.lighting.ambient = [0.3; 3];
+    let mut raised = light_layer("Step", None);
+    raised.mesh.additive = None;
+    raised.mesh.transform = Mat4::from_translation(Vec3::Z * 35.0);
+    let mut uploaded = gpu.upload(&scene);
+    gpu.upload_dynamic(&scene, &[raised]);
+    let camera = top_down();
+    let plain = gpu.render(&uploaded, &camera);
+    uploaded.ao_scale = 2.5;
+    let shaded = gpu.render(&uploaded, &camera);
+    let affected = changed(&plain, &shaded);
+    assert!(
+        !affected.is_empty() && affected.len() < (W * H / 5) as usize,
+        "{} changed pixels",
+        affected.len()
+    );
+    assert!(shaded.iter().zip(&plain).all(|(a, b)| a <= b));
+    uploaded.ao_scale = 0.0;
+    assert_eq!(
+        plain
+            .iter()
+            .zip(gpu.render(&uploaded, &camera))
+            .filter(|(a, b)| **a != *b)
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn generated_backglass_art_does_not_leak_into_the_playfield_probe() {
+    let Some(mut held) = gpu() else { return };
+    let gpu = &mut *held;
+    let mut camera = top_down();
+    camera.inclination = 55.0;
+    let mut scene = floor_scene();
+    let mut panel = light_layer("Score panel", None).mesh;
+    panel.kind = MeshKind::Backbox;
+    panel.additive = None;
+    panel.disable_lighting = 1.0;
+    panel.transform = Mat4::from_translation(Vec3::Z * 140.0);
+    scene.meshes.push(panel);
+    let mut uploaded = gpu.upload(&scene);
+    gpu.upload_dynamic(&scene, &[]);
+    let floor = gpu.render_filtered(&uploaded, &camera, |b| !b.backbox);
+    let visible = gpu.render(&uploaded, &camera);
+    assert!(!changed(&floor, &visible).is_empty());
+    uploaded.lighting.reflection_strength = 1.0;
+    let reflected = gpu.render_filtered(&uploaded, &camera, |b| !b.backbox);
+    assert!(changed(&floor, &reflected).is_empty());
+}
+
+#[test]
+fn the_probe_excludes_opted_out_pieces_without_hiding_them_in_the_main_pass() {
+    let Some(mut held) = gpu() else { return };
+    let gpu = &mut *held;
+    let mut camera = top_down();
+    camera.inclination = 55.0;
+    let mut render = |reflected, strength| {
+        let mut scene = floor_scene();
+        scene.lighting.reflection_strength = strength;
+        scene.effects.surfaces.insert(
+            "Panel".into(),
+            vpw_table::geometry::ProbeSurface {
+                reflected,
+                ..Default::default()
+            },
+        );
+        let mut panel = light_layer("Panel", None);
+        panel.mesh.transform = Mat4::from_translation(Vec3::Z * 140.0);
+        let uploaded = gpu.upload(&scene);
+        gpu.upload_dynamic(&scene, &[panel]);
+        gpu.render(&uploaded, &camera)
+    };
+    let off = render(true, 0.0);
+    let included = render(true, 1.0);
+    let excluded = render(false, 1.0);
+    assert!(!changed(&off, &included).is_empty());
+    assert!(changed(&off, &excluded).is_empty());
 }
 
 #[test]

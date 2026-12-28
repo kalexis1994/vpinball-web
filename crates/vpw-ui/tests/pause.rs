@@ -29,7 +29,7 @@ fn navigation_wraps_and_uses_the_same_actions_as_touch() {
 #[test]
 fn two_hands_cannot_activate_each_others_capture() {
     let mut menu = PauseMenu::new("Test", false);
-    let [resume, _, quit] = menu
+    let [resume, _, _, quit] = menu
         .controls(SIZE)
         .map(|c| c.bounds.origin + Vec2::splat(12.0));
     menu.handle(SIZE, Input::Down(1, quit));

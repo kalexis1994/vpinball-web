@@ -8,7 +8,7 @@ pub(super) fn pause(p: &mut Page, m: &Model) {
     for (control, id) in menu
         .controls(size)
         .into_iter()
-        .zip(["resume", "monitor", "quit"])
+        .zip(["resume", "monitor", "graphics", "quit"])
     {
         if p.focus == id {
             menu.handle(size, Input::Focus(control.action));

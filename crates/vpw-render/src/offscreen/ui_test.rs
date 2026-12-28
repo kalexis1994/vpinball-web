@@ -11,7 +11,7 @@ fn pause_panel_matches_logical_focus_on_a_scaled_texture() {
     let mut painter = UiRenderer::new(&target.device, &target.queue, FORMAT);
     let view = target.color.create_view(&Default::default());
     let mut menu = PauseMenu::new("Native panel", true);
-    for selected in 0..3 {
+    for selected in 0..menu.controls(size).len() {
         let mut encoder = target.device.create_command_encoder(&Default::default());
         painter.draw(
             &target.device,

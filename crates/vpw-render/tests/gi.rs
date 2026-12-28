@@ -133,6 +133,7 @@ fn scene_with(state: f32, name: &str, wall: bool) -> Scene {
     }
 
     Scene {
+        effects: Default::default(),
         gate_depths: Default::default(),
         view: vpw_table::geometry::AuthoredView::default(),
         cabinet: vpw_table::geometry::AuthoredView::default(),

@@ -389,6 +389,7 @@ fn the_moving_pieces_leave_the_baked_scene() {
     // If they stay in it, each one gets drawn twice: once frozen at its rest
     // pose and once following the physics.
     let mut scene = vpw_table::geometry::Scene {
+        effects: Default::default(),
         gate_depths: Default::default(),
         view: vpw_table::geometry::AuthoredView::default(),
         cabinet: vpw_table::geometry::AuthoredView::default(),

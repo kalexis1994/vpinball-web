@@ -87,6 +87,7 @@ fn scene() -> Scene {
     let head = Backbox::for_playfield(playfield);
 
     Scene {
+        effects: Default::default(),
         gate_depths: Default::default(),
         view: vpw_table::geometry::AuthoredView::default(),
         cabinet: vpw_table::geometry::AuthoredView::default(),

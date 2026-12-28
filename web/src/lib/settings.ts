@@ -65,6 +65,8 @@ export interface Settings {
    * stays at full resolution whatever the frame rate does.
    */
   adaptive: boolean;
+  /** The Rust graphics panel owns the schema and validates these preferences. */
+  graphics?: Record<string, unknown>;
   /** Which of the named views the camera starts in. */
   camera: CameraView;
   /**
@@ -164,6 +166,9 @@ function clean(s: Partial<Settings>): Partial<Settings> {
   }
   if (typeof s.adaptive === 'boolean') {
     out.adaptive = s.adaptive;
+  }
+  if (s.graphics && typeof s.graphics === 'object' && !Array.isArray(s.graphics)) {
+    out.graphics = s.graphics;
   }
   for (const k of ['volumeMachine', 'volumeTable'] as const) {
     const v = s[k];

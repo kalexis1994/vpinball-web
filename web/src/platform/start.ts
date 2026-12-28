@@ -3,7 +3,7 @@ import { Session } from './session';
 import { Surface, type Page, type Dispatch } from './surface';
 import { connectEvents } from './events';
 import { getHost } from '../lib/host';
-import { playerCanvas, setPerformanceMonitor, startPlayer } from '../lib/player';
+import { playerCanvas, setGiBakeEnabled, setPerformanceMonitor, startPlayer } from '../lib/player';
 import { settings, updateSettings, type Settings } from '../lib/settings';
 
 export async function start(root: HTMLElement) {
@@ -30,6 +30,7 @@ export async function start(root: HTMLElement) {
     if (page?.monitor !== next.monitor) void setPerformanceMonitor(next.monitor);
     page = next;
     session.visibility(next.live);
+    if (next.bakeIndirect != null) setGiBakeEnabled(next.bakeIndirect);
     stage.inert = !next.live;
     surface.show(next, event === 'next' || event === 'previous');
     if (!next.effect) return;

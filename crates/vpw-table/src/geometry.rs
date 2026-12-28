@@ -413,6 +413,8 @@ impl Image {
     }
 }
 
+mod effects;
+pub use effects::{ProbeSurface, TableEffects};
 mod lighting_settings;
 pub use lighting_settings::LightingSettings;
 
@@ -540,6 +542,7 @@ impl Default for AuthoredView {
 /// Everything drawable in a table.
 #[derive(Debug, Clone)]
 pub struct Scene {
+    pub effects: TableEffects,
     /// Explicit gate leaf depths, indexed in VPX game item order.
     pub gate_depths: std::collections::BTreeMap<usize, f32>,
     /// The camera its author set up for a desktop. See [`AuthoredView`].
@@ -1136,6 +1139,7 @@ pub(crate) fn extract_with_gate_depths(
     // [`crate::backdrop`].
     let score_windows = crate::backdrop::score_windows(vpx, &images, &backdrop_image);
     Scene {
+        effects: TableEffects::from_table(vpx),
         gate_depths,
         view: AuthoredView {
             inclination: sane(g.bg_inclination_desktop, 0.0..=85.0, 45.0),

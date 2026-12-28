@@ -151,6 +151,7 @@ fn msaa_target(
 struct Uniform {
     texel: [f32; 4],
     params: [f32; 4],
+    inverse_view_projection: [[f32; 4]; 4],
 }
 
 /// Which uniform a pass reads: one describing the full-resolution buffer, one
@@ -162,6 +163,10 @@ enum Scale {
 }
 
 pub struct Post {
+    ao_scale: f32,
+    pub(crate) can_sample_depth: bool,
+    inverse_view_projection: [[f32; 4]; 4],
+    unused_depth: wgpu::TextureView,
     /// The table, at full resolution and with no ceiling.
     hdr: Target,
     pub depth: wgpu::TextureView,
@@ -238,16 +243,29 @@ impl Post {
         width: u32,
         height: u32,
     ) -> Post {
+        // WebGL2 supports multisampled renderbuffers but cannot bind them as
+        // textures. Keep MSAA for the scene and a single-sample placeholder
+        // in the shared post layout when depth reads are unavailable.
+        let can_sample_depth = samples == 1 || device.adapter_info().backend != wgpu::Backend::Gl;
+        let depth_samples = if can_sample_depth { samples } else { 1 };
+        let depth_type = if depth_samples > 1 {
+            "texture_depth_multisampled_2d"
+        } else {
+            "texture_depth_2d"
+        };
+        let source = format!(
+            "@group(0) @binding(4) var scene_depth: {depth_type};\n{}\n{}\n{}",
+            include_str!("post.wgsl"),
+            include_str!("tone_mapping.wgsl"),
+            if can_sample_depth {
+                include_str!("ambient_occlusion.wgsl")
+            } else {
+                "fn ambient_visibility(uv: vec2<f32>) -> f32 { return 1.0; }"
+            }
+        );
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("vpw-post"),
-            source: wgpu::ShaderSource::Wgsl(
-                concat!(
-                    include_str!("post.wgsl"),
-                    "\n",
-                    include_str!("tone_mapping.wgsl")
-                )
-                .into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
         });
 
         let texture_entry = |binding: u32| wgpu::BindGroupLayoutEntry {
@@ -283,6 +301,16 @@ impl Post {
                 // Only the composite reads a second texture. The passes that do
                 // not bind their own source here again, so there is one layout.
                 texture_entry(3),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: depth_samples > 1,
+                    },
+                    count: None,
+                },
             ],
         });
 
@@ -343,6 +371,10 @@ impl Post {
         });
 
         let mut post = Post {
+            ao_scale: 0.0,
+            can_sample_depth,
+            inverse_view_projection: [[0.0; 4]; 4],
+            unused_depth: crate::pipeline::scene_depth(device, 1, 1, depth_samples, true),
             // Filled in by `resize` below, which is the one place that builds
             // targets and the bind groups that point at them.
             hdr: Target::new(device, format, "vpw-hdr", 1, 1),
@@ -387,6 +419,7 @@ impl Post {
         samples: u32,
         width: u32,
         height: u32,
+        sample_depth: bool,
     ) -> (
         Target,
         Target,
@@ -413,7 +446,7 @@ impl Post {
             Target::new(device, format, "vpw-bloom", sw, sh),
             Target::new(device, format, "vpw-blur-scratch", sw, sh),
             Target::new(device, format, "vpw-transmission", sw, sh),
-            crate::pipeline::depth_texture(device, width, height, samples),
+            crate::pipeline::scene_depth(device, width, height, samples, sample_depth),
             Target::new(device, format, "vpw-reflection", rw, rh),
             crate::pipeline::depth_texture(device, rw, rh, samples),
             msaa_target(
@@ -488,6 +521,7 @@ impl Post {
         scale: Scale,
         source: &Target,
         overlay: &Target,
+        depth: &wgpu::TextureView,
     ) -> Option<wgpu::BindGroup> {
         let (layout, uniforms, sampler) = (&self.layout, &self.uniforms, &self.sampler);
         Some(
@@ -514,6 +548,10 @@ impl Post {
                     wgpu::BindGroupEntry {
                         binding: 3,
                         resource: wgpu::BindingResource::TextureView(&overlay.view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: wgpu::BindingResource::TextureView(depth),
                     },
                 ],
             }),
@@ -581,7 +619,14 @@ impl Post {
         let width = ((width as f32 * self.scale) as u32).max(1);
         let height = ((height as f32 * self.scale) as u32).max(1);
         let (hdr, bloom, scratch, transmission, depth, reflection, reflection_depth, msaa, rmsaa) =
-            Self::targets(device, self.format, self.samples, width, height);
+            Self::targets(
+                device,
+                self.format,
+                self.samples,
+                width,
+                height,
+                self.ao_scale > 0.0,
+            );
         (
             self.hdr,
             self.bloom,
@@ -607,12 +652,57 @@ impl Post {
 
         let (hdr, bloom) = (&self.hdr, &self.bloom);
         let (scratch, transmission) = (&self.scratch, &self.transmission);
-        self.from_hdr = self.bind(device, Scale::Full, hdr, hdr);
-        self.from_bloom = self.bind(device, Scale::Small, bloom, bloom);
-        self.from_scratch = self.bind(device, Scale::Small, scratch, scratch);
-        self.from_transmission = self.bind(device, Scale::Small, transmission, transmission);
-        self.hdr_with_bloom = self.bind(device, Scale::Full, hdr, bloom);
-        self.transmission_binding = self.bind(device, Scale::Small, transmission, transmission);
+        let unused = &self.unused_depth;
+        self.from_hdr = self.bind(device, Scale::Full, hdr, hdr, unused);
+        self.from_bloom = self.bind(device, Scale::Small, bloom, bloom, unused);
+        self.from_scratch = self.bind(device, Scale::Small, scratch, scratch, unused);
+        self.from_transmission =
+            self.bind(device, Scale::Small, transmission, transmission, unused);
+        self.transmission_binding = self.from_transmission.clone();
+        self.bind_composite(device);
+    }
+
+    fn bind_composite(&mut self, device: &wgpu::Device) {
+        let depth = if self.ao_scale > 0.0 {
+            &self.depth
+        } else {
+            &self.unused_depth
+        };
+        self.hdr_with_bloom = self.bind(device, Scale::Full, &self.hdr, &self.bloom, depth);
+    }
+
+    pub(crate) fn set_occlusion(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        scale: f32,
+        projection: vpw_math::Mat4,
+    ) {
+        if !self.can_sample_depth {
+            return;
+        }
+        let scale = scale.max(0.0);
+        if scale == 0.0 && self.ao_scale == 0.0 {
+            return;
+        }
+        let inverse = projection.inverse().to_cols_array_2d();
+        if self.ao_scale == scale && self.inverse_view_projection == inverse {
+            return;
+        }
+        let reallocate = (scale > 0.0) != (self.ao_scale > 0.0);
+        self.ao_scale = scale;
+        self.inverse_view_projection = inverse;
+        if reallocate {
+            self.depth = crate::pipeline::scene_depth(
+                device,
+                self.hdr.width,
+                self.hdr.height,
+                self.samples,
+                scale > 0.0,
+            );
+            self.bind_composite(device);
+        }
+        self.write_uniforms(queue);
     }
 
     fn write_uniforms(&self, queue: &wgpu::Queue) {
@@ -630,12 +720,14 @@ impl Post {
             texel: [
                 1.0 / self.hdr.width as f32,
                 1.0 / self.hdr.height as f32,
-                0.0,
+                self.ao_scale,
                 0.0,
             ],
             params,
+            inverse_view_projection: self.inverse_view_projection,
         };
         let small = Uniform {
+            inverse_view_projection: self.inverse_view_projection,
             texel: [
                 1.0 / self.bloom.width as f32,
                 1.0 / self.bloom.height as f32,

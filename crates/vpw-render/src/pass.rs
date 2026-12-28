@@ -13,8 +13,19 @@ use crate::scene::GpuScene;
 mod transparency;
 pub(crate) use transparency::draw_layers;
 
-/// What to do with the attachment when the pass ends: keep it, unless it was
-/// only ever the staging ground for a resolve.
+/// Only the ambient occlusion path needs depth after the scene pass.
+pub(crate) fn depth_store(depth: &wgpu::TextureView) -> wgpu::StoreOp {
+    if depth
+        .texture()
+        .usage()
+        .contains(wgpu::TextureUsages::TEXTURE_BINDING)
+    {
+        wgpu::StoreOp::Store
+    } else {
+        wgpu::StoreOp::Discard
+    }
+}
+
 fn store_for(resolve: Option<&wgpu::TextureView>) -> wgpu::StoreOp {
     if resolve.is_some() {
         wgpu::StoreOp::Discard
@@ -166,20 +177,21 @@ pub(crate) fn reflection_pass(
         pass.set_pipeline(&pipeline.clear_reflection);
         pass.draw(0..3, 0..1);
     }
+    let part_visible = |i| dynamic.is_some_and(|parts| parts.reflects(i)) && part_visible(i);
     pass.set_bind_group(0, &pipeline.mirror_bind_group, &[]);
     pass.set_pipeline(&pipeline.opaque);
-    scene.draw_filtered(&mut pass, |b| !b.transparent && visible(b));
+    scene.draw_filtered(&mut pass, |b| b.reflected && !b.transparent && visible(b));
     if let Some(d) = dynamic.filter(|d| d.any(false)) {
         pass.set_pipeline(&pipeline.dynamic_opaque);
-        d.draw_filtered(&mut pass, false, &part_visible);
+        d.draw_filtered(&mut pass, false, part_visible);
     }
     if scene.batches.iter().any(|b| b.transparent) {
         pass.set_pipeline(&pipeline.blended);
-        scene.draw_filtered(&mut pass, |b| b.transparent && visible(b));
+        scene.draw_filtered(&mut pass, |b| b.reflected && b.transparent && visible(b));
     }
     if let Some(d) = dynamic.filter(|d| d.any(true)) {
         pass.set_pipeline(&pipeline.dynamic_blended);
-        d.draw_filtered(&mut pass, true, &part_visible);
+        d.draw_filtered(&mut pass, true, part_visible);
     }
 
     // The layers of light a baked table carries: added on top of the machine
@@ -286,7 +298,7 @@ pub fn draw_full(
             view: depth,
             depth_ops: Some(wgpu::Operations {
                 load: wgpu::LoadOp::Clear(1.0),
-                store: wgpu::StoreOp::Discard,
+                store: depth_store(depth),
             }),
             stencil_ops: None,
         }),

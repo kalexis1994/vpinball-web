@@ -1,4 +1,5 @@
 //! Retained input and logical-pixel painting shared by flat and spatial hosts.
+pub mod graphics;
 mod input;
 pub mod interface;
 mod paint;

@@ -188,7 +188,12 @@ impl Runtime {
                 self.motion.play(target.map(|n| Clip::Focus(n.bounds())));
             }
         }
+        // Only schedule background tracing on launch or resume. This keeps
+        // editing a preset from starting a bake that may never be used.
+        let bake = (page.live && old != Screen::Game)
+            .then(|| crate::graphics::Graphics::read(&ui.model.settings).indirect);
         let response = json!({"screen":page.name,"nodes":page.nodes,"modal":page.modal,"focus":page.focus,
+            "bakeIndirect":bake,
             "effect":effect,"capture":page.capture,"live":page.live,"score":page.score,"monitor":ui.model.monitor});
         self.page = Some(page);
         self.dirty = true;

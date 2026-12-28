@@ -1,0 +1,101 @@
+import { readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+
+test('graphics presets and individual overrides survive a reload', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const open = async () => {
+    await page.getByRole('button', { name: /^Settings/ }).click();
+    await button(page, 'Graphics').click();
+  };
+  await open();
+  await expect(button(page, 'High')).toHaveAttribute('aria-pressed', 'true');
+  await button(page, 'Low').click();
+  await expect(button(page, 'Render resolution 70%')).toBeVisible();
+  await expect(button(page, 'Dynamic shadows')).toHaveAttribute('aria-pressed', 'false');
+  await button(page, 'Medium').click();
+  await expect(button(page, 'Dynamic shadows')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(page, 'Playfield reflections')).toHaveAttribute('aria-pressed', 'false');
+  await button(page, 'Playfield reflections').click();
+  // WebGL2 with multisampling has no readable depth texture.
+  const occlusion = page.getByRole('button', { name: /^Ambient occlusion/ });
+  const canSampleDepth = await occlusion.isEnabled();
+  if (canSampleDepth) {
+    await expect(occlusion).toHaveAttribute('aria-pressed', 'false');
+    await occlusion.click();
+  } else {
+    await expect(occlusion).toHaveAccessibleName('Ambient occlusion unavailable');
+  }
+  await button(page, 'HDR exposure 100%').click();
+  await button(page, 'Tone mapping Table').click();
+  await expect(button(page, 'Medium')).toHaveAttribute('aria-pressed', 'false');
+  await page.reload();
+  await open();
+  await expect(button(page, 'Playfield reflections')).toHaveAttribute('aria-pressed', 'true');
+  if (canSampleDepth) await expect(occlusion).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(page, 'Tone mapping Reinhard')).toBeVisible();
+  await expect(button(page, 'HDR exposure 125%')).toBeVisible();
+  await button(page, 'Flat renderer').click();
+  await button(page, 'High').click();
+  await expect(button(page, 'Flat renderer')).toHaveAttribute('aria-pressed', 'false');
+  await expect(button(page, 'Tone mapping Table')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'Graphics')).toBeVisible();
+});
+
+const library = process.env.VPW_VISUAL_TABLES;
+const table = library && readdirSync(library).find(name => /^F-14 .*PHPR.*\.vpw$/i.test(name));
+
+test('live graphics settings resize the scene and keep the F-14 ROM running', async ({ page }) => {
+  test.skip(!table, 'Requires the local F-14 PHPR package.');
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => {
+    if (/exceeds the max buffer|device lost|validation error/i.test(message.text()) && errors.length < 10)
+      errors.push(message.text().slice(0, 400));
+  });
+  await page.setViewportSize({ width: 480, height: 850 });
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Settings/ }).click();
+  await button(page, 'Graphics').click();
+  await button(page, 'Low').click();
+  await button(page, 'Back to settings').click();
+  await button(page, 'Back to the menu').click();
+  await page.getByRole('button', { name: /^Content/i }).click();
+  await page.locator('input[type=file]').setInputFiles(resolve(library!, table!));
+  const review = page.getByRole('dialog');
+  await review.getByRole('button', { name: /Add all/ }).click({ timeout: 60_000 });
+  await expect(review).toHaveCount(0, { timeout: 30_000 });
+  await button(page, 'Back to the menu').click();
+  await page.getByRole('button', { name: /^Play/i }).click();
+  await button(page, 'Play').click();
+  const pause = page.getByRole('button', { name: /^Pause/i });
+  await pause.waitFor({ timeout: 150_000 });
+  const stats = () => page.evaluate(async () => (await import('/src/lib/player.ts')).loopStats());
+  const bakeStep = () => page.evaluate(async () => {
+    const { onBake } = await import('/src/lib/player.ts');
+    let current = '';
+    const unsubscribe = onBake((step: string) => { current = step; });
+    unsubscribe();
+    return current;
+  });
+  expect(await bakeStep()).toBe('idle');
+  for (const [preset, scale] of [['Low', 0.7], ['Medium', 0.85], ['High', 1]] as const) {
+    await pause.click();
+    await button(page, 'Graphics').click();
+    await button(page, preset).click();
+    await button(page, 'Adaptive resolution').click();
+    await button(page, 'Back to pause').click();
+    await button(page, 'Resume').click();
+    await expect.poll(async () => (await stats())?.sceneWidth).toBe(Math.round(480 * scale));
+    await expect.poll(async () => (await stats())?.romRunning).toBe(true);
+    expect((await stats())?.romName).toBe('f14_l1');
+    if (preset === 'Low') expect(await bakeStep()).toBe('idle');
+    else await expect.poll(bakeStep).not.toBe('idle');
+  }
+  expect(errors).toEqual([]);
+});

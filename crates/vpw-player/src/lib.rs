@@ -387,7 +387,9 @@ impl Player {
         // cost fewer pixels cannot shrink, and its absence is the softest
         // loss on the ladder. See [`SCALES`].
         self.renderer.set_reflection_enabled(self.scale_tier == 0);
-        self.renderer.set_render_scale(SCALES[self.scale_tier]);
+        let ceiling = f32::from(self.renderer.graphics().resolution) / 100.0;
+        self.renderer
+            .set_render_scale((ceiling * SCALES[self.scale_tier]).max(0.4));
     }
 
     fn frame(&mut self, now_ms: f64) {
@@ -862,6 +864,7 @@ fn sync(table: &mut Game, renderer: &mut TableRenderer, dt_ms: f32) {
             renderer.set_part_image(index, &image);
         }
     }
+    let shadows = renderer.graphics().shadows;
     let Some(dynamic) = renderer.dynamic_mut() else {
         return;
     };
@@ -884,7 +887,7 @@ fn sync(table: &mut Game, renderer: &mut TableRenderer, dt_ms: f32) {
             .get(slot)
             .filter(|b| table.ball_visible(b.id))
             .map(|b| vpw_table::ball::transform(b.pos, b.radius, b.orientation, b.locked));
-        dynamic.set_ball_transform(&queue, slot, m);
+        dynamic.set_ball_pose(&queue, slot, m, shadows);
     }
 }
 

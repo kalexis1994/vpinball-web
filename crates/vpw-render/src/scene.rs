@@ -70,6 +70,7 @@ pub struct GpuMaterial {
     pub blend: [f32; 4],
     /// VPX staticColor_Alpha RGB, separate from the BRDF inputs.
     pub tint: [f32; 4],
+    pub shadow_light: [f32; 4],
 }
 
 impl GpuMaterial {
@@ -97,6 +98,7 @@ impl GpuMaterial {
             extra: [i.glossy_image_lerp, i.thickness, alpha_test, 0.0],
             blend: [0.0; 4],
             tint: [1.0; 4],
+            shadow_light: [0.0; 4],
         }
     }
 }
@@ -127,6 +129,7 @@ pub struct GpuFrame {
     /// xyz = the normal of the surface that reflects, w = how strongly.
     /// The original's `mirrorNormal_factor` (`primitive.cpp:1230`).
     pub mirror: [f32; 4],
+    pub balls: [[f32; 4]; crate::MAX_BALLS],
     /// The general illumination: up to [`MAX_GI_BULBS`] lit bulb lights, two
     /// rows each — `[x, y, z, 1/range]` and `[r·K, g·K, b·K, falloff_power]`
     /// with the colour already scaled by the level and the calibration.
@@ -197,6 +200,7 @@ impl GpuFrame {
             clip: [0.0; 4],
             // The playfield is the plane z = 0 and it faces up.
             mirror: [0.0, 0.0, 1.0, l.reflection_strength],
+            balls: [[0.0; 4]; crate::MAX_BALLS],
             gi_bounce: [0.0; 4],
             gi_levels: [0.0; 4],
             field: [0.0; 4],
@@ -208,6 +212,7 @@ impl GpuFrame {
 /// A range of indices drawn with a single state.
 #[derive(Debug, Clone)]
 pub struct Batch {
+    pub(crate) reflected: bool,
     pub(crate) bounds: (Vec3, Vec3),
     pub first_index: u32,
     pub index_count: u32,
@@ -262,6 +267,8 @@ pub struct SceneStats {
 
 /// The whole table, ready to draw.
 pub struct GpuScene {
+    pub ao_scale: f32,
+    pub has_probe_receivers: bool,
     pub vertices: wgpu::Buffer,
     /// Textures whose pixels change while the table runs, by image name. See
     /// [`vpw_table::geometry::Image::redrawn`].
@@ -285,6 +292,9 @@ pub struct GpuScene {
 /// The key that decides whether two meshes can share a draw call.
 #[derive(PartialEq, Eq, Hash, Clone)]
 struct BatchKey {
+    reflected: bool,
+    probe_strength: u32,
+    shadow_light: [u32; 4],
     // (fields below; `playfield` keeps the floor in a batch of its own, which
     // is what lets its material carry the baked-GI flag.)
     material: String,
@@ -361,7 +371,14 @@ impl GpuScene {
             // opaque whatever its texture carries.
             let with_alpha = has_alpha_cached(&mut images.alpha, scene.image(&m.image));
             let transparent = material.is_some_and(|mat| mat.is_transparent(with_alpha));
+            let surface = scene.effects.surface(m);
             let key = BatchKey {
+                // The generated cabinet head is presentation geometry. Feeding
+                // its bright artwork back into the probe covers the upper lanes.
+                reflected: surface.reflected
+                    && !matches!(m.kind, vpw_table::geometry::MeshKind::Backbox),
+                probe_strength: surface.strength.to_bits(),
+                shadow_light: surface.shadow_light.map(f32::to_bits),
                 material: m.material.clone(),
                 image: m.image.clone(),
                 transparent,
@@ -448,6 +465,12 @@ impl GpuScene {
                 key.disable_lighting.map(f32::from_bits),
                 &mut images.textures,
             );
+            set_surface_effects(
+                queue,
+                &slot.uniform,
+                f32::from_bits(key.probe_strength),
+                key.shadow_light.map(f32::from_bits),
+            );
             if slot.textured {
                 textures += 1;
             }
@@ -464,6 +487,7 @@ impl GpuScene {
             bind_groups.push(slot.bind_group);
 
             batches.push(Batch {
+                reflected: key.reflected,
                 bounds,
                 first_index,
                 index_count,
@@ -553,6 +577,8 @@ impl GpuScene {
             },
             field_picture,
             lighting: scene.lighting,
+            ao_scale: scene.effects.ao_scale,
+            has_probe_receivers: scene.effects.surfaces.values().any(|s| s.strength > 0.0),
         }
     }
 
@@ -814,6 +840,25 @@ pub fn additive_material(color: [f32; 3], alpha: f32) -> GpuMaterial {
     data.base_color = [color[0] * alpha, color[1] * alpha, color[2] * alpha, alpha];
     data.extra[3] = 4.0;
     data
+}
+
+pub(crate) fn set_surface_effects(
+    queue: &wgpu::Queue,
+    uniform: &wgpu::Buffer,
+    strength: f32,
+    light: [f32; 4],
+) {
+    if strength > 0.0 {
+        let offset = std::mem::offset_of!(GpuMaterial, blend) + 3 * size_of::<f32>();
+        queue.write_buffer(uniform, offset as u64, bytemuck::bytes_of(&strength));
+    }
+    if light[3] > 0.0 {
+        queue.write_buffer(
+            uniform,
+            std::mem::offset_of!(GpuMaterial, shadow_light) as u64,
+            bytemuck::bytes_of(&light),
+        );
+    }
 }
 
 /// What [`really_has_alpha`] answered, by image name.

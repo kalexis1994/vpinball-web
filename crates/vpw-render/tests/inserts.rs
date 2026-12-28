@@ -131,6 +131,7 @@ fn scene(image: &str, image_mode: bool, surface_image: &str, state: f32) -> Scen
     };
 
     Scene {
+        effects: Default::default(),
         gate_depths: Default::default(),
         view: vpw_table::geometry::AuthoredView::default(),
         cabinet: vpw_table::geometry::AuthoredView::default(),

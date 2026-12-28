@@ -61,6 +61,7 @@ fn floor_under(env_image: &str, images: Vec<Image>) -> Scene {
         uv: [0.0, 0.0],
     };
     Scene {
+        effects: Default::default(),
         gate_depths: Default::default(),
         view: vpw_table::geometry::AuthoredView::default(),
         cabinet: vpw_table::geometry::AuthoredView::default(),

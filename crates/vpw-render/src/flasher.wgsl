@@ -20,6 +20,7 @@ struct Frame {
     screen     : vec4<f32>,
     clip       : vec4<f32>,
     mirror     : vec4<f32>,
+    balls      : array<vec4<f32>, 8>,
 };
 
 struct FlasherData {
@@ -40,6 +41,7 @@ struct FlasherData {
     // Display mode only, `vRes_Alpha_time`: xy = dots across and down,
     // z = opacity.
     res    : vec4<f32>,
+    shadow_light : vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> frame : Frame;
@@ -51,12 +53,15 @@ struct FlasherData {
 struct VsOut {
     @builtin(position) clip : vec4<f32>,
     @location(0)       uv   : vec2<f32>,
+    @location(1)       world : vec3<f32>,
 };
 
 @vertex
 fn vs_main(@location(0) pos : vec3<f32>, @location(1) uv : vec2<f32>) -> VsOut {
     var out : VsOut;
-    out.clip = frame.view_proj * (f.model * vec4<f32>(pos, 1.0));
+    let world = f.model * vec4<f32>(pos, 1.0);
+    out.world = world.xyz;
+    out.clip = frame.view_proj * world;
     out.uv = uv;
     return out;
 }
@@ -134,6 +139,7 @@ fn fs_flasher(in : VsOut) -> @location(0) vec4<f32> {
         // `if`s matches zero.
     }
 
+    result = vec4<f32>(result.rgb * ball_visibility(f.shadow_light, in.world), result.a);
     if (f.tests.w == 0.0) {
         // Painted over: plain alpha blend. "Need to clamp here or we get some
         // saturation artifacts on some tables."

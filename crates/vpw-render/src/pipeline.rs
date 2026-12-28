@@ -93,7 +93,13 @@ impl TablePipeline {
             device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(name),
                 source: wgpu::ShaderSource::Wgsl(
-                    format!("{}{}", include_str!("material.wgsl"), vertex_stage).into(),
+                    format!(
+                        "{}{}{}",
+                        include_str!("material.wgsl"),
+                        include_str!("ball_shadows.wgsl"),
+                        vertex_stage
+                    )
+                    .into(),
                 ),
             })
         };
@@ -707,6 +713,7 @@ impl TablePipeline {
         size: (u32, u32),
         gi: &crate::lights::Gi,
         field: [f32; 4],
+        dynamic: Option<&crate::dynamic::DynamicParts>,
     ) -> GpuFrame {
         let mut data = GpuFrame::from_lighting(lighting);
         data.view_proj = view_proj.to_cols_array_2d();
@@ -730,7 +737,12 @@ impl TablePipeline {
             0.0,
             0.0,
         ];
+        if let Some(parts) = dynamic {
+            data.balls = parts.shadow_balls();
+        }
         queue.write_buffer(&self.frame_buffer, 0, bytemuck::bytes_of(&data));
+        // Each ball already damages its projected bounds in the probe cache.
+        data.balls.fill([0.0; 4]);
 
         // And the same frame seen through the playfield, for the reflection
         // probe. Two buffers rather than one written twice: both passes are
@@ -760,6 +772,16 @@ pub fn depth_texture(
     height: u32,
     samples: u32,
 ) -> wgpu::TextureView {
+    scene_depth(device, width, height, samples, false)
+}
+
+pub(crate) fn scene_depth(
+    device: &wgpu::Device,
+    width: u32,
+    height: u32,
+    samples: u32,
+    sampled: bool,
+) -> wgpu::TextureView {
     device
         .create_texture(&wgpu::TextureDescriptor {
             label: Some("vpw-depth"),
@@ -772,7 +794,11 @@ pub fn depth_texture(
             sample_count: samples,
             dimension: wgpu::TextureDimension::D2,
             format: DEPTH_FORMAT,
-            usage: discardable_usage(device),
+            usage: if sampled {
+                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING
+            } else {
+                discardable_usage(device)
+            },
             view_formats: &[],
         })
         .create_view(&wgpu::TextureViewDescriptor::default())

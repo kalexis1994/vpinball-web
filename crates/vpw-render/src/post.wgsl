@@ -28,6 +28,7 @@ struct Post {
     texel    : vec4<f32>,
     // x = bloom strength, y = exposure, z = whether bloom is live, w = TMAP
     params   : vec4<f32>,
+    inverse_view_projection : mat4x4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> post : Post;
@@ -168,6 +169,9 @@ fn narrow_v(in : VsOut) -> @location(0) vec4<f32> {
 @fragment
 fn composite(in : VsOut) -> @location(0) vec4<f32> {
     var c = textureSample(source, samp, in.uv).rgb;
+    if (post.texel.z > 0.0) {
+        c *= ambient_visibility(in.uv);
+    }
     if (post.params.z != 0.0) {
         c += textureSample(overlay, samp, in.uv).rgb;
     }

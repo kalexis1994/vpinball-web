@@ -94,6 +94,7 @@ struct LightLayer {
 
 /// One moving piece: a range of indices, a material and a matrix.
 struct Part {
+    reflected: bool,
     bounds: (Vec3, Vec3),
     first_index: u32,
     index_count: u32,
@@ -275,6 +276,7 @@ impl DynamicParts {
             });
             (
                 Part {
+                    reflected: true,
                     bounds: mesh.vertices.iter().fold(
                         (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)),
                         |(lo, hi), v| {
@@ -347,6 +349,14 @@ impl DynamicParts {
                     written: a.alpha,
                 });
             }
+            let surface = scene.effects.surface(&part.mesh);
+            part_made.reflected = surface.reflected;
+            crate::scene::set_surface_effects(
+                queue,
+                &uniform,
+                surface.strength,
+                surface.shadow_light,
+            );
             parts.push(part_made);
         }
 
@@ -449,6 +459,28 @@ impl DynamicParts {
         }
     }
 
+    pub(crate) fn reflects(&self, index: usize) -> bool {
+        self.parts[index].reflected && index < self.first_ball + MAX_BALLS
+    }
+
+    /// Pack visible balls so the shader can terminate at the first empty slot.
+    pub(crate) fn shadow_balls(&self) -> [[f32; 4]; MAX_BALLS] {
+        let mut spheres = [[0.0; 4]; MAX_BALLS];
+        for (sphere, part) in spheres.iter_mut().zip(
+            self.parts[self.first_ball..][..MAX_BALLS]
+                .iter()
+                .filter(|p| p.visible),
+        ) {
+            let m = part.written;
+            *sphere = m
+                .w_axis
+                .truncate()
+                .extend(m.x_axis.truncate().length())
+                .to_array();
+        }
+        spheres
+    }
+
     pub(crate) fn reflection_geometry(&self) -> &wgpu::Buffer {
         &self.vertices
     }
@@ -456,8 +488,8 @@ impl DynamicParts {
     pub(crate) fn reflected_parts(
         &self,
     ) -> impl Iterator<Item = ((Vec3, Vec3), Option<(Mat4, u32)>)> + '_ {
-        self.parts.iter().map(|p| {
-            let state = (p.visible && p.index_count != 0).then(|| {
+        self.parts.iter().enumerate().map(|(i, p)| {
+            let state = (self.reflects(i) && p.visible && p.index_count != 0).then(|| {
                 (
                     p.written,
                     p.image_revision ^ p.layer.as_ref().map_or(0, |layer| layer.written.to_bits()),
@@ -541,7 +573,9 @@ impl DynamicParts {
             queue.write_buffer(
                 &layer.uniform,
                 0,
-                bytemuck::bytes_of(&crate::scene::additive_material(tint, layer.written)),
+                bytemuck::bytes_of(
+                    &crate::scene::additive_material(tint, layer.written).base_color,
+                ),
             );
         } else {
             queue.write_buffer(
@@ -596,11 +630,21 @@ impl DynamicParts {
     /// the matrix — the transform is `translation · scale · rotation`, so a
     /// basis vector's length is the radius.
     pub fn set_ball_transform(&mut self, queue: &wgpu::Queue, index: usize, m: Option<Mat4>) {
+        self.set_ball_pose(queue, index, m, true);
+    }
+
+    pub fn set_ball_pose(
+        &mut self,
+        queue: &wgpu::Queue,
+        index: usize,
+        m: Option<Mat4>,
+        cast_shadow: bool,
+    ) {
         if index >= MAX_BALLS {
             return;
         }
         self.write(queue, self.first_ball + index, m);
-        let shadow = m.map(|m| {
+        let shadow = m.filter(|_| cast_shadow).map(|m| {
             let at = m.w_axis;
             let radius = m.x_axis.truncate().length().max(1.0);
             vpw_table::ball::shadow_transform(Vec3::new(at.x, at.y, 0.0), radius)
@@ -674,7 +718,7 @@ impl DynamicParts {
         queue.write_buffer(
             &layer.uniform,
             0,
-            bytemuck::bytes_of(&crate::scene::additive_material(layer.color, alpha)),
+            bytemuck::bytes_of(&crate::scene::additive_material(layer.color, alpha).base_color),
         );
     }
 

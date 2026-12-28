@@ -122,6 +122,8 @@ pub struct Model {
     pub catalog: Catalog,
     pub review: Option<Review>,
     pub settings: Value,
+    /// A device restriction, kept separate from the user's saved preference.
+    pub occlusion_unavailable: bool,
     pub progress: String,
     pub errors: Vec<String>,
     pub search: String,

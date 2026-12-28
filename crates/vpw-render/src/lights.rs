@@ -143,6 +143,7 @@ pub const GI_BOUNCE: f32 = 0.006;
 /// lights — two `vec4` rows per bulb, `[x, y, z, 1/range]` then
 /// `[r·K, g·K, b·K, falloff_power]`, the colour already at the lamp's current
 /// level and the calibration — and their first bounce as a flat colour.
+#[derive(Default)]
 pub struct Gi {
     pub rows: Vec<[[f32; 4]; 2]>,
     pub bounce: [f32; 3],
@@ -430,8 +431,9 @@ impl Lights {
             label: Some("vpw-light-shader"),
             source: wgpu::ShaderSource::Wgsl(
                 format!(
-                    "{}{}",
+                    "{}{}{}",
                     include_str!("material.wgsl"),
+                    include_str!("ball_shadows.wgsl"),
                     include_str!("light.wgsl")
                 )
                 .into(),
@@ -729,7 +731,7 @@ impl Lights {
                             l.modulate,
                             l.transmission_scale,
                             if l.image_mode { 1.0 } else { 0.0 },
-                            0.0,
+                            scene.effects.shadow_light(&l.name)[3],
                         ],
                         color2: [
                             l.color2[0] * tint[0],

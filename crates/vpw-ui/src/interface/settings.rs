@@ -16,11 +16,9 @@ const CONTROLS: [(&str, &str, &str, u32); 9] = [
     ("newBall", "New ball", "Enter", 3),
 ];
 
-const VIDEO: [(&str, &str, &[&str]); 6] = [
+const VIDEO: [(&str, &str, &[&str]); 4] = [
     ("camera", "Camera", &["front", "cabinet", "overhead"]),
     ("environment", "Environment", &["table", "bar"]),
-    ("flat", "Flat renderer", &[]),
-    ("adaptive", "Adaptive resolution", &[]),
     ("scoreSide", "Score side", &["left", "right"]),
     (
         "scoreDock",
@@ -65,15 +63,11 @@ pub fn change(settings: &mut Value, id: &str, value: Option<f64>) {
         }
     }
     if let Some((_, _, values)) = VIDEO.iter().find(|(key, _, _)| *key == id) {
-        settings[id] = if values.is_empty() {
-            json!(!settings[id].as_bool().unwrap_or(false))
-        } else {
-            let next = values
-                .iter()
-                .position(|v| settings[id] == *v)
-                .map_or(0, |i| (i + 1) % values.len());
-            json!(values[next])
-        };
+        let next = values
+            .iter()
+            .position(|v| settings[id] == *v)
+            .map_or(0, |i| (i + 1) % values.len());
+        settings[id] = json!(values[next]);
     }
     if let Some((_, _, max)) = SOUND.iter().find(|(key, _, _)| *key == id)
         && let Some(v) = value
@@ -87,7 +81,7 @@ pub fn draw(p: &mut Page, m: &Model, tab: &str, capture: Option<&str>, page: usi
     let b = p.column();
     let x = b.origin.x;
     let w = b.size.x;
-    let width = (w - 15.) / 4.;
+    let width = (w - 20.) / 5.;
     for (i, (id, label)) in TABS.iter().enumerate() {
         let rect = Rect::new(x + (width + 5.) * i as f32, 94., width, 40.);
         p.button(&format!("tab:{id}"), label, rect, *id == tab);
@@ -100,6 +94,12 @@ pub fn draw(p: &mut Page, m: &Model, tab: &str, capture: Option<&str>, page: usi
             );
         }
     }
+    p.button(
+        "graphics",
+        "Graphics",
+        Rect::new(x + 4. * (width + 5.), 94., width, 40.),
+        false,
+    );
     p.start_body();
     let bottom = b.size.y - 28.;
     let count = match tab {

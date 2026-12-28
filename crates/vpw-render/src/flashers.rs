@@ -40,6 +40,7 @@ struct GpuFlasher {
     tests: [f32; 4],
     blend: [f32; 4],
     res: [f32; 4],
+    shadow_light: [f32; 4],
 }
 
 /// A corner of the outline: position on the table and texel.
@@ -115,6 +116,7 @@ pub struct Flashers {
     /// The pictures the table's flashers name, by lower-cased name — the
     /// table resolves images case-insensitively (`pintable.cpp:4232`).
     pictures: HashMap<String, Picture>,
+    shadow_lights: HashMap<String, [f32; 4]>,
     dmd: DmdTexture,
     vertices: Option<wgpu::Buffer>,
     indices: Option<wgpu::Buffer>,
@@ -141,7 +143,14 @@ impl Flashers {
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("vpw-flasher-shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("flasher.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("flasher.wgsl"),
+                    "\n",
+                    include_str!("ball_shadows.wgsl")
+                )
+                .into(),
+            ),
         });
 
         let texture = |binding: u32| wgpu::BindGroupLayoutEntry {
@@ -284,6 +293,7 @@ impl Flashers {
             }),
             white: white_texture(device, queue),
             pictures: HashMap::new(),
+            shadow_lights: HashMap::new(),
             script_images: Default::default(),
             dmd,
             vertices: None,
@@ -342,6 +352,7 @@ impl Flashers {
     ) {
         self.entries.clear();
         self.pictures.clear();
+        self.shadow_lights.clone_from(&scene.effects.shadow_lights);
         self.names = scene.flashers.iter().map(|f| f.name.clone()).collect();
 
         // Preload initial pictures. ImageA and ImageB can later refer to
@@ -505,6 +516,7 @@ impl Flashers {
                     model,
                     color: [color[0] * a, color[1] * a, color[2] * a, a],
                     tests: [0.0; 4],
+                    shadow_light: [0.0; 4],
                     blend: [0.0, 0.0, 0.0, (self.frame % 2048) as f32],
                     // `vRes_Alpha_time`: dots across and down, and the
                     // display's opacity — which is `modulate_vs_add`, not the
@@ -559,6 +571,12 @@ impl Flashers {
                     ],
                     blend: [s.filter_amount / 100.0, modulation, mode, 0.0],
                     res: [0.0; 4],
+                    shadow_light: shape
+                        .light_map
+                        .as_ref()
+                        .and_then(|name| self.shadow_lights.get(&name.to_ascii_lowercase()))
+                        .copied()
+                        .unwrap_or_default(),
                 }
             }
         }

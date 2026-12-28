@@ -26,6 +26,7 @@ struct TransmissionCache {
 }
 
 pub struct TableRenderer {
+    graphics: vpw_ui::graphics::Graphics,
     ui: Option<crate::ui::UiRenderer>,
     transmission: TransmissionCache,
     gpu: GpuContext,
@@ -154,6 +155,7 @@ impl TableRenderer {
             day_night: None,
             table_lighting: None,
             reflection_enabled: true,
+            graphics: Default::default(),
             view: crate::camera::View::Front,
             pending_display: None,
             framing: None,
@@ -925,6 +927,19 @@ impl TableRenderer {
         self.reflection_enabled = on;
     }
 
+    pub fn graphics(&self) -> vpw_ui::graphics::Graphics {
+        self.graphics
+    }
+
+    pub fn set_graphics(&mut self, options: vpw_ui::graphics::Graphics) {
+        if self.graphics == options {
+            return;
+        }
+        self.graphics = options;
+        self.reflection_cache.invalidate();
+        self.invalidate_flat();
+    }
+
     pub fn set_performance_monitor(&mut self, enabled: bool) {
         self.pipeline.timer = if enabled {
             crate::timing::Timer::new(&self.gpu.device)
@@ -946,6 +961,9 @@ impl TableRenderer {
     }
     pub fn samples(&self) -> u32 {
         self.post.depth.texture().sample_count()
+    }
+    pub fn supports_ambient_occlusion(&self) -> bool {
+        self.post.can_sample_depth
     }
     pub fn transient_attachments(&self) -> bool {
         self.post
@@ -1176,11 +1194,27 @@ impl TableRenderer {
         let room = matches!(self.view, crate::camera::View::Cabinet);
         self.lights
             .prepare(&self.gpu.device, &self.gpu.queue, None, room);
-        let gi = self.lights.gi_sources(crate::scene::MAX_GI_BULBS);
-        if !self.reflection_enabled {
-            lighting.reflection_strength = 0.0;
+        let options = self.graphics;
+        let gi = if options.indirect {
+            self.lights.gi_sources(crate::scene::MAX_GI_BULBS)
+        } else {
+            Default::default()
+        };
+        let reflections = self.reflection_enabled && options.reflections;
+        if !reflections {
+            lighting.reflection_strength = -1.0;
         }
         let projection = self.camera.view_projection(aspect);
+        self.post.set_occlusion(
+            &self.gpu.device,
+            &self.gpu.queue,
+            if options.occlusion {
+                scene.ao_scale
+            } else {
+                0.0
+            },
+            projection,
+        );
         let mirror = self.pipeline.set_frame(
             &self.gpu.queue,
             projection,
@@ -1189,8 +1223,23 @@ impl TableRenderer {
             (w, h),
             &gi,
             scene.field,
+            self.dynamic.as_ref().filter(|_| options.shadows),
         );
-        self.post.set_lighting(&self.gpu.queue, &scene.lighting);
+        let mut post_lighting = scene.lighting;
+        if !options.bloom {
+            post_lighting.bloom_strength = 0.0;
+        }
+        post_lighting.exposure *= f32::from(options.exposure) / 100.0;
+        use vpw_table::geometry::ToneMapper;
+        use vpw_ui::graphics::ToneCurve;
+        post_lighting.tone_mapper = match options.tone_curve {
+            ToneCurve::Table => post_lighting.tone_mapper,
+            ToneCurve::Filmic => ToneMapper::Filmic,
+            ToneCurve::AgX => ToneMapper::AgX,
+            ToneCurve::Reinhard => ToneMapper::Reinhard,
+            ToneCurve::Neutral => ToneMapper::Neutral,
+        };
+        self.post.set_lighting(&self.gpu.queue, &post_lighting);
 
         let frame = self.gpu.acquire()?;
         let Some(frame) = frame else { return Ok(false) };
@@ -1242,7 +1291,9 @@ impl TableRenderer {
             // The probe is a whole extra pass over the scene, so it is not drawn
             // for a table that does not mirror. The original skips it the same way,
             // by never creating the probe (`RenderProbe::REFL_NONE`).
-            if self.reflection_enabled && scene.lighting.reflection_strength > 0.0 {
+            if reflections
+                && (scene.lighting.reflection_strength > 0.0 || scene.has_probe_receivers)
+            {
                 reflected = self.reflection_cache.draw(
                     &mut encoder,
                     &self.post,

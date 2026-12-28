@@ -3,6 +3,7 @@
 mod cabinet;
 pub use cabinet::CabinetAction;
 mod gallery;
+mod graphics;
 mod home;
 mod hud;
 mod library;
@@ -25,6 +26,9 @@ pub enum Screen {
     Content,
     Review,
     Settings,
+    Graphics {
+        paused: bool,
+    },
     Loading,
     Game,
     Pause,
@@ -78,6 +82,7 @@ impl Interface {
             Content => "Content",
             Review => "Review import",
             Settings => "Settings",
+            Graphics { .. } => "Graphics",
             Game => "Game",
             Pause => "Paused",
             Loading => "Loading",
@@ -93,6 +98,7 @@ impl Interface {
             Settings => {
                 settings::draw(&mut page, m, &self.tab, self.capture.as_deref(), self.index)
             }
+            Graphics { paused } => graphics::draw(&mut page, m, self.index, paused),
             Pause => hud::pause(&mut page, m),
             Game => hud::live(&mut page, m),
             Loading => hud::loading(&mut page, m),
@@ -137,6 +143,13 @@ impl Interface {
             "play" => self.show(Play),
             "content" => self.show(Content),
             "settings" => self.show(Settings),
+            "graphics" if arg.is_empty() => self.show(Graphics {
+                paused: self.screen == Pause,
+            }),
+            "graphics" if matches!(self.screen, Graphics { .. }) => {
+                crate::graphics::Graphics::change(&mut self.model.settings, arg);
+                return json!(["settings", self.model.settings]);
+            }
             "ready" if self.screen == Play => {
                 self.ready_only = !self.ready_only;
                 self.index = 0;
@@ -155,6 +168,10 @@ impl Interface {
                     self.model.review = None;
                     self.show(Content);
                     return json!(["cancel"]);
+                }
+                Graphics { paused } => {
+                    self.show(if paused { Pause } else { Settings });
+                    self.focus("graphics");
                 }
                 Pause => self.show(Game),
                 Game => self.show(Pause),

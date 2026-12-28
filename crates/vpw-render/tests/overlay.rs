@@ -89,6 +89,7 @@ fn scene(window: [f32; 4]) -> Scene {
         disable_lighting_below: 0.0,
     };
     Scene {
+        effects: Default::default(),
         gate_depths: Default::default(),
         view: vpw_table::geometry::AuthoredView::default(),
         cabinet: vpw_table::geometry::AuthoredView::default(),

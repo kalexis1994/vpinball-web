@@ -105,6 +105,7 @@ fn floor_with_lamp() -> Scene {
     };
 
     Scene {
+        effects: Default::default(),
         gate_depths: Default::default(),
         view: vpw_table::geometry::AuthoredView::default(),
         cabinet: vpw_table::geometry::AuthoredView::default(),

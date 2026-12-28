@@ -483,6 +483,12 @@ impl Offscreen {
             o.choose(&self.queue, table);
         }
         let gi = self.lights.gi_sources(crate::scene::MAX_GI_BULBS);
+        self.post.set_occlusion(
+            &self.device,
+            &self.queue,
+            scene.ao_scale,
+            camera.view_projection(aspect),
+        );
         let mirror = self.pipeline.set_frame(
             &self.queue,
             camera.view_projection(aspect),
@@ -491,6 +497,7 @@ impl Offscreen {
             self.post.scene_size(),
             &gi,
             scene.field,
+            self.dynamic.as_ref(),
         );
 
         let view = self
@@ -511,7 +518,7 @@ impl Offscreen {
         // The probe is a whole extra pass over the scene, so it is not drawn
         // for a table that does not mirror. The original skips it the same way,
         // by never creating the probe (`RenderProbe::REFL_NONE`).
-        if scene.lighting.reflection_strength > 0.0 {
+        if scene.lighting.reflection_strength > 0.0 || scene.has_probe_receivers {
             self.reflection_cache.draw(
                 &mut encoder,
                 &self.post,
