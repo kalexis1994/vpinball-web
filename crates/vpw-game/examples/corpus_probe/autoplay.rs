@@ -64,6 +64,13 @@ fn coin_base(display_ms: Option<u32>) -> u32 {
     display_ms.map_or(15_000, |t| t.saturating_add(2_000).clamp(10_000, 15_000))
 }
 
+// Leave time for both the ROM's start sequence and an EM's score reel reset.
+// T2 already has explicit credit and game-state checks. Elsewhere stop on
+// motion, not ball count: troughs and captive balls can be full at power-on.
+fn retry_start(t: u32, start_at: u32, attempts: u8, has_motion: bool, is_t2: bool) -> bool {
+    !is_t2 && !has_motion && attempts < 3 && t == start_at + 8_000
+}
+
 pub(super) fn play(
     path: &Path,
     scripts: PathBuf,
@@ -78,6 +85,7 @@ pub(super) fn play(
     let (table, mut scene) = vpw_table::read_for_play(&bytes).map_err(|e| e.to_string())?;
     drop(bytes);
     let original = scene.physics.profile;
+    let mid_y = (table.gamedata.top + table.gamedata.bottom) * 0.5;
     scene.physics.profile = profile.unwrap_or(original);
     let resources = Resources::new(Rc::new(LibraryDir(scripts))).with_roms(dirs.clone());
     let mut game = Game::load(&table, &mut scene, resources).map_err(|e| e.to_string())?;
@@ -124,6 +132,10 @@ pub(super) fn play(
         2000
     } + jitter;
     let mut start_at = coin + 1800;
+    let mut last_coils = 0u32;
+    let mut first_pulses = [None::<u32>; 32];
+    let mut first_upper_half = None;
+    let mut attempts = 1;
     let mut motion_ticks = 0u32;
     let mut first_motion = None;
     let mut last_motion = None;
@@ -158,6 +170,21 @@ pub(super) fn play(
             game.key(code, down);
             input_log.push(json!([t, code, down]));
         };
+        // Some games take multiple coins per credit. An EM can also be
+        // powering up during the first coin. Only try again if no ball was
+        // served, and release held controls before the next coin/start pair.
+        if retry_start(t, start_at, attempts, first_motion.is_some(), is_t2) {
+            for (code, down, next) in &mut buttons {
+                if *down {
+                    key(code, false);
+                }
+                *down = false;
+                *next = 0;
+            }
+            coin = t;
+            start_at = coin + 1800;
+            attempts += 1;
+        }
         if t == coin && (!is_t2 || !state.credit) {
             key("Digit5", true);
         }
@@ -223,17 +250,31 @@ pub(super) fn play(
             }
         }
         let engine = game.engine.borrow();
+        // Sample the actual driver edges at 1 kHz. The slower diagnostic
+        // snapshots can miss short pulses. Index zero is solenoid 1.
+        let coils = game.machine().solenoids_active();
+        if t >= start_at {
+            let mut rising = coils & !last_coils;
+            while rising != 0 {
+                first_pulses[rising.trailing_zeros() as usize].get_or_insert(ticks);
+                rising &= rising - 1;
+            }
+        }
+        last_coils = coils;
+        let mut moving = false;
         for b in &engine.balls {
             if !b.pos.is_finite() || !b.vel.is_finite() || !b.orientation.is_finite() {
                 return Err(format!("invalid ball at tick {ticks}"));
             }
+            if t >= start_at && !b.locked && b.vel.length_squared() > 1.0 {
+                moving = true;
+                // Separate playfield travel from shuffling balls in a trough.
+                if b.pos.y < mid_y {
+                    first_upper_half.get_or_insert(ticks);
+                }
+            }
         }
-        if t >= start_at
-            && engine
-                .balls
-                .iter()
-                .any(|b| !b.locked && b.vel.length_squared() > 1.0)
-        {
+        if moving {
             motion_ticks += 1;
             first_motion.get_or_insert(ticks);
             last_motion = Some(ticks);
@@ -295,7 +336,7 @@ pub(super) fn play(
         "timeout"
     };
     Ok(
-        json!({"status":status,"seed":seed,"loaded_set":set,"rom_requests":*dirs.requests.borrow(),
+        json!({"first_upper_half":first_upper_half,"first_pulses":first_pulses,"status":status,"seed":seed,"loaded_set":set,"rom_requests":*dirs.requests.borrow(),
         "physics_profile":game.engine.borrow().physics_profile().label(),"file_physics_profile":original.label(),
         "ticks":ticks,"wall_seconds":elapsed,"load_seconds":boot,"max_balls":max_balls,"output_changes":changes,
         "last_movement":last_movement,"recent":recent,"switch_closures_20ms":edges.as_slice(),"flips":flips,"inputs":input_log,"t2":is_t2.then(||json!({"credit":state.credit,"started":state.started,"served":state.served,"over":state.over,"score":state.score})),
@@ -306,7 +347,17 @@ pub(super) fn play(
 
 #[cfg(test)]
 mod tests {
-    use super::{T2, coin_base};
+    use super::{T2, coin_base, retry_start};
+
+    #[test]
+    fn retry_is_bounded_and_never_adds_a_player_after_motion() {
+        assert!(!retry_start(19_799, 11_800, 1, false, false));
+        assert!(retry_start(19_800, 11_800, 1, false, false));
+        assert!(retry_start(29_600, 21_600, 2, false, false));
+        assert!(!retry_start(39_400, 31_400, 3, false, false));
+        assert!(!retry_start(19_800, 11_800, 1, true, false));
+        assert!(!retry_start(19_800, 11_800, 1, false, true));
+    }
 
     #[test]
     fn cold_boot_waits_for_diagnostics_but_has_a_dark_display_fallback() {

@@ -451,11 +451,7 @@ impl Engine {
         if k.captured.is_some() {
             return;
         }
-        let (izq, der) = self.shapes.split_at_mut(shape);
-        let _ = izq;
-        if let Some(Shape::Kicker(k)) = der.first_mut()
-            && let Some(b) = self.balls.get_mut(ball)
-        {
+        if let Some(b) = self.balls.get_mut(ball) {
             k.hold(b, ball);
         }
     }
@@ -479,12 +475,6 @@ impl Engine {
         let Some(ball) = k.captured else { return };
         if let Some(b) = self.balls.get_mut(ball) {
             b.pos += offset;
-        }
-        let (izq, der) = self.shapes.split_at_mut(shape);
-        let _ = izq;
-        if let Some(Shape::Kicker(k)) = der.first_mut()
-            && let Some(b) = self.balls.get_mut(ball)
-        {
             k.release(b, velocity);
         }
     }
@@ -494,14 +484,15 @@ impl Engine {
     /// Removing a ball renumbers the ones after it, so every index anything
     /// else is holding has to move with it. That is why this lives on the
     /// engine and is not something a caller can do by hand.
-    pub fn destroy_captured_ball(&mut self, shape: usize) {
+    pub fn destroy_captured_ball(&mut self, shape: usize) -> bool {
         let Some(Shape::Kicker(k)) = self.shapes.get_mut(shape) else {
-            return;
+            return false;
         };
         let Some(ball) = k.captured.take() else {
-            return;
+            return false;
         };
         self.remove_ball(ball);
+        true
     }
 
     /// Takes a ball off the table, keeping every stored index consistent.
@@ -509,9 +500,12 @@ impl Engine {
         if ball >= self.balls.len() {
             return;
         }
-        self.balls.remove(ball);
+        let removed = self.balls.remove(ball);
         for s in &mut self.shapes {
             if let Shape::Kicker(k) = s {
+                if k.last_captured_id == Some(removed.id) {
+                    k.last_captured_id = None;
+                }
                 k.captured = match k.captured {
                     Some(c) if c == ball => None,
                     Some(c) if c > ball => Some(c - 1),
@@ -873,11 +867,9 @@ impl Engine {
                 continue;
             };
             kicker.end_step();
-            if kicker.captured.is_some() {
-                continue; // still holding it: it has not gone anywhere
-            }
             for (b, ball) in self.balls.iter().enumerate() {
-                if kicker.check_exit(b, ball) && reports {
+                // A second ball may already be held when the first clears the hole.
+                if kicker.captured != Some(b) && kicker.check_exit(b, ball) && reports {
                     self.events.push(Event::Unhit { shape: s, ball: b });
                 }
             }

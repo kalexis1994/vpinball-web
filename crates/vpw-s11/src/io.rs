@@ -398,6 +398,7 @@ const LEFT_FLIPPER_BITS: u8 = 0x0c;
 /// order. This is the Williams half of `ssSolNo`, `s11.c:539`; Data East wired
 /// the same six lines differently again.
 const SPECIAL_ORDER: [u8; 6] = [5, 4, 1, 2, 0, 3];
+const DE_SPECIAL_ORDER: [u8; 6] = [3, 4, 5, 1, 0, 2];
 
 /// The output that says a game is in progress. `S11_GAMEONSOL`.
 const GAME_ON: u8 = 23;
@@ -480,7 +481,22 @@ impl Solenoids {
     /// `line` is 0 to 5 in the order the original hooks them up, and `level` is
     /// the pin: **low means on**, as it does on all of these.
     pub fn set_special_line(&mut self, now: f32, line: usize, level: bool) {
-        let Some(&offset) = SPECIAL_ORDER.get(line) else {
+        self.drive_special_line(now, line, level, false);
+    }
+
+    pub(crate) fn drive_special_line(
+        &mut self,
+        now: f32,
+        line: usize,
+        level: bool,
+        data_east: bool,
+    ) {
+        let order = if data_east {
+            DE_SPECIAL_ORDER
+        } else {
+            SPECIAL_ORDER
+        };
+        let Some(&offset) = order.get(line) else {
             return;
         };
         let bit = 1u8 << offset;
@@ -863,12 +879,21 @@ mod tests {
         assert_eq!(s.active() & 0xFF00_0000, 0, "and there is no second bank");
     }
 
-    /// The six control lines do not reach the six special solenoids in order.
-    ///
-    /// The lines arrive PIA 1 CA2, PIA 1 CB2, PIA 3 CA2, PIA 3 CB2, PIA 4 CA2,
-    /// PIA 4 CB2, and they land on solenoids 22, 21, 18, 19, 17, 20. Getting
-    /// this wrong swaps a table's diverters for its slingshots, which is the
-    /// kind of thing that looks like a physics bug.
+    /// Data East uses the second row of PinMAME's ssSolNo.
+    #[test]
+    fn data_east_special_lines_follow_the_other_pia_pinout() {
+        for (line, expected) in [20, 21, 22, 18, 17, 19].into_iter().enumerate() {
+            let mut s = Solenoids::new();
+            s.set_special_enabled(0.0, true);
+            s.drive_special_line(0.0, line, false, true);
+            assert_eq!(s.active() & 0x003f_0000, 1 << (expected - 1));
+            s.drive_special_line(0.0, line, true, true);
+            assert_eq!(s.active() & 0x003f_0000, 0);
+        }
+    }
+
+    /// Williams routes PIA 1 CA2, PIA 1 CB2, PIA 3 CA2, PIA 3 CB2,
+    /// PIA 4 CA2 and PIA 4 CB2 to solenoids 22, 21, 18, 19, 17 and 20.
     #[test]
     fn the_control_lines_land_where_the_wiring_puts_them() {
         for (line, expected) in [(0, 22), (1, 21), (2, 18), (3, 19), (4, 17), (5, 20)] {

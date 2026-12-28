@@ -74,7 +74,7 @@ use crate::bulb::Drive;
 pub struct Game {
     /// The set's name, as PinMAME and every table's `cGameName` spell it.
     pub set: &'static str,
-    /// `S11A`, `S11B`, `DE`, and so on. Informational.
+    /// `S11A`, `S11B`, `DE`, and so on. Data East uses different PIA lines.
     pub family: &'static str,
     pub display: DisplayConfig,
     pub layout: Layout,
@@ -101,22 +101,36 @@ pub fn bulb_outputs(set: &str) -> &'static [(u8, Drive)] {
     const GI: Drive = Drive::GENERAL_ILLUMINATION;
     const FLASH: Drive = Drive::FLASHER;
     let set = set.to_ascii_lowercase();
+    // PinMAME s11.c: the same low drivers operate coils or flashers
+    // depending on the bank selected by the relay.
+    macro_rules! flash_bank {
+        ($flash:expr; $($output:expr),*) => {
+            &[$($output,)* (25,$flash),(26,$flash),(27,$flash),(28,$flash),
+              (29,$flash),(30,$flash),(31,$flash),(32,$flash)]
+        };
+    }
+    match set.split('_').next() {
+        Some("diner") => return flash_bank!(FLASH; (9, FLASH), (10, GI), (11, FLASH)),
+        Some("whirl") => return flash_bank!(FLASH; (11, GI), (16, GI)),
+        Some("taxi") => return flash_bank!(FLASH; (10, GI), (11, GI), (15, FLASH), (16, FLASH)),
+        Some("esha") => {
+            return flash_bank!(FLASH; (10, GI), (11, GI), (14, FLASH), (15, GI), (16, FLASH));
+        }
+        Some("jupk") => {
+            // core.c CORE_MODOUT_BULB_89_32V_DC_S11: transistor and diode drop 2 V.
+            const DE_FLASH: Drive = Drive {
+                volts: 30.0,
+                serial_r: 3.0,
+                ..FLASH
+            };
+            return flash_bank!(DE_FLASH; (11, GI));
+        }
+        _ => {}
+    }
     // F-14 (PinMAME s11.c, 673d19e): 10 ejects the center-left saucer.
     // Relay 14 switches drivers 1-8 to the C-side flashers on 25-32.
     if set.starts_with("f14") {
-        return &[
-            (9, FLASH),
-            (11, GI),
-            (15, FLASH),
-            (25, FLASH),
-            (26, FLASH),
-            (27, FLASH),
-            (28, FLASH),
-            (29, FLASH),
-            (30, FLASH),
-            (31, FLASH),
-            (32, FLASH),
-        ];
+        return flash_bank!(FLASH; (9, FLASH), (11, GI), (15, FLASH));
     }
     // Big Guns. `s11.c:930`.
     if set.starts_with("bguns") {
@@ -145,9 +159,29 @@ pub fn bulb_outputs(set: &str) -> &'static [(u8, Drive)] {
 /// to the CPU.
 pub fn wiring(set: &str) -> Wiring {
     let set = set.to_ascii_lowercase();
+    // s11games.c INITGAME, and degames.c INITGAMES11 for Jurassic Park.
+    match set.split('_').next() {
+        Some("diner" | "whirl" | "taxi" | "esha") => {
+            return Wiring {
+                mux: Some(12),
+                mux_switch_2: true,
+                flipper_buttons: (58, 57),
+                ..Wiring::default()
+            };
+        }
+        Some("jupk") => {
+            return Wiring {
+                mux: Some(10),
+                flipper_buttons: (63, 64),
+                ..Wiring::default()
+            };
+        }
+        _ => {}
+    }
     if set.starts_with("f14") {
         return Wiring {
             mux: Some(14),
+            mux_switch_2: false,
             special_switches: [57, 58, 0, 28, 0, 0],
             flipper_buttons: (63, 15),
         };
@@ -161,6 +195,8 @@ pub fn wiring(set: &str) -> Wiring {
 pub struct Wiring {
     /// The solenoid that throws the A/C mux relay, if this game has one.
     pub mux: Option<u8>,
+    /// S11_MUXSW2: the relay also closes switch 2 on these boards.
+    pub mux_switch_2: bool,
     /// The playfield switch that fires each of special solenoids 17 to 22
     /// directly, or 0 where the CPU drives it instead.
     pub special_switches: [u8; 6],
@@ -212,6 +248,40 @@ fn parse_row(line: &'static str) -> Option<Game> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn relay_feedback_and_flasher_bank_follow_the_game_wiring() {
+        for set in ["diner_l4", "WHIRL_L3", "taxi_l4", "esha_la3", "jupk_600"] {
+            let mut board = crate::board::Board::new();
+            let de = set == "jupk_600";
+            let relay = if de { 10 } else { 12 };
+            let config = wiring(set);
+            assert_eq!(config.mux, Some(relay));
+            assert_eq!(config.flipper_buttons, if de { (63, 64) } else { (58, 57) });
+            board.configure_wiring(config, de);
+            board.solenoids.set_high(0.0, 1 << (relay - 9));
+            board.solenoids.set_low(0.0, 2);
+            board.refresh_outputs();
+            assert_eq!(board.switches.is_closed(2), !de);
+            assert!(
+                !board.solenoids.did_fire(2),
+                "{set} flasher fired the feeder"
+            );
+            assert!(board.solenoids.did_fire(26));
+            assert!(bulb_outputs(set).iter().any(|(n, _)| *n == 26));
+            assert!(
+                !bulb_outputs(set)
+                    .iter()
+                    .any(|(n, _)| *n == 2 || *n == relay)
+            );
+            board.solenoids.set_high(0.0, 0);
+            for _ in 0..8 {
+                board.refresh_outputs();
+            }
+            assert!(!board.switches.is_closed(2));
+            assert_ne!(board.solenoids.active() & 2, 0);
+        }
+    }
 
     #[test]
     fn f14_center_left_eject_is_a_coil_and_only_11_is_gi() {

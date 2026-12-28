@@ -541,7 +541,10 @@ impl Object for Item {
         };
         match specific {
             Ok(v) => Ok(v),
-            Err(e) => {
+            // A known member can fail, e.g. LastCapturedBall after DestroyBall.
+            // Let VBScript's On Error handle it instead of returning Empty.
+            Err(e) if e.number != 438 => Err(e),
+            Err(_) => {
                 // Where the part is, for every kind that does not keep its
                 // own. A flasher tracks a position the script moves and
                 // answers from that; a primitive, a bumper or a light answers
@@ -554,18 +557,7 @@ impl Object for Item {
                 if let Some(v) = self.position_get(&lower) {
                     return Ok(v);
                 }
-                // Accepted rather than refused, for the reason in the module
-                // note: a real Visual Pinball part has every member, so
-                // answering "no such member" is the less faithful of the two
-                // mistakes. But it is *said*, because the two cases hiding
-                // behind this line are worlds apart — a table asking for a
-                // presentational member this renderer does not do yet, and a
-                // member that is implemented and failed. The second one was
-                // invisible until a kicker quietly refused to make a ball.
-                // 438 is "no such member", which is the case this is for.
-                if e.number != 438 {
-                    log::warn!("{}.{name}: {e}", self.name);
-                }
+                // Preserve the permissive fallback for unknown visual properties.
                 Ok(self.remembered(&lower))
             }
         }
@@ -1294,18 +1286,29 @@ impl Item {
     fn kicker_get(&self, name: &str, args: &[Value]) -> Result<Value> {
         match name {
             "ballcntover" => {
-                let held = self
+                // Kicker::BallCntOver checks volume membership until Unhit,
+                // even after Kick has cleared the capture latch.
+                let engine = self.engine.borrow();
+                let mut count = 0;
+                if let Some(Shape::Kicker(k)) = self.shape().and_then(|i| engine.shapes().get(i)) {
+                    for (i, ball) in engine.balls.iter().enumerate() {
+                        if k.has_ball(i) {
+                            count += 1;
+                            self.ball_refs.active.set(Some(ball.id));
+                        }
+                    }
+                }
+                Ok(Value::Long(count))
+            }
+            "lastcapturedball" => {
+                let id = self
                     .with_shape(|s| match s {
-                        Shape::Kicker(k) => k.captured,
+                        Shape::Kicker(k) => k.last_captured_id,
                         _ => None,
                     })
-                    .flatten();
-                if let Some(index) = held
-                    && let Some(ball) = self.engine.borrow().balls.get(index)
-                {
-                    self.ball_refs.active.set(Some(ball.id));
-                }
-                Ok(Value::Long(i32::from(held.is_some())))
+                    .flatten()
+                    .ok_or_else(Error::object_variable_not_set)?;
+                Ok(self.ball_refs.object(id))
             }
             "createball" | "createsizedball" | "createsizedballwithmass" => {
                 let radius = args
@@ -1342,10 +1345,7 @@ impl Item {
                 let id = self.engine.borrow().balls[index].id;
                 Ok(self.ball_refs.object(id))
             }
-            "destroyball" => {
-                self.destroy_ball();
-                Ok(Value::Empty)
-            }
+            "destroyball" => Ok(Value::Long(i32::from(self.destroy_ball()))),
             // `Kick angle, speed [, inclination]`: the whole point of a
             // kicker. `KickZ` and `KickXYZ` are the same call with the ball
             // nudged first (`kicker.cpp:704`, `:762`, `:768`); tables reach for
@@ -1412,10 +1412,13 @@ impl Item {
         Ok(ball)
     }
 
-    fn destroy_ball(&self) {
-        let Some(i) = self.shape() else { return };
-        self.engine.borrow_mut().destroy_captured_ball(i);
-        self.ball_refs.prune();
+    fn destroy_ball(&self) -> bool {
+        let Some(i) = self.shape() else { return false };
+        let destroyed = self.engine.borrow_mut().destroy_captured_ball(i);
+        if destroyed {
+            self.ball_refs.prune();
+        }
+        destroyed
     }
 
     /// `KickXYZ angle, speed, inclination, x, y, z` (`kicker.cpp:704`), which
@@ -1447,6 +1450,10 @@ impl Item {
         }
 
         let mut engine = self.engine.borrow_mut();
+        // Empty kickers must not advance the scatter RNG during a ball search.
+        if !matches!(engine.shapes().get(i), Some(Shape::Kicker(k)) if k.captured.is_some()) {
+            return Ok(());
+        }
         // The scatter (`kicker.cpp:720-728`). `rand_mt_m11()` gives -1..1 and
         // the shaping `r * (1 - r²) * 2.59808` bends a flat distribution into
         // one that clusters near the aimed angle and reaches the full scatter

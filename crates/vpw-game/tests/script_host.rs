@@ -206,6 +206,81 @@ fn a_table_without_a_script_nudge_still_gets_the_cabinet_default() {
 }
 
 #[test]
+fn a_trough_can_hold_the_next_ball_before_the_previous_unhit() {
+    use vpin::vpx::gameitem::{GameItemEnum, kicker::Kicker};
+    let mut table = vpin::vpx::VPX::default();
+    table.gameitems.push(GameItemEnum::Kicker(Kicker {
+        name: "Cup".into(),
+        ..Default::default()
+    }));
+    table.gamedata.code = br#"
+        Dim a, b, first, both, after, last, departed, removed, missing
+        Sub Cup_UnHit
+            departed = ActiveBall.ID
+        End Sub
+    "#
+    .as_slice()
+    .into();
+    let mut scene = vpw_table::geometry::extract(&table);
+    let mut game = Game::load(&table, &mut scene, Resources::new(Rc::new(NoLibraries))).unwrap();
+    game.start().unwrap();
+    game.script_mut()
+        .load(
+            r#"
+        Set a = Cup.CreateBall
+        Cup.KickXYZ 90, 4, 0, 150, 0, 0
+        first = Cup.BallCntOver
+        last = (Cup.LastCapturedBall Is a) And (ActiveBall Is a)
+        Set b = Cup.CreateBall
+        both = Cup.BallCntOver
+    "#,
+        )
+        .unwrap();
+    let outgoing = game.engine.borrow().balls[0].id;
+    game.step();
+    game.script_mut()
+        .load(
+            r#"
+        after = Cup.BallCntOver
+        last = last And (Cup.LastCapturedBall Is b) And (ActiveBall Is b)
+        removed = Cup.DestroyBall
+        missing = Cup.DestroyBall
+    "#,
+        )
+        .unwrap();
+    for (key, expected) in [
+        ("first", 1),
+        ("both", 2),
+        ("after", 1),
+        ("removed", 1),
+        ("missing", 0),
+        ("departed", outgoing as i32),
+    ] {
+        assert_eq!(
+            game.script().get_global(key).unwrap().to_int().unwrap(),
+            expected,
+            "{key}"
+        );
+    }
+    assert!(game.script().get_global("last").unwrap().to_bool().unwrap());
+    assert_eq!(
+        game.script_mut()
+            .load("Set b = Cup.LastCapturedBall")
+            .unwrap_err()
+            .number,
+        91
+    );
+    assert_eq!(game.engine.borrow().balls.len(), 1);
+    game.script_mut().load("Set b = Cup.CreateBall").unwrap();
+    game.new_ball();
+    game.script_mut().load("after = Cup.BallCntOver").unwrap();
+    assert_eq!(
+        game.script().get_global("after").unwrap().to_int().unwrap(),
+        0
+    );
+}
+
+#[test]
 fn ball_handles_survive_compaction_but_never_retarget_a_destroyed_ball() {
     use vpin::vpx::gameitem::{GameItemEnum, kicker::Kicker};
     let mut table = vpin::vpx::VPX::default();

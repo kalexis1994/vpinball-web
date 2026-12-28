@@ -1472,7 +1472,10 @@ impl Game {
     /// Puts a ball in front of the plunger and clears any tilt.
     pub fn new_ball(&mut self) {
         let mut engine = self.engine.borrow_mut();
-        engine.balls.clear();
+        // Clear kicker and trigger occupancy before reusing ball index zero.
+        for index in (0..engine.balls.len()).rev() {
+            engine.remove_ball(index);
+        }
         engine.nudge.reset();
         drop(engine);
         self.state.items.ball_refs.prune();

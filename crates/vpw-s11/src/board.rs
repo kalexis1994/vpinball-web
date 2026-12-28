@@ -76,6 +76,8 @@ pub struct Board {
     /// The switches the two flipper buttons close, left then right. See
     /// [`crate::io::FIRST_FLIPPER`].
     flipper_buttons: (u8, u8),
+    pub(crate) data_east: bool,
+    mux_feedback: Option<u8>,
 
     /// Advance button of the diagnostic menu (inside the door).
     pub diagnostic_advance: bool,
@@ -106,6 +108,8 @@ impl Board {
             solenoids: Solenoids::new(),
             special_switches: [0; 6],
             flipper_buttons: (0, 0),
+            data_east: false,
+            mux_feedback: None,
             diagnostic_advance: false,
             diagnostic_up: false,
             last_unmapped: None,
@@ -303,7 +307,19 @@ impl Board {
     /// One of the six special-solenoid control lines has moved.
     fn drive_special(&mut self, line: usize, level: bool) {
         let now = self.seconds();
-        self.solenoids.set_special_line(now, line, level);
+        self.solenoids
+            .drive_special_line(now, line, level, self.data_east);
+    }
+
+    /// Install the game's relay and return contact before the ROM boots.
+    pub fn configure_wiring(&mut self, wiring: crate::games::Wiring, data_east: bool) {
+        self.data_east = data_east;
+        if let Some(mux) = wiring.mux {
+            self.solenoids.set_mux(mux);
+        }
+        self.mux_feedback = wiring.mux.filter(|_| wiring.mux_switch_2);
+        self.set_special_switches(wiring.special_switches);
+        self.set_flipper_buttons(wiring.flipper_buttons);
     }
 
     /// Which playfield switch, if any, fires each of the six special solenoids
@@ -389,6 +405,11 @@ impl Board {
         self.lamps.integrate(now);
         self.solenoids.integrate(now);
         self.solenoids.refresh();
+        // PinMAME s11.c switch update reads the smoothed relay output.
+        // Never overwrite switch 2 on games where it is a tilt switch.
+        if let Some(relay) = self.mux_feedback {
+            self.switches.set(2, self.solenoids.did_fire(relay));
+        }
     }
 
     /// The board's clock, in seconds, which is what the bulbs are integrated

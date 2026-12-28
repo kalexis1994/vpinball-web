@@ -569,14 +569,16 @@ impl System11 {
         }
         self.periodic_was_asserted = asserted;
 
+        // s11_irqline: DE inverts Advance and idles both door lines high.
+        let de = self.board.data_east;
         let pia2 = &mut self.board.pias[pia::DISPLAY_SELECT];
         if asserted {
             let (advance, up) = (self.board.diagnostic_advance, self.board.diagnostic_up);
-            pia2.set_ca1(advance);
+            pia2.set_ca1(advance ^ de);
             pia2.set_cb1(up);
         } else {
-            pia2.set_ca1(false);
-            pia2.set_cb1(false);
+            pia2.set_ca1(de);
+            pia2.set_cb1(de);
         }
     }
 }

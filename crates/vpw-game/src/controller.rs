@@ -715,11 +715,7 @@ impl Machine {
         // How this game's board is wired beyond what every System 11 shares:
         // the mux relay and the switches that fire special solenoids directly.
         let wiring = vpw_s11::games::wiring(set);
-        if let Some(mux) = wiring.mux {
-            board.set_mux_solenoid(mux);
-        }
-        board.set_special_switches(wiring.special_switches);
-        board.set_flipper_buttons(wiring.flipper_buttons);
+        board.board.configure_wiring(wiring, game.family == "DE");
 
         // Which of the solenoid outputs are bulbs rather than coils.
         for &(number, drive) in vpw_s11::games::bulb_outputs(set) {

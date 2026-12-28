@@ -662,6 +662,8 @@ pub struct Kicker {
     pub enabled: bool,
     /// Which ball it has inside, if it has one.
     pub captured: Option<usize>,
+    /// Stable ID retained after Kick until destruction or the next capture.
+    pub last_captured_id: Option<u32>,
     /// Which balls the hole counts as being inside it, one per bit.
     ///
     /// The original's `m_vpVolObjs`, which it keeps on the **ball** as the set
@@ -721,6 +723,7 @@ impl Kicker {
             fall_through: false,
             enabled: true,
             captured: None,
+            last_captured_id: None,
             inside: 0,
             touched: 0,
             hit_mesh: Vec::new(),
@@ -970,6 +973,7 @@ impl Kicker {
         ball.pos.z = self.circle.z_low + ball.radius;
         ball.locked = true;
         self.captured = Some(index);
+        self.last_captured_id = Some(ball.id);
         self.inside |= 1u64 << (index.min(63));
         KickerHit::Captured
     }
@@ -1004,6 +1008,7 @@ impl Kicker {
     /// through the same `Unhit` as one that rolled in.
     pub fn hold(&mut self, ball: &mut Ball, index: usize) {
         self.captured = Some(index);
+        self.last_captured_id = Some(ball.id);
         self.inside |= 1u64 << (index.min(63));
         ball.pos = Vec3::new(
             self.circle.center.x,
