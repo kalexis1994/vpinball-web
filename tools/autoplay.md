@@ -18,7 +18,29 @@ Leave `VPW_PINMAME_DLL` unset for the Rust tests.
 
 Only these profiles have been wired up. A booted CPU does not establish that
 the ROM is ready for play. In particular, check the DMD and the serve trace
-for Theatre of Magic. DCS and SAM sound synthesis are not implemented.
+for Theatre of Magic. SAM sound synthesis is not implemented.
+
+## Williams DCS audio
+
+The Rust player runs the ADSP-2105 firmware from the local sound chips for
+`afm_113b`, `mm_109b` (DCS-95) and `tom_14hb` (original DCS). A CPU-only ZIP
+retains the silent startup path. A partial sound set reports the missing chip.
+The original board uses a program-space latch. DCS-95 uses a data-space
+latch and a second ROM bank register. Both feed the mixer at 48 kHz from
+the 31.25 kHz mono serial output.
+
+Set `VPW_ROMS` to the ROM directory to include firmware in
+`cargo test --release -p vpw-wpc --lib dcs`. For the browser test, set
+`VPW_TABLE` and `VPW_ROM` to matching files and `VPW_EXPECT_DCS=1` before
+running `npm --prefix web test -- tests/rom-game.spec.ts`.
+
+The autoplay JSON field `rom_audio` counts native DAC samples, nonzero
+samples after the first Start input, peak magnitude, command bytes, unread
+command overwrites, replies and reset writes. The last reset and the first
+subsequent nonzero output are timed in milliseconds after Start is pressed,
+relative to the simulation clock. These counters exclude mechanical
+sounds. They detect silence and interrupted streams without storing audio.
+They cannot establish waveform or perceptual equivalence to PinMAME.
 
 ## Optional comparison on Windows x64
 

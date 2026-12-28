@@ -25,14 +25,31 @@ fn cold_boot_and_persistent_memory() {
         let board = Machine::new();
         board.load(set, &zip, None).unwrap();
         assert!(board.is_running());
-        for _ in 0..seconds * 1000 {
-            board.advance(0.001);
+        // Real DSP startup changes the phase of the attract animation.
+        // Observe the sequence, including blank frames between messages.
+        let mut visible_frames = 0;
+        let mut audible = false;
+        for _ in 0..seconds * 10 {
+            for _ in 0..100 {
+                board.advance(0.001);
+            }
+            let (pixels, width, height) = board.dmd();
+            assert_eq!((width, height, pixels.len()), (128, 32, 4096));
+            if pixels.contains(&0) && pixels.iter().any(|v| *v > 0) {
+                visible_frames += 1;
+            }
+            for sample in board.take_audio() {
+                assert!(sample.is_finite() && sample.abs() <= 1.0);
+                audible |= sample.abs() > 0.001;
+            }
         }
-        let (pixels, width, height) = board.dmd();
-        assert_eq!((width, height, pixels.len()), (128, 32, 4096));
-        assert!(pixels.iter().any(|v| *v > 0), "{set} display was blank");
-        assert!(pixels.iter().any(|v| *v == 0), "{set} display was solid");
+        println!("{set} visible frames {visible_frames}, audible {audible}");
+        assert!(visible_frames >= 2, "{set} display did not show content");
+        if set != "twenty4_150" {
+            assert!(board.sound_stats().0 && audible, "{set} DCS was silent");
+        }
         if set == "tom_14hb" {
+            let (pixels, width, _) = board.dmd();
             for line in pixels.chunks(width) {
                 println!(
                     "{}",

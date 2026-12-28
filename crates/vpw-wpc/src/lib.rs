@@ -28,6 +28,7 @@
 //! Ported from PinMAME's `src/wpc/wpc.c`, which is under BSD-3-Clause.
 
 mod asic;
+pub mod dcs;
 mod dmd;
 pub mod games;
 mod switch_controller;

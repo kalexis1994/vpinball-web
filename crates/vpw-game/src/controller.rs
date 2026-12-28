@@ -214,7 +214,9 @@ impl Hardware {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(_) => Vec::new(),
             Self::Sam(_) => Vec::new(),
-            Self::Wpc(_) => Vec::new(),
+            Self::Wpc(b) => b.bus.asic.dcs.as_mut().map_or_else(Vec::new, |board| {
+                board.take_audio_at(vpw_s11::DEFAULT_AUDIO_RATE)
+            }),
             Self::S11(b) => b.drain_audio(),
             // The Whitestar's sound board is a processor of its own, running
             // its own firmware out of the game's ROMs, and its output comes
@@ -229,7 +231,12 @@ impl Hardware {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(_) => (false, 0),
             Self::Sam(_) => (false, 0),
-            Self::Wpc(_) => (false, 0),
+            Self::Wpc(b) => b
+                .bus
+                .asic
+                .dcs
+                .as_ref()
+                .map_or((false, 0), |board| (true, board.audio_stats().samples)),
             // A System 11 makes its own sound on the same board, so there is
             // never a separate one to be missing.
             Self::S11(_) => (true, 0),
@@ -654,9 +661,15 @@ impl Machine {
                 return Err(format!("{name} needs the Windows PinMAME backend"));
             }
             Which::Wpc(game) => {
-                let image = pick(&images, game.image)
+                let mut images = images;
+                let index = images
+                    .iter()
+                    .position(|(name, _)| name == game.image)
                     .ok_or_else(|| format!("{} missing from ZIP", game.image))?;
-                *self.board.borrow_mut() = Hardware::Wpc(game.boot(image, cmos)?);
+                let (_, image) = images.swap_remove(index);
+                let sound = vpw_wpc::dcs::Dcs::from_images(game.set, images)?;
+                *self.board.borrow_mut() =
+                    Hardware::Wpc(game.boot_with_sound(&image, cmos, sound)?);
             }
             Which::S11(game) => {
                 self.load_s11(game, set, &images, cmos)?;
@@ -859,6 +872,13 @@ impl Machine {
     /// See [`vpw_ws::Whitestar::sound_stats`].
     pub fn sound_stats(&self) -> (bool, u64) {
         self.board.borrow().sound_stats()
+    }
+
+    pub fn dcs_audio_stats(&self) -> Option<vpw_wpc::dcs::AudioStats> {
+        match &*self.board.borrow() {
+            Hardware::Wpc(board) => board.bus.asic.dcs.as_ref().map(|dcs| dcs.audio_stats()),
+            _ => None,
+        }
     }
 
     /// The machine's battery-backed memory: settings, audits, high scores.

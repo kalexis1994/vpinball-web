@@ -93,6 +93,7 @@ const REGISTERS: usize = 0x50;
 pub const SWITCH_COLUMNS: usize = 8;
 
 pub struct Asic {
+    pub dcs: Option<Box<crate::dcs::Dcs>>,
     wpc95: bool,
     controller: Option<crate::switch_controller::SwitchController>,
     dcs_second_reply: bool,
@@ -147,6 +148,7 @@ impl Asic {
         Self {
             data,
             wpc95: false,
+            dcs: None,
             controller: None,
             dcs_second_reply: false,
             switches: [0; SWITCH_COLUMNS],
@@ -193,9 +195,14 @@ impl Asic {
         let wiring = (self.inverted, self.flipper_matrix);
         let flippers = self.flipper_switches;
         let controller = self.controller.take();
+        let dcs = self.dcs.take();
         let wpc95 = self.wpc95;
         *self = Self::new();
         self.controller = controller;
+        self.dcs = dcs;
+        if let Some(board) = &mut self.dcs {
+            board.reset();
+        }
         self.wpc95 = wpc95;
         if let Some(controller) = self.controller.as_mut() {
             controller.reset();
@@ -225,6 +232,8 @@ impl Asic {
             r::DIPSWITCH => self.dip_switches,
             // WPCS without an audio CPU (PinMAME wmssnd.c, wpcsoff_*).
             // The reply latch and the command latch are independent.
+            r::SND_CTRL if let Some(board) = &self.dcs => board.status(),
+            r::SND_DATA if let Some(board) = &mut self.dcs => board.read_reply(),
             r::SND_CTRL if self.controller.is_some() => u8::from(self.sound_ready) << 7,
             r::SND_CTRL => u8::from(self.sound_ready),
             r::SND_DATA => {
@@ -291,6 +300,8 @@ impl Asic {
                     controller.write(value);
                 }
             }
+            r::SND_CTRL if let Some(board) = &mut self.dcs => board.host_reset(),
+            r::SND_DATA if let Some(board) = &mut self.dcs => board.command(value),
             r::SND_CTRL => {
                 self.sound_ready = false;
                 self.sound_reply = 0;
@@ -345,7 +356,9 @@ impl Asic {
     }
 
     pub(crate) fn advance_timer(&mut self, cycles: u32) {
-        if self.sound_cycles_left != 0 {
+        if let Some(board) = &mut self.dcs {
+            board.advance(cycles);
+        } else if self.sound_cycles_left != 0 {
             self.sound_cycles_left = self.sound_cycles_left.saturating_sub(cycles);
             if self.sound_cycles_left == 0 {
                 // The silent DCS board sends two boot bytes (wmssnd.c).

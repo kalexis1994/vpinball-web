@@ -78,6 +78,15 @@ impl Game {
     }
 
     pub fn boot(&self, image: &[u8], saved: Option<&[u8]>) -> Result<Box<crate::Wpc>, String> {
+        self.boot_with_sound(image, saved, None)
+    }
+
+    pub fn boot_with_sound(
+        &self,
+        image: &[u8],
+        saved: Option<&[u8]>,
+        sound: Option<Box<crate::dcs::Dcs>>,
+    ) -> Result<Box<crate::Wpc>, String> {
         let size = if self.board == Board::Wpc95 {
             0x100000
         } else {
@@ -89,6 +98,7 @@ impl Game {
         let mut machine = Box::new(crate::Wpc::new());
         machine.load_rom(image).map_err(|e| e.to_string())?;
         machine.bus.asic.configure(self);
+        machine.bus.asic.dcs = sound;
         machine.bus.fast_flip_address = self.fast_flip_address();
         if let Some(saved) = saved {
             if saved.len() != machine.bus.nvram().len() {

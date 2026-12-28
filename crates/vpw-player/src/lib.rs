@@ -526,7 +526,7 @@ impl Player {
             log::log!(
                 level,
                 "{fps:.1} fps | {tps:.0} physics ticks/s (target 1000) | render {:.2} ms avg | \
-                 sound board {:.0} samples/s (target 24242)",
+                 sound board {:.0} samples/s",
                 self.stats.render_ms_avg,
                 self.stats.sound_rate
             );

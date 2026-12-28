@@ -4,6 +4,7 @@ use super::{
 };
 use std::time::Instant;
 
+mod dcs;
 mod serve;
 use serve::Serve;
 
@@ -146,6 +147,7 @@ pub(super) fn play(
     let mut message_count = 0;
     let mut messages = std::collections::BTreeSet::new();
     let mut ticks = 0;
+    let mut dcs = dcs::Monitor::default();
     let mut audio = vec![0.0; (super::AUDIO_RATE / 100 * 2) as usize];
     let mut max_balls = 0;
     let mut recent = std::collections::VecDeque::with_capacity(12);
@@ -169,6 +171,9 @@ pub(super) fn play(
                 coin = coin_base(display_ms) + jitter;
                 start_at = coin + 1800;
             }
+        }
+        if t == start_at {
+            dcs.start(game.machine().dcs_audio_stats());
         }
         let mut key = |code: &str, down: bool| {
             game.key(code, down);
@@ -236,6 +241,9 @@ pub(super) fn play(
         }
         game.step();
         ticks = t + 1;
+        if let Some(stats) = game.machine().dcs_audio_stats() {
+            dcs.observe(ticks, stats);
+        }
         if ticks % 17 == 0 {
             game.game_sync();
             game.new_frame();
@@ -333,6 +341,10 @@ pub(super) fn play(
         }
     }
     let elapsed = start.elapsed().as_secs_f64();
+    let rom_audio = game
+        .machine()
+        .dcs_audio_stats()
+        .map(|stats| dcs.report(stats));
     let trace = log.0.lock().unwrap();
     let status = if !trace.errors.is_empty()
         || (!script_only && (!game.machine().is_running() || changes == 0))
@@ -354,7 +366,7 @@ pub(super) fn play(
     Ok(
         json!({"serve":serve.map(|s|s.report()),"first_upper_half":first_upper_half,"first_pulses":first_pulses,"status":status,"seed":seed,"loaded_set":set,"rom_requests":*dirs.requests.borrow(),
         "physics_profile":game.engine.borrow().physics_profile().label(),"file_physics_profile":original.label(),
-        "ticks":ticks,"wall_seconds":elapsed,"load_seconds":boot,"max_balls":max_balls,"output_changes":changes,
+        "ticks":ticks,"wall_seconds":elapsed,"load_seconds":boot,"max_balls":max_balls,"output_changes":changes,"rom_audio":rom_audio,
         "last_movement":last_movement,"recent":recent,"switch_closures_20ms":edges.as_slice(),"flips":flips,"inputs":input_log,"t2":is_t2.then(||json!({"credit":state.credit,"started":state.started,"served":state.served,"over":state.over,"score":state.score})),
         "display_ms":display_ms,"motion_ticks":motion_ticks,"first_motion":first_motion,"last_motion":last_motion,
         "message_count":message_count,"messages":messages,"handlers":trace.events,"errors":trace.errors,"warnings":trace.warnings}),
