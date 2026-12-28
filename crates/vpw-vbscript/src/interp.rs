@@ -42,6 +42,8 @@ use crate::ops;
 use crate::parser;
 use crate::value::{Array, Value};
 
+mod arguments;
+
 /// How deep procedure calls may nest.
 ///
 /// VBScript has no such limit; the native stack does. A table with a bug that
@@ -479,11 +481,13 @@ impl Interpreter {
                     let bounds = self.eval_bounds(bounds)?;
                     let cell = self.lookup_or_declare(name);
                     let current = read(&cell);
+                    if let Value::Array(array) = &current {
+                        self.check_array_resize(array)?;
+                    }
                     match (preserve, &current) {
                         (true, Value::Array(a)) => a.borrow_mut().redim_preserve(bounds)?,
                         _ => {
-                            *cell.borrow_mut() =
-                                Value::Array(Rc::new(RefCell::new(Array::new(bounds)?)));
+                            cell.write(Value::Array(Rc::new(RefCell::new(Array::new(bounds)?))));
                         }
                     }
                 }
@@ -607,6 +611,7 @@ impl Interpreter {
                     if let Some(cell) = self.lookup(name)
                         && let Value::Array(a) = read(&cell)
                     {
+                        self.check_array_resize(&a)?;
                         // `Erase` on a fixed-size array empties its elements
                         // and keeps its shape.
                         let mut a = a.borrow_mut();
@@ -650,7 +655,7 @@ impl Interpreter {
         }
 
         let cell = self.lookup_or_declare(var);
-        *cell.borrow_mut() = Value::from_number(start);
+        cell.write(Value::from_number(start));
 
         loop {
             let current = read(&cell).to_number()?;
@@ -667,7 +672,7 @@ impl Interpreter {
                 other => other?,
             }
             let current = read(&cell).to_number()?;
-            *cell.borrow_mut() = Value::from_number(current + step);
+            cell.write(Value::from_number(current + step));
         }
     }
 
@@ -683,14 +688,14 @@ impl Interpreter {
 
         let cell = self.lookup_or_declare(var);
         for item in items {
-            *cell.borrow_mut() = item;
+            cell.write(item);
             match self.run_block(body) {
                 Err(e) if e.as_control() == Some(Control::ExitFor) => return Ok(()),
                 other => other?,
             }
         }
         // IEnumVARIANT exhaustion clears the iterator. Exit For retains it.
-        *cell.borrow_mut() = Value::Empty;
+        cell.write(Value::Empty);
         Ok(())
     }
 
@@ -786,7 +791,7 @@ impl Interpreter {
                         self.declare_checked(name)?
                     }
                 };
-                *cell.borrow_mut() = into_cell(v)?;
+                cell.write(into_cell(v)?);
                 Ok(())
             }
 
@@ -893,7 +898,7 @@ impl Interpreter {
         }
         if let Some(cell) = inst.field(name) {
             if args.is_empty() {
-                *cell.borrow_mut() = v;
+                cell.write(v);
                 return Ok(());
             }
             // An indexed write into a field that holds an array.
@@ -918,6 +923,7 @@ impl Interpreter {
             Expr::Str(s) => Ok(Value::Str(s.clone())),
 
             Expr::Ident(name) => self.eval_ident(name),
+            Expr::Grouped(inner) => self.eval(inner),
 
             Expr::Member { base, name } => {
                 let obj = self.eval(base)?;
@@ -994,19 +1000,11 @@ impl Interpreter {
         match base {
             Expr::Member { base: b, name } => {
                 let obj = self.eval(b)?;
-                let mut a = self.eval_args(args)?;
-                if let Some(v) = self.write_back(&obj, name, args, &mut a) {
-                    return v;
-                }
-                return self.get_member(&obj, name, &a);
+                return self.invoke_member_args(&obj, name, args, false);
             }
             Expr::WithMember { name } => {
                 let obj = self.current_with()?;
-                let mut a = self.eval_args(args)?;
-                if let Some(v) = self.write_back(&obj, name, args, &mut a) {
-                    return v;
-                }
-                return self.get_member(&obj, name, &a);
+                return self.invoke_member_args(&obj, name, args, false);
             }
             _ => {}
         }
@@ -1037,11 +1035,7 @@ impl Interpreter {
                         return self.invoke(&p, &slots, self.current_me());
                     }
                     v if v.is_object() => {
-                        let mut a = self.eval_args(args)?;
-                        if let Some(r) = self.write_back(&v, "", args, &mut a) {
-                            return r;
-                        }
-                        return self.get_member(&v, "", &a);
+                        return self.invoke_member_args(&v, "", args, false);
                     }
                     // Anything else: fall through to the procedure lookup
                     // below. That is what makes recursion work — inside
@@ -1062,21 +1056,21 @@ impl Interpreter {
                 let slots = self.eval_arg_slots(&p, args)?;
                 return self.invoke(&p, &slots, self.current_me());
             }
-            // Then a builtin.
-            let mut a = self.eval_args(args)?;
+            // Plan explicit host outputs before evaluating any subscripts.
+            let host = self.host_global(name);
+            if let Some(v) = &host
+                && let Some(result) = self.invoke_output_member(v, "", args)
+            {
+                return result;
+            }
+            let a = self.eval_args(args)?;
             let mut buf = [0; builtins::MAX_NAME];
             if let Some(key) = builtins::fold(name, &mut buf)
                 && let Some(v) = self.call_builtin(key, name, &a)?
             {
                 return Ok(v);
             }
-            // Then something the host owns. This is the road `GetMaterial x,
-            // a, b, …` comes down: a global of the host's, reached through its
-            // default member, with sixteen variables to fill.
-            if let Some(v) = self.host_global(name) {
-                if let Some(r) = self.write_back(&v, "", args, &mut a) {
-                    return r;
-                }
+            if let Some(v) = host {
                 return self.get_member(&v, "", &a);
             }
             return Err(Error::undefined_procedure(name));
@@ -1084,13 +1078,12 @@ impl Interpreter {
 
         // Anything else: evaluate it and index the result.
         let v = self.eval(base)?;
-        let a = self.eval_args(args)?;
         match v {
             Value::Array(arr) => {
-                let subs = ints(&a)?;
+                let subs = ints(&self.eval_args(args)?)?;
                 arr.borrow().get(&subs)
             }
-            v if v.is_object() => self.get_member(&v, "", &a),
+            v if v.is_object() => self.invoke_member_args(&v, "", args, false),
             _ => Err(Error::type_mismatch()),
         }
     }
@@ -1128,19 +1121,11 @@ impl Interpreter {
         if let Expr::Index { base, args } = e {
             if let Expr::Member { base: b, name } = &**base {
                 let obj = self.eval(b)?;
-                let mut a = self.eval_args(args)?;
-                if let Some(v) = self.write_back(&obj, name, args, &mut a) {
-                    return v;
-                }
-                return self.call_member(&obj, name, &a);
+                return self.invoke_member_args(&obj, name, args, true);
             }
             if let Expr::WithMember { name } = &**base {
                 let obj = self.current_with()?;
-                let mut a = self.eval_args(args)?;
-                if let Some(v) = self.write_back(&obj, name, args, &mut a) {
-                    return v;
-                }
-                return self.call_member(&obj, name, &a);
+                return self.invoke_member_args(&obj, name, args, true);
             }
         }
         self.eval(e)
@@ -1155,69 +1140,6 @@ impl Interpreter {
                 Some(e) => self.eval(e),
             })
             .collect()
-    }
-
-    /// Offers a call to a host object that answers by writing into its
-    /// arguments, and copies what it wrote back to the caller.
-    ///
-    /// `None` means the object did not want the call on those terms and the
-    /// caller should dispatch it the ordinary way — with the same `values`,
-    /// which is why they are evaluated by the caller and lent here. Evaluating
-    /// them twice would run their side effects twice.
-    ///
-    /// What comes back is written to each argument that a script could have
-    /// assigned to. Anything else — a literal, a sum, a call — is skipped: it
-    /// has nowhere to be written, exactly as when a script passes one to a
-    /// `ByRef` parameter.
-    fn write_back(
-        &self,
-        obj: &Value,
-        name: &str,
-        args: &[Arg],
-        values: &mut [Value],
-    ) -> Option<Result<Value>> {
-        let Value::Object(o) = obj else {
-            return None;
-        };
-        let answer = o.call_out(name, values)?;
-        if answer.is_err() {
-            return Some(answer);
-        }
-        for (a, v) in args.iter().zip(values.iter()) {
-            let Some(e) = a else { continue };
-            if !assignable(e) {
-                continue;
-            }
-            if let Err(e) = self.assign_to(e, v.clone(), v.is_object()) {
-                return Some(Err(e));
-            }
-        }
-        Some(answer)
-    }
-
-    /// Evaluates arguments for a call, keeping `ByRef` ones aliased.
-    ///
-    /// A bare variable passed to a `ByRef` parameter shares its cell, so the
-    /// callee writing to the parameter writes to the caller's variable. Any
-    /// other expression has nowhere to write back to and gets a fresh cell,
-    /// which is also what the real engine does.
-    fn eval_arg_slots(&self, p: &Proc, args: &[Arg]) -> Result<Vec<Slot>> {
-        let mut out = Vec::with_capacity(args.len());
-        for (i, a) in args.iter().enumerate() {
-            let by_val = p.params.get(i).is_some_and(|param| param.by_val);
-            match a {
-                None => out.push(slot(Value::Empty)),
-                Some(Expr::Ident(name)) if !by_val => match self.lookup(name) {
-                    Some(cell) => out.push(cell),
-                    None => {
-                        let v = self.eval_ident(name)?;
-                        out.push(slot(v));
-                    }
-                },
-                Some(e) => out.push(slot(self.eval(e)?)),
-            }
-        }
-        Ok(out)
     }
 
     // -- members -----------------------------------------------------------
@@ -1259,20 +1181,9 @@ impl Interpreter {
         name: &str,
         args: &[Value],
     ) -> Result<Value> {
-        if let Some(p) = find_member(&inst.def, name, |p| {
-            p.property != Some(PropKind::Let) && p.property != Some(PropKind::Set)
-        }) {
+        if let Some(p) = arguments::readable_member(inst, name) {
             let slots: Vec<Slot> = args.iter().map(|a| slot(a.clone())).collect();
             return self.invoke(&p, &slots, Some(inst.clone()));
-        }
-        // No name at all: the instance is being used where a value is wanted,
-        // or called outright — `Set d = (new DropTarget)(a, b, c)`. What runs
-        // is whichever member the class marked `Public Default`.
-        if name.is_empty()
-            && let Some(p) = inst.def.members.iter().find(|p| p.is_default)
-        {
-            let slots: Vec<Slot> = args.iter().map(|a| slot(a.clone())).collect();
-            return self.invoke(p, &slots, Some(inst.clone()));
         }
         if let Some(cell) = inst.field(name) {
             let v = read(&cell);
@@ -1449,7 +1360,7 @@ impl Interpreter {
     /// sixty times a second.
     fn define_const(&self, name: &str, v: Value) {
         let cell = self.declare(name, Value::Empty);
-        *cell.borrow_mut() = v;
+        cell.write(v);
         match self.frames.borrow_mut().last_mut() {
             Some(f) => f.consts.set_slot(name, cell),
             None => self.consts.borrow_mut().set_slot(name, cell),
@@ -1846,17 +1757,4 @@ impl Interpreter {
         *self.last_rnd.borrow_mut() = r;
         r
     }
-}
-
-/// Whether an expression is something a script could have assigned to, and so
-/// somewhere a `ByRef` answer can be written.
-///
-/// A bare name, a member, a subscript. Not a literal and not anything
-/// computed: `GetMaterial "Rubber", 0, x + 1` has two arguments with nowhere
-/// to put an answer, and the real engine quietly writes into a temporary.
-fn assignable(e: &Expr) -> bool {
-    matches!(
-        e,
-        Expr::Ident(_) | Expr::Member { .. } | Expr::WithMember { .. } | Expr::Index { .. }
-    )
 }

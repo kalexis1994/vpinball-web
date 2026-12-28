@@ -221,6 +221,8 @@ pub enum Expr {
     Str(Rc<str>),
     /// A bare name: a variable, a constant, a procedure or a host global.
     Ident(Rc<str>),
+    /// Explicit grouping forces a temporary even for a ByRef parameter.
+    Grouped(Box<Expr>),
     /// `base(args)`. An array subscript, a call, or a parameterised property —
     /// only the interpreter can tell.
     Index {

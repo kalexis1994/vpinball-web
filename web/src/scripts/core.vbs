@@ -1,6 +1,6 @@
 Option Explicit
 
-Const VPinMAMEDriverVer = 3.61
+Const VPinMAMEDriverVer = 3.62
 
 '======================
 ' VPinMAME driver core
@@ -22,6 +22,7 @@ Dim SolModCallback(68) ' Solenoid modulated callbacks (parsed at Runtime)
 Dim SolCallbackRef(68) ' Parsed callbacks appended to script to avoid stutters caused by calling Execute
 Dim SolModCallbackRef(68) ' Parsed callbacks appended to script to avoid stutters caused by calling Execute
 Dim SolPrevState(68) ' When modulating solenoids are in use, needed to keep positive value levels from changing boolean state
+Dim SolOnAboveZero(68) ' Set by system scripts for coils whose modulated value may stay below half while on (i.e. Capcom flipper strength): SolCallback turns on above 0
 Dim SolCallbackInitialized ' Late initialization of solenoid callback
 Dim LampCallback	' Called after lamps are updated
 Dim PDLedCallback	' Called after leds are updated
@@ -44,6 +45,11 @@ SolCallbackInitialized = False
 ' Game specific info
 Dim ExtraKeyHelp ' Help string for game specific keys
 Dim vpmShowDips  ' Show DIPs function
+Dim vpmDipsObjs : vpmDipsObjs = Array(Empty) ' cvpmDips instances notified of option changes by vpmOptionEvent
+Dim vpmDipsCount : vpmDipsCount = 0
+Dim vpmDipsNotifId : vpmDipsNotifId = 0 ' In-game notification reused when extra options change
+Dim vpmDipsRunStart : vpmDipsRunStart = 0 ' First cvpmDips instance created by the last vpmShowDips run
+Dim vpmTimerCbArg ' Object argument of a string timer callback (cvpmTimer.Update)
 
 ' Check if VPX version offers FrameIndex property
 Dim HasFrameIndex : HasFrameIndex = Not IsEmpty(Eval("FrameIndex"))
@@ -85,22 +91,25 @@ Private Const conMaxSwHit	= 5  ' Don't stack up more than 5 events for each swit
 Private Const conFlipRetStrength = 0.01  ' Flipper return strength
 Private Const conFlipRetSpeed	 = 0.137 ' Flipper return speed
 
-Function CheckScript(file) 'Checks Tables and Scripts directories for specified vbs file, and if it exists, will load it.
-	CheckScript = False
+Function CheckScript(file) 'True if the vbs file exists: full path, VPX Scripts folder, or wherever GetTextFile finds it (table folder first)
+	Dim check, found, content
+	found = False ' Assignments only: an error in an If condition would run its Then branch
 	On Error Resume Next
-	Dim check:Set check = CreateObject("Scripting.FileSystemObject")
-	If check.FileExists(file) Then ' file is directly specified with path
-		CheckScript = True
-	ElseIf check.FileExists(ScriptsDirectory & file) Then ' file is in main application Scripts directory (core scripts)
-		CheckScript = True
-	Else
-		Dim TablesDirectory:TablesDirectory = Left(ActiveTable.FileName,InStrRev(ActiveTable.FileName,"\",InStrRev(ActiveTable.FileName,"\")-1))
-		If check.FileExists(TablesDirectory & file) Then CheckScript = True ' file is in current table directory
+	Set check = CreateObject("Scripting.FileSystemObject")
+	found = check.FileExists(file)
+	If Not found Then found = check.FileExists(ScriptsDirectory & file)
+	If Not found Then
+		' ActiveTable.FileName is only the table name: let VPX search the table folder (logs when the file exists nowhere)
+		Err.Clear
+		content = GetTextFile(file)
+		If Err.Number = 0 Then found = Len(content) > 0
 	End If
+	CheckScript = found
+	Err.Clear
 	On Error Goto 0
 End Function
 
-Function LoadScript(file) 'Checks Tables and Scripts directories for specified vbs file, and if it exists, will load it.
+Function LoadScript(file) 'Loads the vbs file if it exists (see CheckScript)
 	LoadScript = False
 	On Error Resume Next
 	If CheckScript(file) Then ExecuteGlobal GetTextFile(file):LoadScript = True
@@ -175,6 +184,7 @@ Class cvpmTimer
 	Private mNow, mTimers
 	Private mQue0, mQue1, mQue2, mQue3, mQue4
 	Private mSlowUpdates, mFastUpdates, mResets, mFastTimer
+	Private mOpened ' For each switch, the last pass in which a pulse opened it
 
 	Private Sub Class_Initialize
 		mNow = 0 : mTimers = 0
@@ -186,6 +196,7 @@ Class cvpmTimer
 		Set mSlowUpdates = New cvpmDictionary
 		Set mFastUpdates = New cvpmDictionary
 		Set mResets		 = New cvpmDictionary
+		Set mOpened		 = New cvpmDictionary
 	End Sub
 
 	Public Sub InitTimer(aTimerObj, aFast)
@@ -226,7 +237,7 @@ Class cvpmTimer
 	End Sub
 
 	Public Sub Update
-		Dim ii, jj, sw, obj, mQuecopy
+		Dim ii, jj, sw, obj, mQuecopy, vpmCbRef, vpmCbArg
 
 		For Each obj In mSlowUpdates.Keys : obj.Update : Next
 		If mTimers = 0 Then Exit Sub
@@ -236,33 +247,61 @@ Class cvpmTimer
 			If mQue0(ii) <= mNow Then
 				If mQue1(ii)= 0 Then
 					If isObject(mQue3(ii)) Then
-						Call mQue3(ii)(mQue2(ii))
-					ElseIf varType(mQue3(ii)) = vbString Then
-						' Warning: calling Execute is a direct cause of stutters since it triggers OS security. We should avoid using it here
-						If mQue3(ii) > "" Then Execute mQue3(ii) & " " & mQue2(ii) & " "
+					   Set vpmCbRef = mQue3(ii)
+					Else
+					   vpmCbRef = mQue3(ii)
+					End If
+					If isObject(mQue2(ii)) Then
+					   Set vpmCbArg = mQue2(ii)
+					Else
+					   vpmCbArg = mQue2(ii)
 					End If
 					mTimers = mTimers - 1
 					For jj = ii To mTimers
 						mQue0(jj) = mQue0(jj+1)
 						mQue1(jj) = mQue1(jj+1)
-						mQue2(jj) = mQue2(jj+1)
+						If isObject(mQue2(jj+1)) Then
+						   Set mQue2(jj) = mQue2(jj+1)
+						Else
+						   mQue2(jj) = mQue2(jj+1)
+						End If
 						If isObject(mQue3(jj+1)) Then
 						   Set mQue3(jj) = mQue3(jj+1)
 						Else
 						   mQue3(jj) = mQue3(jj+1)
 						End If
-						mQue3(jj) = mQue3(jj+1)
 						mQue4(jj) = mQue4(jj+1)
 					Next
+					mQue2(mTimers+1) = Empty : mQue3(mTimers+1) = Empty
 					ii = ii - 1
+					If isObject(vpmCbRef) Then
+						Call vpmCbRef(vpmCbArg)
+					ElseIf varType(vpmCbRef) = vbString Then
+						' Warning: calling Execute is a direct cause of stutters since it triggers OS security. We should avoid using it here
+						If vpmCbRef > "" Then
+							If IsObject(vpmCbArg) Then
+								' An object ID (AddTimer2) can't be put into the string: pass it through a global
+								Set vpmTimerCbArg = vpmCbArg
+								Execute vpmCbRef & " vpmTimerCbArg"
+								vpmTimerCbArg = Empty
+							Else
+								Execute vpmCbRef & " " & vpmCbArg & " "
+							End If
+						End If
+					End If
 				ElseIf mQue1(ii) = 1 Then
 					mQuecopy = mQue2(ii)
 					Controller.Switch(mQuecopy) = False
+					mOpened.Item(mQuecopy) = mNow
 					mQue0(ii) = mNow + mQue4(ii) : mQue1(ii) = 0
 				Else '2
 					mQuecopy = mQue2(ii)
-					Controller.Switch(mQuecopy) = True
-					mQue1(ii) = 1
+					' Not in the pass that opened it (stacked pulses): the emulation would never see the switch open
+					' (no InStr here: some tables have a part named InstR, which hides the VBScript function)
+					If mOpened.Item(mQuecopy) <> mNow Then
+						Controller.Switch(mQuecopy) = True
+						mQue1(ii) = 1
+					End If
 				End If
 			End If
 			ii = ii + 1
@@ -277,7 +316,10 @@ Class cvpmTimer
 		Dim ii, count, last
 		count = 0
 		For ii = 1 To mTimers
-			If mQue1(ii) > 0 And mQue2(ii) = aSwNo Then count = count + 1 : last = ii
+			' Nested: And does not short-circuit, and an object ID (AddTimer2) can't be compared
+			If mQue1(ii) > 0 Then
+				If mQue2(ii) = aSwNo Then count = count + 1 : last = ii
+			End If
 		Next
 		If count >= conMaxSwHit Or mTimers = conMaxTimers Then Exit Sub
 		mTimers = mTimers + 1
@@ -312,7 +354,11 @@ Class cvpmTimer
 		mTimers = mTimers + 1
 		mQue0(mTimers) = mNow + aDelay \ conTimerPulse
 		mQue1(mTimers) = 0
-		mQue2(mTimers) = aID
+		If isObject(aID) Then
+			Set mQue2(mTimers) = aID
+		Else
+			mQue2(mTimers) = aID
+		End If
 		If isObject(aCallback) Then
 			Set mQue3(mTimers) = aCallback
 		Else
@@ -363,18 +409,20 @@ Class cvpmTrough
 		mDebug = False
 
 		If Not IsObject(vpmTrough) Then Set vpmTrough = Me
+		vpmTimer.AddResetObj Me ' Reset (emulation restart) restores the trough switches
 	End Sub
 
 	Public Property Let IsTrough(aYes)
 		If aYes Then
 			Set vpmTrough = Me
-		ElseIf Me Is vpmTrough Then
-			Set vpmTrough = Nothing
+		ElseIf IsObject(vpmTrough) Then
+			If vpmTrough Is Me Then vpmTrough = Empty ' Not Nothing: IsObject(Nothing) is True, so no other trough could register
 		End If
 	End Property
 
 	Public Property Get IsTrough
-		IsTrough = (Me Is vpmTrough)
+		IsTrough = False
+		If IsObject(vpmTrough) Then IsTrough = (vpmTrough Is Me)
 	End Property
 
 	' Initialization
@@ -505,7 +553,7 @@ Class cvpmTrough
 			If isObject(obj) Then
 				vpmBuildEvent obj, "Hit", aName & ".AddBall Me"
 			Else
-				vpmBuildEvent mKicker, "Hit", aName & ".AddBall Me"
+				vpmBuildEvent mExitKicker, "Hit", aName & ".AddBall Me"
 			End If
 		Next
 	End Sub
@@ -698,14 +746,14 @@ Class cvpmTrough
 		If aEnabled Then
 			For iiBall = 0 to (mMaxBallsPerKick - 1)
 				kDir = (mExitDir + (Rnd - 0.5) * mDirVar)
+				' 0.8 * iiBall should be 0.8 ^ iiBall ? (as first ball gets no force variance, later ones more. Kept for legacy table usage)
 				kForce = vpMax(1, mExitForce + (Rnd - 0.5) * mForceVar * (0.8 * iiBall)) ' Dampen force a bit on subsequent balls.
 
 				If mSlot(0) > 0 Then
 					' Remove ball from this slot.
 					mSlot(0) = mSlot(0) - 1
 					If isObject(mExitKicker) Then
-						vpmTimer.AddTimer ballsEjected*200, "vpmCreateBall(" & mExitKicker.Name & ").Kick " &_
-							CInt(kDir) & "," & Replace(kForce,",",".") & ", 0 '"
+						vpmTimer.AddTimer2 ballsEjected*200, GetRef("vpmDelayedKick"), Array(mExitKicker, CInt(kDir), kForce, 0)
 					End If
 
 					ballsEjected = ballsEjected + 1
@@ -744,6 +792,7 @@ Class cvpmSaucer
 		mDirVar = 0 : mForceVar = 0
 
 		Set mSounds = New cvpmDictionary
+		vpmTimer.AddResetObj Me
 	End Sub
 
 	' Initialization
@@ -818,6 +867,14 @@ Class cvpmSaucer
 		CorePlaySoundAt mSounds.Item("add"), mKicker
 	End Sub
 
+	' vpmTimer.Reset (emulation restart): restore the saucer switch
+	Public Sub Reset
+		Dim mSwcopy
+		If mSw = 0 Or Not IsObject(mKicker) Then Exit Sub
+		mSwcopy = mSw
+		Controller.Switch(mSwcopy) = HasBall
+	End Sub
+
 	Public Property Get HasBall
 		HasBall = False
 		If IsObject(mExternalKicker) Then
@@ -849,6 +906,7 @@ Class cvpmSaucer
 				vpmCreateBall mKicker
 				mExternalKicker.DestroyBall
 				mExternalKicker.Enabled = True
+				mExternalKicker = 0
 			Else
 				mKicker.Enabled = True
 			End If
@@ -1016,8 +1074,7 @@ Class cvpmBallStack
 				If isObject(mExitKicker) Then
 					If kForce < 1 Then kForce = 1
 					kDir = kBaseDir + (Rnd - 0.5)*KickAngleVar
-					vpmTimer.AddTimer 200*(ii-1), "vpmCreateBall(" & mExitKicker.Name & ").Kick " &_
-					  CInt(kDir) & "," & Replace(kForce,",",".") & "," & Replace(KickZ,",",".") & " '"
+					vpmTimer.AddTimer2 200*(ii-1), GetRef("vpmDelayedKick"), Array(mExitKicker, CInt(kDir), kForce, KickZ)
 				End If
 				kForce = kForce * 0.8
 			Next
@@ -1073,7 +1130,10 @@ Class cvpmBallStack
 		End If
 	End Property
 
-	Public Property Get IsTrough : IsTrough = vpmTrough Is Me : End Property
+	Public Property Get IsTrough
+		IsTrough = False
+		If IsObject(vpmTrough) Then IsTrough = (vpmTrough Is Me)
+	End Property
 
 	Public Sub InitAltKick(aDir, aForce)
 		mExitDir2 = aDir : mExitForce2 = aForce
@@ -1300,10 +1360,10 @@ Class cvpmDropTarget
 		Dim ii : If Not aEnabled Then Exit Sub
 		If TypeName(mDropObj(aNo-1)) = "HitTarget" Then
 			CorePlaySoundAt mRaiseSnd, mDropObj(aNo-1)
-			vpmSolWall mDropObj(aNo-1), False, False
 		Else
 			PlaySound mRaiseSnd
 		End If
+		vpmSolWall mDropObj(aNo-1), False, False
 		mSwcopy = mDropSw(aNo-1)
 		Controller.Switch(mSwcopy) = False
 		mAllDn = False : CheckAllDn False
@@ -1790,106 +1850,375 @@ End Class
 '--------------------
 '	View Dips
 '--------------------
+' Dip switch and table option declarations are mapped to table options
+' (ActiveTable.Option) integrated in the in-game UI (the legacy VPinMAME.WSHDlg
+' based dialog is not used anymore). vpmOptionEvent applies the persisted
+' option values to PinMAME's dip switches on game start (the VPX table settings
+' win over the NVRAM state) and whenever an option is changed.
 Class cvpmDips
-	Private mLWF, mChkCount, mOptCount, mItems0(), mItems1(), mItems2(), mItems3(), mItems4()
+	' mItemsType: 0 = dip backed, 1 = non-dip custom option (aLabels are ignored)
+	' mItemsKind: 0 = check box (bit test), 1 = exclusive choice (masked enum)
+	Private mItemCount, mRegistered, mSupported, mUseDip, mDipsWritten, mLastDipWord, mLastExtraWord, mNameCount, mNameSeq
+	Private mItemsType(), mItemsKind(), mItemsName(), mItemsMask(), mItemsVals(), mItemsLbls(), mItemsDef(), mRegNames()
 
 	Private Sub Class_Initialize
-		ReDim mItems0(100), mItems1(100), mItems2(100), mItems3(100), mItems4(100)
+		ReDim mItemsType(100), mItemsKind(100), mItemsName(100), mItemsMask(100), mItemsVals(100), mItemsLbls(100), mItemsDef(100), mRegNames(100)
+		mSupported = True
+		' Register this instance so that vpmOptionEvent can apply option changes
+		If vpmDipsCount > UBound(vpmDipsObjs) Then ReDim Preserve vpmDipsObjs(UBound(vpmDipsObjs)+8)
+		Set vpmDipsObjs(vpmDipsCount) = Me
+		vpmDipsCount = vpmDipsCount + 1
 	End Sub
 
-	Private Sub addChkBox(aType, aLeft, aTop, aWidth, aNames)
-		Dim ii, obj
-		If Not isObject(mLWF) Then Exit Sub
+	Private Sub GrowItems
+		Dim n
+		If mItemCount + 1 > UBound(mItemsType) Then ' Called before the increment
+			n = UBound(mItemsType) + 100
+			ReDim Preserve mItemsType(n), mItemsKind(n), mItemsName(n), mItemsMask(n), mItemsVals(n), mItemsLbls(n), mItemsDef(n)
+		End If
+	End Sub
+
+	Private Function ItemLabel(aType, aLabel)
+		If aType = 0 Then ItemLabel = "DIP - " & aLabel Else ItemLabel = aLabel
+	End Function
+
+	Private Function UniqueName(aName)
+		Dim ii, dup, n : n = aName
+		Do
+			dup = False
+			For ii = 1 To mNameCount
+				If mRegNames(ii) = n Then dup = True : Exit For
+			Next
+			If dup Then mNameSeq = mNameSeq+1 : n = aName & " (" & mNameSeq & ")"
+		Loop While dup
+		mNameCount = mNameCount + 1
+		If mNameCount > UBound(mRegNames) Then ReDim Preserve mRegNames(UBound(mRegNames)+100)
+		mRegNames(mNameCount) = n
+		UniqueName = n
+	End Function
+
+	Private Sub addChkBox(aType, aHeading, aNames)
+		Dim ii, lbl
 		For ii = 0 To UBound(aNames) Step 2
-			Set obj = mLWF.AddCtrl("chkBox", 10+aLeft, 5+aTop+ii*7, aWidth, 14, aNames(ii))
-			mChkCount = mChkCount + 1
-			mItems0(mChkCount+mOptCount) = aType
-			Set mItems1(mChkCount+mOptCount) = obj
-			mItems2(mChkCount+mOptCount) = mChkCount
-			mItems3(mChkCount+mOptCount) = aNames(ii+1)
-			mItems4(mChkCount+mOptCount) = aNames(ii+1)
+			If aHeading = "" Then lbl = aNames(ii) Else lbl = aHeading & " - " & aNames(ii)
+			GrowItems
+			mItemCount = mItemCount + 1
+			mItemsType(mItemCount) = aType
+			mItemsKind(mItemCount) = 0
+			mItemsName(mItemCount) = ItemLabel(aType, lbl)
+			mItemsMask(mItemCount) = aNames(ii+1)
 		Next
 	End Sub
 
-	Private Sub addOptBox(aType, aLeft, aTop, aWidth, aHeading, aMask, aNames)
-		Dim ii, obj
-		If Not isObject(mLWF) Then Exit Sub
-		mLWF.AddCtrl "Frame", 10+aLeft, 5+aTop, 10+aWidth, 7*UBound(aNames)+25, aHeading
+	Private Sub addOptBox(aType, aHeading, aMask, aNames)
+		Dim ii, n, v(), l()
 		If aMask Then
-			For ii = 0 To UBound(aNames) Step 2
-				Set obj = mLWF.AddCtrl("OptBtn", 10+aLeft+5, 5+aTop+ii*7+14, aWidth, 14, aNames(ii))
-				mOptCount = mOptCount + 1
-				mItems0(mChkCount+mOptCount) = aType+2
-				Set mItems1(mChkCount+mOptCount) = obj
-				mItems2(mChkCount+mOptCount) = mOptCount
-				mItems3(mChkCount+mOptCount) = aNames(ii+1)
-				mItems4(mChkCount+mOptCount) = aMask
+			n = (UBound(aNames)+1)\2
+			ReDim v(n-1), l(n-1)
+			For ii = 0 To n-1
+				l(ii) = aNames(ii*2) : v(ii) = aNames(ii*2+1)
 			Next
+			GrowItems
+			mItemCount = mItemCount + 1
+			mItemsType(mItemCount) = aType
+			mItemsKind(mItemCount) = 1
+			If aHeading = "" Then aHeading = "Options"
+			mItemsName(mItemCount) = ItemLabel(aType, aHeading)
+			mItemsMask(mItemCount) = aMask
+			mItemsVals(mItemCount) = v
+			mItemsLbls(mItemCount) = l
 		Else
-			addChkBox aType, 5+aLeft, 15+aTop, aWidth, aNames
+			addChkBox aType, aHeading, aNames
 		End If
 	End Sub
 
 	Public Sub addForm(ByVal aWidth, aHeight, aName)
-		If aWidth < 80 Then aWidth = 80
+		mItemCount = 0 : mNameCount = 0 : mNameSeq = 0
+	End Sub
+
+	Public Sub addChk(aLeft, aTop, aWidth, aNames)      : addChkBox 0, "", aNames : End Sub
+	Public Sub addChkExtra(aLeft, aTop, aWidth, aNames) : addChkBox 1, "", aNames : End Sub
+	Public Sub addFrame(aLeft, aTop, aWidth, aHeading, aMask, aNames)      : addOptBox 0, aHeading, aMask, aNames : End Sub
+	Public Sub addFrameExtra(aLeft, aTop, aWidth, aHeading, aMask, aNames) : addOptBox 1, aHeading, aMask, aNames : End Sub
+	Public Sub addLabel(aLeft, aTop, aWidth, aHeight, aCaption) : End Sub
+
+	Private Function ReadDipsWord()
 		On Error Resume Next
-		Set mLWF = CreateObject("VPinMAME.WSHDlg") : If Err Then Exit Sub
-		With mLWF
-			.x = -1 : .y = -1 ' : .w = aWidth : .h = aHeight+60
-			.Title = aName : .AddCtrl "OKBtn", -1, -1, 70, 25, "&Ok"
+		Dim d
+		With Controller
+			d = .Dip(0) + .Dip(1)*256 + .Dip(2)*65536 + (.Dip(3) And &H7f)*&H1000000
+			If .Dip(3) And &H80 Then d = d Or &H80000000 'workaround for overflow error
 		End With
-		mChkCount = 0 : mOptCount = 0
+		If Err Then d = 0 : Err.Clear
+		ReadDipsWord = d
+		On Error Goto 0
+	End Function
+
+	Private Function FindEntryIndex(aIdx, aWord)
+		Dim ii
+		For ii = 0 To UBound(mItemsVals(aIdx))
+			If (aWord And mItemsMask(aIdx)) = mItemsVals(aIdx)(ii) Then FindEntryIndex = ii : Exit Function
+		Next
+		FindEntryIndex = 0
+	End Function
+
+	Private Sub RegisterItem(aIdx, aWord)
+		If Not mSupported Then Exit Sub
+		Dim def, dummy
+		On Error Resume Next
+		mItemsName(aIdx) = UniqueName(mItemsName(aIdx))
+		If mItemsKind(aIdx) = 0 Then
+			If (aWord And mItemsMask(aIdx)) = mItemsMask(aIdx) Then def = 1 Else def = 0
+			mItemsDef(aIdx) = def
+			dummy = ActiveTable.Option(mItemsName(aIdx), 0, 1, 1, def, 0, Array("Off", "On"))
+		Else
+			def = FindEntryIndex(aIdx, aWord)
+			mItemsDef(aIdx) = def
+			dummy = ActiveTable.Option(mItemsName(aIdx), 0, UBound(mItemsVals(aIdx)), 1, def, 0, mItemsLbls(aIdx))
+		End If
+		If Err Then mSupported = False : Err.Clear
+		On Error Goto 0
 	End Sub
 
-	Public Sub addChk(aLeft, aTop, aWidth, aNames)
-		addChkBox 0, aLeft, aTop, aWidth, aNames
-	End Sub
-	Public Sub addChkExtra(aLeft, aTop, aWidth, aNames)
-		addChkBox 1, aLeft, aTop, aWidth, aNames
-	End Sub
-	Public Sub addFrame(aLeft, aTop, aWidth, aHeading, aMask, aNames)
-		addOptBox 0, aLeft, aTop, aWidth, aHeading, aMask, aNames
-	End Sub
-	Public Sub addFrameExtra(aLeft, aTop, aWidth, aHeading, aMask, aNames)
-		addOptBox 1, aLeft, aTop, aWidth, aHeading, aMask, aNames
+	Private Sub Materialize(aExtra)
+		If mRegistered Then Exit Sub
+		mRegistered = True
+		If IsEmpty(aExtra) Then aExtra = 0
+		Dim word : word = ReadDipsWord()
+		Dim ii
+		' Custom options are registered first so that they appear before the dip
+		' switches on the table options page (list order = registration order)
+		For ii = 1 To mItemCount
+			If mItemsType(ii) = 1 Then RegisterItem ii, aExtra
+		Next
+		For ii = 1 To mItemCount
+			If mItemsType(ii) = 0 Then RegisterItem ii, word : mUseDip = True
+		Next
+		mLastExtraWord = ComposeWord(1)
 	End Sub
 
-	Public Sub addLabel(aLeft, aTop, aWidth, aHeight, aCaption)
-		If Not isObject(mLWF) Then Exit Sub
-		mLWF.AddCtrl "Label", 10+aLeft, 5+aTop, aWidth, aHeight, aCaption
+	Private Function ReadOptionValue(aIdx)
+		Dim v
+		On Error Resume Next
+		If mItemsKind(aIdx) = 0 Then
+			v = ActiveTable.Option(mItemsName(aIdx), 0, 1, 1, mItemsDef(aIdx), 0, Array("Off", "On"))
+		Else
+			v = ActiveTable.Option(mItemsName(aIdx), 0, UBound(mItemsVals(aIdx)), 1, mItemsDef(aIdx), 0, mItemsLbls(aIdx))
+		End If
+		If Err Then v = mItemsDef(aIdx) : Err.Clear
+		ReadOptionValue = v
+		On Error Goto 0
+	End Function
+
+	Private Function ComposeWord(aType)
+		Dim word, ii, v
+		If aType = 0 Then word = ReadDipsWord() Else word = 0
+		For ii = 1 To mItemCount
+			If mItemsType(ii) = aType Then
+				v = ReadOptionValue(ii)
+				If mItemsKind(ii) = 0 Then
+					If v <> 0 Then
+						word = word Or mItemsMask(ii)
+					Else
+						word = word And Not mItemsMask(ii)
+					End If
+				Else
+					v = CLng(v)
+					If v < 0 Then v = 0
+					If v > UBound(mItemsVals(ii)) Then v = UBound(mItemsVals(ii))
+					word = (word And Not mItemsMask(ii)) Or mItemsVals(ii)(v)
+				End If
+			End If
+		Next
+		ComposeWord = word
+	End Function
+
+	' Apply the current table option values to PinMAME's dip switches
+	Public Sub ApplyDips()
+		If Not mRegistered Or Not mSupported Or Not mUseDip Then Exit Sub
+		On Error Resume Next
+		Dim word : word = ComposeWord(0)
+		If Err Then Exit Sub
+		If Not mDipsWritten Or word <> mLastDipWord Then
+			With Controller
+				.Dip(0) =  (word And 255)
+				.Dip(1) = ((word And 65280)\256) And 255
+				.Dip(2) = ((word And &H00ff0000)\65536) And 255
+				.Dip(3) = ((word And &Hff000000)\&H01000000) And 255
+			End With
+			If Not Err Then mDipsWritten = True : mLastDipWord = word
+		End If
+		On Error Goto 0
 	End Sub
+
+	' Returns True when a non-dip (custom) option value changed since the last
+	' check; used to warn that the table may need to be restarted
+	Public Function ExtraChanged()
+		If Not mRegistered Or Not mSupported Then ExtraChanged = False : Exit Function
+		Dim word : word = ComposeWord(1)
+		If word <> mLastExtraWord Then mLastExtraWord = word : ExtraChanged = True Else ExtraChanged = False
+	End Function
 
 	Public Sub viewDips : viewDipsExtra 0 : End Sub
 	Public Function viewDipsExtra(aExtra)
-		Dim dips(1), ii, useDip
-		If Not isObject(mLWF) Then Exit Function
-		With Controller
-			dips(0) = .Dip(0) + .Dip(1)*256 + .Dip(2)*65536 + (.Dip(3) And &H7f)*&H1000000
-			If .Dip(3) And &H80 Then dips(0) = dips(0) Or &H80000000 'workaround for overflow error
-		End With
-		useDip = False : dips(1) = aExtra
-		For ii = 1 To mChkCount + mOptCount
-			mItems1(ii).Value = -((dips(mItems0(ii) And &H01) And mItems4(ii)) = mItems3(ii))
-			If (mItems0(ii) And &H01) = 0 Then useDip = True
-		Next
-		If vpmVPVer >= 10800 Then ShowCursor = True
-		mLWF.Show GetPlayerHWnd
-		If vpmVPVer >= 10800 Then ShowCursor = False
-		dips(0) = 0 : dips(1) = 0
-		For ii = 1 To mChkCount + mOptCount
-			If mItems1(ii).Value Then dips(mItems0(ii) And &H01) = dips(mItems0(ii) And &H01) Or mItems3(ii)
-		Next
-		If useDip Then
-			With Controller
-				.Dip(0) =  (dips(0) And 255)
-				.Dip(1) = ((dips(0) And 65280)\256) And 255
-				.Dip(2) = ((dips(0) And &H00ff0000)\65536) And 255
-				.Dip(3) = ((dips(0) And &Hff000000)\&H01000000) And 255
-			End With
-		End If
-		viewDipsExtra = dips(1)
+		Materialize aExtra
+		If Not mSupported Then Exit Function
+		viewDipsExtra = ComposeWord(1)
+		mLastExtraWord = viewDipsExtra
 	End Function
 End Class
+
+' Removes the cvpmDips instances aFrom to aTo-1 from the option event list
+Sub vpmDipsDrop(aFrom, aTo)
+	Dim ii, n : n = aTo - aFrom
+	If n <= 0 Then Exit Sub
+	For ii = aFrom To vpmDipsCount - 1 - n
+		Set vpmDipsObjs(ii) = vpmDipsObjs(ii + n)
+	Next
+	For ii = vpmDipsCount - n To vpmDipsCount - 1
+		vpmDipsObjs(ii) = Empty
+	Next
+	vpmDipsCount = vpmDipsCount - n
+End Sub
+
+' Called by VPX when a table option event happens, in addition to the table's
+' own <TableName>_OptionEvent event, so that shared core scripts can track
+' option changes even when the table defines its own OptionEvent handler.
+' eventId: 0 = options initialized (after table Init), 1 = option changed,
+'          2 = options reset (legacy, unused), 3 = option page closed
+Sub vpmOptionEvent(ByVal eventId)
+	On Error Resume Next
+	Dim ii, obj, before
+	If eventId = 0 Then
+		' Let scripts register their dip switch / custom options now that the
+		' table's own options are initialized (so that they are listed last on
+		' the table options page)
+		vpmDipsRunStart = vpmDipsCount
+		If IsObject(vpmShowDips) Then vpmShowDips
+		vpmOptInit
+	End If
+	If eventId = 0 Or eventId = 1 Or eventId = 3 Then
+		For ii = 0 To vpmDipsCount-1
+			Set obj = vpmDipsObjs(ii)
+			If IsObject(obj) Then obj.ApplyDips
+		Next
+	End If
+	If eventId = 1 Then
+		' Custom (non-dip) options used to be applied synchronously after the
+		' options dialog closed, so warn that the table may need a restart
+		For ii = 0 To vpmDipsCount-1
+			Set obj = vpmDipsObjs(ii)
+			If IsObject(obj) Then
+				If obj.ExtraChanged Then
+					vpmDipsNotifId = PushNotification("The table may need to be restarted to take the changes in account", 8000, vpmDipsNotifId)
+					Exit For
+				End If
+			End If
+		Next
+		' Re-run the show dips handler so that scripts which consume the
+		' ViewDipsExtra result (saving it into their own settings and applying
+		' it, like the VPW options UI template) stay in sync on every change
+		before = vpmDipsCount
+		If IsObject(vpmShowDips) Then vpmShowDips
+		' Instances created by this run (scripts creating their cvpmDips in the handler) replace those of the previous run
+		If vpmDipsCount > before Then vpmDipsDrop vpmDipsRunStart, before
+		' Apply a change of the VPinMAME table options, if any
+		vpmOptApply
+	End If
+	' Forward option notifications to UltraDMD when its shared script is in use.
+	Dim udmdHandler
+	On Error Resume Next
+	Set udmdHandler = GetRef("UltraDMDOptionEvent")
+	On Error Goto 0
+	If IsObject(udmdHandler) Then udmdHandler eventId
+End Sub
+
+'--------------------
+'	VPinMAME options
+'--------------------
+' When the VPinMAME COM controller is used (not the PinMAME plugin), a few
+' settings are exposed as table options, integrated in the in-game UI:
+' - "VPinMAME Volume": the emulated game volume (in dB, from -32 to 0; the
+'   PinMAME plugin mixes its sound through VPX and is therefore covered by
+'   the VPX volume settings). VPinMAME only applies this per game setting
+'   when the emulation (re)starts, so the persisted option value is pushed
+'   on game start (the VPX table settings win over the registry state) and
+'   a notification is shown when it is changed.
+' - "VPinMAME Lock Display" and "VPinMAME Double Size": the emulated display
+'   window lock and size (previously toggled by the hardcoded F4/F5 keys),
+'   applied immediately (the persisted option values win over the registry
+'   state).
+Dim vpmVolNotifId : vpmVolNotifId = 0 ' In-game notification reused when the volume changes
+Private vpmVolRegistered : vpmVolRegistered = False
+Private vpmVolApplied : vpmVolApplied = 0 ' Last option value pushed to VPinMAME
+Private vpmDspRegistered : vpmDspRegistered = False
+Private Const vpmVolOption = "VPinMAME Volume"
+Private Const vpmDspLockOption = "VPinMAME Lock Display"
+Private Const vpmDspSizeOption = "VPinMAME Double Size"
+
+' Register the table options and apply their persisted values
+Private Sub vpmOptInit
+	If IsPluginPinMAME Or Not IsObject(Controller) Then Exit Sub
+	On Error Resume Next
+	' Volume of the emulated game
+	Dim cur : cur = Controller.Games(Controller.GameName).Settings.Value("volume")
+	If Err Then
+		Err.Clear ' Controller does not support the per game volume setting
+	Else
+		Dim v : v = ActiveTable.Option(vpmVolOption, -32, 0, 1, cur, 0)
+		If Err Then
+			Err.Clear
+		Else
+			Controller.Games(Controller.GameName).Settings.Value("volume") = CLng(v)
+			If Err Then Err.Clear() Else vpmVolRegistered = True : vpmVolApplied = CLng(v)
+		End If
+	End If
+	' Emulated display window lock and size
+	Dim l, s
+	l = ActiveTable.Option(vpmDspLockOption, 0, 1, 1, Abs(Controller.LockDisplay), 0, Array("Off", "On"))
+	s = ActiveTable.Option(vpmDspSizeOption, 0, 1, 1, Abs(Controller.DoubleSize), 0, Array("Off", "On"))
+	If Err Then
+		Err.Clear
+	Else
+		Controller.LockDisplay = (CLng(l) <> 0)
+		Controller.DoubleSize = (CLng(s) <> 0)
+		If Err Then Err.Clear() Else vpmDspRegistered = True
+	End If
+	On Error Goto 0
+End Sub
+
+' Push the table option values to VPinMAME when they changed
+Private Sub vpmOptApply
+	If Not vpmVolRegistered And Not vpmDspRegistered Then Exit Sub
+	On Error Resume Next
+	If vpmVolRegistered Then
+		Dim v : v = ActiveTable.Option(vpmVolOption, -32, 0, 1, vpmVolApplied, 0)
+		If Err Then
+			Err.Clear
+		ElseIf CLng(v) <> vpmVolApplied Then
+			Controller.Games(Controller.GameName).Settings.Value("volume") = CLng(v)
+			If Err Then
+				Err.Clear
+			Else
+				vpmVolApplied = CLng(v)
+				vpmVolNotifId = PushNotification("VPinMAME volume set to " & vpmVolApplied & " dB (applied on next emulation reset)", 8000, vpmVolNotifId)
+			End If
+		End If
+	End If
+	If vpmDspRegistered Then
+		Dim l, s
+		l = ActiveTable.Option(vpmDspLockOption, 0, 1, 1, Abs(Controller.LockDisplay), 0, Array("Off", "On"))
+		s = ActiveTable.Option(vpmDspSizeOption, 0, 1, 1, Abs(Controller.DoubleSize), 0, Array("Off", "On"))
+		If Err Then
+			Err.Clear
+		Else
+			Controller.LockDisplay = (CLng(l) <> 0)
+			Controller.DoubleSize = (CLng(s) <> 0)
+			If Err Then Err.Clear
+		End If
+	End If
+	On Error Goto 0
+End Sub
 
 '--------------------
 '	Impulse Plunger
@@ -2205,7 +2534,7 @@ Class cvpmFlips2 'test fastflips switches to rom control after 100ms or so delay
 		SolState(aIdx) = aEnabled
 
 		Dim cb: Set cb = FlipperSubRef(aIdx)
-		If Not OnOff OR GameTime >= FlipAt(aIdx) + RomControlDelay And Not cb is Nothing Then
+		If (Not OnOff Or GameTime >= FlipAt(aIdx) + RomControlDelay) And Not cb Is Nothing Then
 			cb aEnabled
 			'tb.text = "Rom Flip " & aIdx & " state:" & aEnabled &vbnewline&_
 			'GameTime & " >= " & FlipAt(aIdx) & "+" & RomControlDelay
@@ -2216,7 +2545,7 @@ Class cvpmFlips2 'test fastflips switches to rom control after 100ms or so delay
 	Public Sub TiltSol(ByVal aEnabled) 'Handle solenoid / Delay (if delayinit)
 		aEnabled = cBool(aEnabled)
 		If delay > 0 and not aEnabled then 'handle delay
-			vpmtimer.addtimer Delay, Name & ".FireDelay" & "'"
+			vpmTimer.AddTimer2 Delay, GetRef("vpmFlipsFireDelay"), Me
 			LagCompensation = 1
 		else
 			If Delay > 0 then LagCompensation = 0
@@ -2304,6 +2633,8 @@ Public Sub vpmInit(aTable)
 		End If
 	End If
 
+	On Error Goto 0 ' The guard above also covers SolMask (FIXME PROC); errors in the flipper setup must show
+
 	If HasTimeFence Then
 		' Force emulation to be in sync with VPX (in turn it pauses it on startup until VPX is ready, this way both start together in sync)
 		If PreciseGameTime > 0 Then Controller.TimeFence = PreciseGameTime Else Controller.TimeFence = 0.01
@@ -2318,6 +2649,12 @@ Public Sub vpmExit : End Sub
 ' All classes call this function to create a ball
 ' Assign vpmCreateBall if you want a custom function
 '------------------------------------------------------
+' Timer callbacks for cvpmTimer.AddTimer2 with GetRef (Execute would compile a string on each call, a potential stutter)
+' Delayed kick out of a new ball (cvpmTrough, cvpmBallStack): a = Array(kicker, direction, force, z force)
+Private Sub vpmDelayedKick(a) : vpmCreateBall(a(0)).Kick a(1), a(2), a(3) : End Sub
+' Delayed flipper disable of cvpmFlips2.TiltSol
+Private Sub vpmFlipsFireDelay(aFlips) : aFlips.FireDelay : End Sub
+
 Private Function vpmDefCreateBall(aKicker)
 	If Not IsEmpty(vpmBallImage) Then aKicker.Createball.Image = vpmBallImage Else aKicker.Createball : End If
 	Set vpmDefCreateBall = aKicker
@@ -2388,8 +2725,21 @@ Sub vpmDoLampUpdate(aNo, aEnabled)
 End Sub
 
 Dim LastPinMameVisualSync : LastPinMameVisualSync = 0
+
+' True for controllers returning a frame that actually holds pixels. IsEmpty alone is not enough
+Private Function vpmHasDmdFrame(aPixels)
+	vpmHasDmdFrame = False
+	If IsEmpty(aPixels) Then Exit Function
+	If Not IsArray(aPixels) Then Exit Function
+	Dim ub : ub = -1
+	On Error Resume Next
+		ub = UBound(aPixels) ' Raises on arrays that never were dimensioned, hence guarded read
+	On Error Goto 0
+	vpmHasDmdFrame = (ub >= 0)
+End Function
+
 Sub PinMAMETimer_Timer
-	Dim ChgLamp,ChgSol,ChgGI,ChgLed, ii, tmp, idx
+	Dim ChgLamp,ChgSol,ChgGI,ChgLed, ii, tmp, idx, mlState, mlColor
 	Dim DMDp
 	Dim ChgNVRAM
 
@@ -2417,22 +2767,31 @@ Sub PinMAMETimer_Timer
 			If Not IsPluginPinMAME Then
 				If UseDMD Then
 					DMDp = Controller.RawDmdPixels
-					If Not IsEmpty(DMDp) Then
+					If vpmHasDmdFrame(DMDp) Then
 						DMDWidth = Controller.RawDmdWidth
 						DMDHeight = Controller.RawDmdHeight
 						DMDPixels = DMDp
 					End If
 				ElseIf UseColoredDMD Then
 					DMDp = Controller.RawDmdColoredPixels
-					If Not IsEmpty(DMDp) Then
+					If vpmHasDmdFrame(DMDp) Then
 						DMDWidth = Controller.RawDmdWidth
 						DMDHeight = Controller.RawDmdHeight
 						DMDColoredPixels = DMDp
 					End If
 				End If
 			End If
-			If UseLamps Then ChgLamp = Controller.ChangedLamps Else LampCallback
-			If UsePdbLeds Then ChgLed = Controller.ChangedPDLeds Else PDLedCallback
+			' Unset callbacks are skipped: calling an Empty variable raises (and here swallows) an error on every update
+			If UseLamps Then
+				ChgLamp = Controller.ChangedLamps
+			ElseIf IsObject(LampCallback) Then
+				LampCallback
+			End If
+			If UsePdbLeds Then
+				ChgLed = Controller.ChangedPDLeds
+			ElseIf IsObject(PDLedCallback) Then
+				PDLedCallback
+			End If
 			If (Not GICallback is Nothing) Or (Not GICallback2 is Nothing) Then ChgGI = Controller.ChangedGIStrings
 		End If
 		If UseNVRAM Then
@@ -2442,18 +2801,22 @@ Sub PinMAMETimer_Timer
 			End If
 		End If
 		If UseSolenoids Then ChgSol = Controller.ChangedSolenoids
-		MotorCallback
+		If IsObject(MotorCallback) Then MotorCallback
 	On Error Goto 0
 
 	Dim pwmScale: If UseModSol >= 2 Then pwmScale = 1.0 / 255.0 Else pwmScale = 1 ' User has activated physical output and expects a 0..1 value for solenoids/lamps/GI/AlphaNumSegments
 
 	If Not IsEmpty(ChgSol) Then
 		InitSolCallbacks
-		Dim cb, nsol, state, bstate
+		Dim cb, nsol, state, bstate, flipSol
+		flipSol = -1
+		If UBound(ChgSol) >= 0 Then ' Without any change, do not touch UseSolenoids: tables without a ROM may not define it
+			If UseSolenoids > 1 Then flipSol = vpmFlips.Solenoid
+		End If
 		For ii = 0 To UBound(ChgSol)
 			nsol = ChgSol(ii, 0)
-			state = ChgSol(ii, 1) * pwmScale
-			bstate = CBool(state >= 0.5)
+			state = Abs(ChgSol(ii, 1)) * pwmScale ' Abs: VP-PROC gives booleans, and True is -1
+			If SolOnAboveZero(nsol) Then bstate = CBool(state > 0) Else bstate = CBool(state >= 0.5)
 			If bstate <> SolPrevState(nsol) Then
 				SolPrevState(nsol) = bstate
 				Set cb = SolCallbackRef(nsol)
@@ -2463,7 +2826,7 @@ Sub PinMAMETimer_Timer
 				Set cb = SolModCallbackRef(nsol)
 				If Not cb Is Nothing Then cb state
 			End If
-			If UseSolenoids > 1 Then If nsol = vpmFlips.Solenoid Then vpmFlips.TiltSol bstate
+			If nsol = flipSol Then vpmFlips.TiltSol bstate
 		Next
 	End If
 
@@ -2478,16 +2841,19 @@ Sub PinMAMETimer_Timer
 				End If
 			Next
 			For Each tmp In vpmMultiLights
-				For ii = 1 To UBound(tmp) : tmp(ii).State = tmp(0).State : Next
+				If IsArray(tmp) Then
+					mlState = tmp(0).State
+					For ii = 1 To UBound(tmp) : tmp(ii).State = mlState : Next
+				End If
 			Next
-			LampCallback
+			If IsObject(LampCallback) Then LampCallback
 		On Error Goto 0
 	End If
 
 	If Not IsEmpty(ChgGI) Then
 		For ii = 0 To UBound(ChgGI)
-			If Not GICallback is Nothing Then GICallback ChgGI(ii, 0), CBool((ChgGI(ii, 1) * pwmScale) >= 0.5)
-			If Not GICallback2 is Nothing Then GICallback2 ChgGI(ii, 0), ChgGI(ii, 1) * pwmScale
+			If Not GICallback is Nothing Then GICallback ChgGI(ii, 0), CBool((Abs(ChgGI(ii, 1)) * pwmScale) >= 0.5)
+			If Not GICallback2 is Nothing Then GICallback2 ChgGI(ii, 0), Abs(ChgGI(ii, 1)) * pwmScale
 		Next
 	End If
 
@@ -2505,9 +2871,12 @@ Sub PinMAMETimer_Timer
 				End If
 			Next
 			For Each tmp In vpmMultiLights
-				For ii = 1 To UBound(tmp) : tmp(ii).Color = tmp(0).Color : tmp(ii).State = tmp(0).State : Next
+				If IsArray(tmp) Then
+					mlColor = tmp(0).Color : mlState = tmp(0).State
+					For ii = 1 To UBound(tmp) : tmp(ii).Color = mlColor : tmp(ii).State = mlState : Next
+				End If
 			Next
-			PDLedCallback
+			If IsObject(PDLedCallback) Then PDLedCallback
 		On Error Goto 0
 	End If
 	'Me.Enabled = True 'this was supposed to be some kind of weird mutex, disable it
@@ -2891,12 +3260,7 @@ Private Sub vpmShowHelp
 		vbNewLine & "Visual PinMAME keys:"						   & vbNewLine &_
 		vpmKeyName(keyShowOpts)	  & vbTab & "Game options..."	   & vbNewLine &_
 		vpmKeyName(keyShowKeys)	  & vbTab & "Keyboard settings..." & vbNewLine &_
-		vpmKeyName(keyReset)	  & vbTab & "Reset emulation"	   & vbNewLine &_
-		vpmKeyName(keyFrame)	  & vbTab & "Toggle Display lock"  & vbNewLine &_
-		vpmKeyName(keyDoubleSize) & vbTab & "Toggle Display size"  & vbNewLine
-	If IsObject(vpmShowDips) Then
-		szKeyMsg = szKeyMsg & vpmKeyName(keyShowDips) & vbTab & "Show DIP Switch / Option Menu" & vbNewLine
-	End If
+		vpmKeyName(keyReset)	  & vbTab & "Reset emulation"	   & vbNewLine
 	If IsObject(vpmTrough) Then
 		szKeyMsg = szKeyMsg & vpmKeyName(keyAddBall) & vbTab & "Add / Remove Ball From Table" & vbNewLine
 	End If
@@ -2935,7 +3299,7 @@ End Sub
 Sub NVOffset(version) ' version 2 for dB2S compatibility
 	' Relies on the classic VPinMAME registry configuration and nvram folder
 	If IsPluginPinMAME Then
-		MsgBox "NVOffset is not supported with the PinMAME plugin. Similar functionality can be achieved by putting the rom in pinmame/roms next to the table file."
+		Call PushNotification("Script Error: NVOffset is not supported with the PinMAME plugin." & vbNewLine & "Similar functionality can be achieved by putting the rom in pinmame/roms next to the table file.", 5000)
 		Exit Sub
 	End If
 	Dim check,nvcheck,v,vv,nvpath,rom
@@ -2967,19 +3331,30 @@ Sub NVOffset(version) ' version 2 for dB2S compatibility
 	End If
 End Sub
 
+' Legacy entry point for the keyVPMVolume key: the VPinMAME volume is now
+' adjusted through a table option, integrated in the in-game UI. Kept for
+' tables still calling this routine from their own (embedded) key handlers.
 Sub VPMVol
 	' PinMAME plugin streams its sound through VPX, using VPX mixing and therefore volume settings
 	if IsPluginPinMAME Then Exit Sub
-	Dim VolPM,VolPMNew
-	VolPM = Controller.Games(controller.GameName).Settings.Value("volume")
-	VolPMNew = InputBox ("Enter desired VPinMAME Volume Level (-32 to 0)","VPinMAME Volume",VolPM)
-	If VolPMNew = "" Then Exit Sub
-	If VolPMNew <= 0 and VolPMNew >= -32 Then
-		Controller.Games(controller.GameName).Settings.Value("volume")= round(VolPMNew)
-		msgbox "The Visual PinMAME Global Volume is now set to " & round(VolPMNew) & "db." & VbNewLine & VbNewLine & "Please reset Visual PinMAME (F3) to apply."
+	On Error Resume Next
+	If vpmVolRegistered Then
+		vpmVolNotifId = PushNotification("VPinMAME volume is adjusted from the table options page of the in-game UI", 8000, vpmVolNotifId)
+		Err.Clear
 	Else
-		msgbox "Entered value is out of range. Entry must be in the range of negative 32 to 0." & VbNewLine & VbNewLine & "Visual PinMAME Global Volume will remain set at " & VolPM & "."
+		' Fallback for VPX versions without table option support
+		Dim VolPM,VolPMNew
+		VolPM = Controller.Games(controller.GameName).Settings.Value("volume")
+		VolPMNew = InputBox ("Enter desired VPinMAME Volume Level (-32 to 0)","VPinMAME Volume",VolPM)
+		If VolPMNew = "" Then Exit Sub
+		If VolPMNew <= 0 and VolPMNew >= -32 Then
+			Controller.Games(controller.GameName).Settings.Value("volume")= round(VolPMNew)
+			msgbox "The Visual PinMAME Global Volume is now set to " & round(VolPMNew) & "db." & VbNewLine & VbNewLine & "Please reset Visual PinMAME (F3) to apply."
+		Else
+			msgbox "Entered value is out of range. Entry must be in the range of negative 32 to 0." & VbNewLine & VbNewLine & "Visual PinMAME Global Volume will remain set at " & VolPM & "."
+		End If
 	End If
+	On Error Goto 0
 End Sub
 
 ' Simple min/max functions
@@ -2991,11 +3366,20 @@ LoadScript("ledcontrol.vbs"):Err.Clear	' Checks for existance of ledcontrol.vbs 
 LoadScript("GlobalPlugIn.vbs")			' Checks for existance of GlobalPlugIn.vbs and loads it if found, useful for adding
 										' custom scripting that can be used for all tables instead of altering the core.vbs
 
-Dim swidth, sheight, VP8sound, VP9sound
+Dim swidth, sheight, VP8sound, VP9sound, VPXSpatialSound
 swidth = 950
 sheight = 2100
 VP8sound = False
 VP9sound = False
+
+' Detect the positional sound API (PlaySoundAt on the global table object)
+VPXSpatialSound = False
+On Error Resume Next
+Err.Clear
+PlaySoundAt "", 0, 0, 0
+VPXSpatialSound = (Err.Number = 0)
+Err.Clear
+On Error Goto 0
 
 On Error Resume Next
 Err.Clear
@@ -3050,7 +3434,9 @@ End Function
 Private Sub CorePlaySoundAt(soundName, at)
 	If IsEmpty(soundName) Then Exit Sub
 	If IsObject(at) Then
-		If VP8sound then
+		If VPXSpatialSound then
+			PlaySoundAt soundName, at.x, at.y
+		ElseIf VP8sound then
 			PlaySound soundName
 		ElseIf VP9sound then
 			PlaySound soundName, 1, 1, CoreAudioPan(at.x), 0

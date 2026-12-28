@@ -2121,13 +2121,17 @@ impl Object for NudgeSensorStatus {
         "NudgeSensorStatus"
     }
 
-    fn call_out(&self, _: &str, args: &mut [Value]) -> Option<VbResult<Value>> {
+    fn first_output(&self, _: &str) -> Option<usize> {
+        Some(0)
+    }
+
+    fn call_out(&self, _: &str, args: &mut [Value]) -> VbResult<Value> {
         let [x, y] = args else {
-            return Some(Err(VbError::wrong_argument_count("NudgeSensorStatus")));
+            return Err(VbError::wrong_argument_count("NudgeSensorStatus"));
         };
         *x = Value::Double(0.0);
         *y = Value::Double(0.0);
-        Some(Ok(Value::Empty))
+        Ok(Value::Empty)
     }
 }
 
@@ -2752,8 +2756,12 @@ impl Object for GetMaterial {
         "GetMaterial"
     }
 
-    fn call_out(&self, _name: &str, args: &mut [Value]) -> Option<VbResult<Value>> {
-        Some(self.fill(args))
+    fn first_output(&self, _: &str) -> Option<usize> {
+        Some(1) // The material name is input only.
+    }
+
+    fn call_out(&self, _name: &str, args: &mut [Value]) -> VbResult<Value> {
+        self.fill(args)
     }
 
     /// Reached only if something calls it without offering the arguments back

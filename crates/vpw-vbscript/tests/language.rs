@@ -818,12 +818,16 @@ impl Object for Fills {
     fn type_name(&self) -> &'static str {
         "Fills"
     }
-    fn call_out(&self, _name: &str, args: &mut [Value]) -> Option<Result<Value>> {
+    fn first_output(&self, _: &str) -> Option<usize> {
+        Some(1)
+    }
+
+    fn call_out(&self, _name: &str, args: &mut [Value]) -> Result<Value> {
         // Everything after the first argument, counting up from ten.
         for (i, a) in args.iter_mut().skip(1).enumerate() {
             *a = Value::Long(10 + i as i32);
         }
-        Some(Ok(Value::Empty))
+        Ok(Value::Empty)
     }
 }
 
@@ -1495,6 +1499,26 @@ Fills \"x\", a(0), a(1)",
     let read = |n: i32| arr.borrow().get(&[n]).unwrap().to_number().unwrap();
     assert_eq!(read(0), 10.0);
     assert_eq!(read(1), 11.0);
+}
+
+#[test]
+fn native_outputs_evaluate_indices_once_and_leave_inputs_and_grouped_arguments_alone() {
+    let (i, _) = with_host();
+    i.load(
+        r#"Const material = "Rubber"
+Dim a(2), calls, kept, result
+calls = 0 : kept = 7
+Function NextIndex()
+    calls = calls + 1
+    NextIndex = calls
+End Function
+Fills material, a(NextIndex()), (kept)
+result = a(1)"#,
+    )
+    .unwrap();
+    for (name, expected) in [("calls", 1.0), ("kept", 7.0), ("result", 10.0)] {
+        assert_eq!(i.get_global(name).unwrap().to_number().unwrap(), expected);
+    }
 }
 
 /// `obj.Prop(i) = v` on a class of the script's own.

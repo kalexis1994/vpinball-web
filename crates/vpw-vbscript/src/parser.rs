@@ -41,6 +41,13 @@ pub fn parse_expression(src: &str) -> Result<Expr> {
     Ok(e)
 }
 
+fn grouped_first_argument(mut args: Vec<Arg>) -> Vec<Arg> {
+    if let [arg] = args.as_mut_slice() {
+        *arg = arg.take().map(|expr| Expr::Grouped(Box::new(expr)));
+    }
+    args
+}
+
 struct Parser {
     toks: Vec<Token>,
     pos: usize,
@@ -428,7 +435,7 @@ impl Parser {
             && let Expr::Index { base, args } = target
         {
             self.bump();
-            let mut args = args;
+            let mut args = grouped_first_argument(args);
             args.extend(self.bare_args()?);
             return Ok(StmtKind::Call(Expr::Index { base, args }));
         }
@@ -447,7 +454,15 @@ impl Parser {
             }));
         }
 
-        Ok(StmtKind::Call(target))
+        // Without Call, the parentheses in `Change (x)` group the
+        // argument. `Call Change(x)` takes the separate Call path above.
+        Ok(StmtKind::Call(match target {
+            Expr::Index { base, args } => Expr::Index {
+                base,
+                args: grouped_first_argument(args),
+            },
+            other => other,
+        }))
     }
 
     /// The arguments of a call written without parentheses.
@@ -1088,7 +1103,7 @@ impl Parser {
         if self.eat_punct(Punct::LParen) {
             let e = self.expression()?;
             self.expect_punct(Punct::RParen)?;
-            return Ok(e);
+            return Ok(Expr::Grouped(Box::new(e)));
         }
         if self.eat_kw("new") {
             let name = self.expect_ident()?;

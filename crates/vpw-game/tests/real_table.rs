@@ -10,8 +10,8 @@
 //! repository. Use a sibling checkout to test with upstream scripts.
 //!
 //! ```text
-//! # a table, from wherever you keep yours
-//! cp "F-14 Tomcat (Williams 1987) 1.0.vpx" web/debug-assets/f14.vpx
+//! Set VPW_F14_TABLE to the F-14 Tomcat 1.0 VPX path and VPW_ROMS to
+//! the directory containing f14_l1.zip. The debug asset paths still work.
 //! # optional upstream scripts
 //! git -C ../vpinball sparse-checkout add src/scripts
 //! ```
@@ -29,11 +29,13 @@ struct Loaded {
 }
 
 fn load() -> Option<Loaded> {
-    if !Path::new(TABLE).is_file() {
-        eprintln!("skipped: {TABLE} is not there");
+    let table = std::env::var_os("VPW_F14_TABLE");
+    if table.is_none() && !Path::new(TABLE).is_file() {
+        eprintln!("skipped: set VPW_F14_TABLE or provide {TABLE}");
         return None;
     }
-    let bytes = std::fs::read(TABLE).expect("could not read the table");
+    let bytes =
+        std::fs::read(table.unwrap_or_else(|| TABLE.into())).expect("could not read the table");
     let vpx = vpin::vpx::from_bytes(&bytes).expect("could not parse the .vpx");
     let mut scene = vpw_table::geometry::extract(&vpx);
 
@@ -48,12 +50,16 @@ fn load() -> Option<Loaded> {
     // The ROM, if it is there. Without it F-14 loads and plays, but its score
     // never moves: the rules are in the firmware, not the script.
     let mut resources = Resources::new(libraries);
-    let roms = Path::new(ROMS);
+    let rom_dir = std::env::var_os("VPW_ROMS").unwrap_or_else(|| ROMS.into());
+    let roms = Path::new(&rom_dir);
     if roms.is_dir() {
         resources =
             resources.with_roms(std::rc::Rc::new(vpw_game::controller::RomDir(roms.into())));
     } else {
-        eprintln!("note: {ROMS} is not there, so the table runs without its ROM");
+        eprintln!(
+            "note: {} is not there, so the table runs without its ROM",
+            roms.display()
+        );
     }
 
     let game = match Game::load(&vpx, &mut scene, resources) {
@@ -353,8 +359,9 @@ fn a_script_can_save_a_material_and_put_it_back() {
     l.game
         .script()
         .load(&format!(
-            "Dim w, r, g, t, e, ea, o, b, gl, cc, im, oa, el, ef, f, sa
-             GetMaterial \"{name}\", w, r, g, t, e, ea, o, b, gl, cc, im, oa, el, ef, f, sa
+            "Const savedMaterialName = \"{name}\"
+             Dim w, r, g, t, e, ea, o, b, gl, cc, im, oa, el, ef, f, sa
+             GetMaterial savedMaterialName, w, r, g, t, e, ea, o, b, gl, cc, im, oa, el, ef, f, sa
              Dim before : before = b
              UpdateMaterial \"{name}\", w, r, g, t, e, ea, o, b, gl, cc, im, oa
              GetMaterial \"{name}\", w, r, g, t, e, ea, o, b, gl, cc, im, oa, el, ef, f, sa"

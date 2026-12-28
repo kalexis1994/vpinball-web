@@ -22,13 +22,32 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::ast::ClassDef;
-use crate::value::Value;
+use crate::value::{Array, Value};
 
-/// One variable. Shared so `ByRef` can alias it.
-pub type Slot = Rc<RefCell<Value>>;
+/// A variable or an array element. Resolve the offset once, before the
+/// call, without holding a borrow while the callee runs.
+#[derive(Debug, Clone)]
+pub enum Slot {
+    Variable(Rc<RefCell<Value>>),
+    Element(Rc<RefCell<Array>>, usize),
+}
+
+impl Slot {
+    pub(crate) fn write(&self, value: Value) {
+        match self {
+            Self::Variable(cell) => *cell.borrow_mut() = value,
+            Self::Element(array, index) => {
+                // Host code can replace array contents outside the interpreter.
+                if let Some(item) = array.borrow_mut().items.get_mut(*index) {
+                    *item = value;
+                }
+            }
+        }
+    }
+}
 
 pub fn slot(v: Value) -> Slot {
-    Rc::new(RefCell::new(v))
+    Slot::Variable(Rc::new(RefCell::new(v)))
 }
 
 /// A set of variables, looked up without regard to case.
@@ -75,7 +94,7 @@ impl Vars {
     /// Assigns, declaring the variable if it does not exist.
     pub fn assign(&mut self, name: &str, value: Value) {
         match self.get(name) {
-            Some(s) => *s.borrow_mut() = value,
+            Some(s) => s.write(value),
             None => {
                 self.map.insert(fold(name).into_boxed_str(), slot(value));
             }
@@ -84,6 +103,12 @@ impl Vars {
 
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.map.keys().map(|k| &**k)
+    }
+
+    pub(crate) fn references_element(&self, array: &Rc<RefCell<Array>>) -> bool {
+        self.map
+            .values()
+            .any(|slot| matches!(slot, Slot::Element(owner, _) if Rc::ptr_eq(owner, array)))
     }
 }
 
@@ -220,7 +245,15 @@ pub fn same_instance(a: &Rc<Instance>, b: &Rc<Instance>) -> bool {
 
 /// Convenience for reading a slot without holding the borrow.
 pub fn read(s: &Slot) -> Value {
-    s.borrow().clone()
+    match s {
+        Slot::Variable(cell) => cell.borrow().clone(),
+        Slot::Element(array, index) => array
+            .borrow()
+            .items
+            .get(*index)
+            .cloned()
+            .unwrap_or(Value::Empty),
+    }
 }
 
 #[cfg(test)]

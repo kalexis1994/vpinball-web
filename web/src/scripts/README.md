@@ -2,7 +2,13 @@
 
 This is the script library shipped by the player. The upstream
 [Visual Pinball](https://github.com/vpinball/vpinball) checkout now stores it
-under `src/scripts`. The local `wpc.vbs` handles empty switch defaults for T2.
+under `src/scripts`. The bundled `core.vbs` follows VPX revision `8e216d8c`
+(driver 3.62). The local `wpc.vbs` handles empty switch defaults for T2
+and other WPC games. Keep those defaults when refreshing machine scripts.
+
+Run `cargo test -p vpw-vbscript --test core_callbacks --test byref` for
+the timer, switch pulses, coil and GI callbacks, and argument binding.
+The callback tests use the bundled script directly and need no ROMs.
 
 They are here because a table's script is **not self-contained**: it opens by
 pulling in `core.vbs` and the library for its machine — `s11.vbs` for a Williams
