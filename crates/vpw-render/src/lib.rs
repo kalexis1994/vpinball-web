@@ -98,13 +98,8 @@ impl std::error::Error for FrameError {}
 
 /// Which backends the instance may try.
 ///
-/// On the web the browser decides most of it: `Backends::all()` is WebGPU
-/// with WebGL2 behind it, and wgpu takes WebGPU when `navigator.gpu` exists —
-/// which is exactly the secure-context question, because an insecure origin
-/// has no `navigator.gpu` at all and lands on WebGL2, which predates the
-/// requirement. The renderer was built inside WebGL2's envelope on purpose
-/// (`downlevel_webgl2_defaults`, no compute), so both doors open onto the
-/// same room.
+/// Allow WebGL2 when WebGPU cannot provide an adapter. Both backends use
+/// the same renderer with `downlevel_webgl2_defaults`.
 ///
 /// `VPW_FORCE_WEBGL` on the global scope pins it to GL, so the path a phone
 /// on plain HTTP takes can be exercised on a desktop that would never take
@@ -130,10 +125,13 @@ impl GpuContext {
         width: u32,
         height: u32,
     ) -> Result<Self, GpuInitError> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        // Chromium can expose navigator.gpu but return a null adapter. Probe
+        // before binding the canvas to a context on either thread.
+        let instance = wgpu::util::new_instance_with_webgpu_detection(wgpu::InstanceDescriptor {
             backends: requested_backends(),
             ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
+        })
+        .await;
 
         let surface = instance
             .create_surface(target)

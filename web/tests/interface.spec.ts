@@ -1,5 +1,19 @@
 import { expect, test } from '@playwright/test';
 
+test('the menu starts on WebGL2 when WebGPU returns a null adapter', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'gpu', {
+      value: { requestAdapter: async () => null },
+    });
+  });
+  await page.goto('/?host=main');
+  await page.getByRole('button', { name: /^Settings/ }).click();
+  await expect(page.getByRole('button', { name: /^Left flipper/ })).toBeVisible();
+  expect(await page.locator('canvas').evaluate(canvas =>
+    (canvas as HTMLCanvasElement).getContext('webgl2') !== null,
+  )).toBe(true);
+});
+
 test('the engine owns the only visible surface and persists control and mixer changes', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
