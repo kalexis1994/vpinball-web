@@ -1575,7 +1575,12 @@ impl Items {
         // enabled ones, so the n-th trigger it produced is the n-th enabled
         // trigger in the file. That is the only way back to a name.
         let mut trigger_index = 0usize;
-        let ball_refs = Rc::new(crate::BallRefs::new(engine.clone()));
+        let ball_refs = Rc::new(crate::BallRefs::new(
+            engine.clone(),
+            vpx.gamedata
+                .default_bulb_intensity_scale_on_ball
+                .unwrap_or(1.0),
+        ));
 
         let mut by_name = HashMap::new();
         let mut all = Vec::new();

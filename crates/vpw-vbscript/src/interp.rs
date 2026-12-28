@@ -52,6 +52,7 @@ const MAX_CALL_DEPTH: u32 = 256;
 /// One procedure's activation.
 struct Frame {
     locals: Vars,
+    consts: Vars,
     /// The instance whose method is running, if this is one.
     me: Option<Rc<Instance>>,
     /// The cell a `Function` assigns its result to, under its own name.
@@ -66,6 +67,7 @@ impl Frame {
     fn new() -> Self {
         Self {
             locals: Vars::new(),
+            consts: Vars::new(),
             me: None,
             result: None,
             resume_next: false,
@@ -315,8 +317,7 @@ impl Interpreter {
                         // not run yet. If it somehow fails, the statement will
                         // do it again in order.
                         if let Ok(v) = self.eval(e) {
-                            self.consts.borrow_mut().assign(name, v.clone());
-                            self.define(name, v);
+                            self.define_const(name, v);
                         }
                     }
                 }
@@ -486,8 +487,7 @@ impl Interpreter {
             StmtKind::Const(items) => {
                 for (name, e) in items {
                     let v = self.eval(e)?;
-                    self.consts.borrow_mut().assign(name, v.clone());
-                    self.define(name, v);
+                    self.define_const(name, v);
                 }
                 Ok(())
             }
@@ -671,7 +671,7 @@ impl Interpreter {
             Value::Object(o) => o.enumerate().ok_or_else(Error::type_mismatch)?,
             // `For Each` over `Empty` runs zero times, which is what a table
             // that has not filled its collection yet expects.
-            Value::Empty | Value::Nothing => return Ok(()),
+            Value::Empty | Value::Nothing => Vec::new(),
             _ => return Err(Error::type_mismatch()),
         };
 
@@ -683,6 +683,8 @@ impl Interpreter {
                 other => other?,
             }
         }
+        // IEnumVARIANT exhaustion clears the iterator. Exit For retains it.
+        *cell.borrow_mut() = Value::Empty;
         Ok(())
     }
 
@@ -760,7 +762,7 @@ impl Interpreter {
         let into_cell = |v: Value| if set { Ok(v) } else { self.devalue(v) };
         match target {
             Expr::Ident(name) => {
-                if self.consts.borrow().contains(name) {
+                if self.is_const(name) {
                     return Err(Error::new(
                         500,
                         format!("cannot assign to the constant '{name}'"),
@@ -822,22 +824,31 @@ impl Interpreter {
                             return Ok(());
                         }
                         let cell = cell.ok_or_else(|| Error::undefined_variable(name))?;
-                        let current = read(&cell);
-                        match current {
-                            Value::Array(a) => {
-                                let subs = ints(&subs)?;
-                                a.borrow_mut().set(&subs, into_cell(v)?)
-                            }
-                            // An object with a parameterised property.
-                            other if other.is_object() => self.set_member(&other, "", &subs, v),
-                            _ => Err(Error::type_mismatch()),
-                        }
+                        self.set_indexed(read(&cell), &subs, v, set)
                     }
+                    // jagged(i)(j): keep the inner array as an lvalue, not a copy.
+                    Expr::Index { .. } => self.set_indexed(self.eval(base)?, &subs, v, set),
                     _ => Err(Error::type_mismatch()),
                 }
             }
 
             _ => Err(Error::new(500, "cannot assign to this expression")),
+        }
+    }
+
+    fn set_indexed(&self, target: Value, args: &[Value], v: Value, set: bool) -> Result<()> {
+        match target {
+            Value::Array(a) => {
+                let subs = ints(args)?;
+                let value = if set && v.is_object() {
+                    v
+                } else {
+                    self.devalue(v)?
+                };
+                a.borrow_mut().set(&subs, value)
+            }
+            obj if obj.is_object() => self.set_member(&obj, "", args, v),
+            _ => Err(Error::type_mismatch()),
         }
     }
 
@@ -1328,7 +1339,7 @@ impl Interpreter {
         for (i, param) in p.params.iter().enumerate() {
             let cell = match args.get(i) {
                 // `ByVal` copies into a cell of its own; `ByRef` aliases.
-                Some(a) if param.by_val => slot(read(a)),
+                Some(a) if param.by_val => slot(read(a).copy_variant()),
                 Some(a) => a.clone(),
                 None => slot(Value::Empty),
             };
@@ -1424,11 +1435,26 @@ impl Interpreter {
     /// undeclared name — and the table's own `Const BallSize = 50` then had
     /// nowhere to put fifty. Circus divides by it, and got a division by zero
     /// sixty times a second.
-    fn define(&self, name: &str, v: Value) {
+    fn define_const(&self, name: &str, v: Value) {
+        let cell = self.declare(name, Value::Empty);
+        *cell.borrow_mut() = v;
         match self.frames.borrow_mut().last_mut() {
-            Some(f) => f.locals.assign(name, v),
-            None => self.globals.borrow_mut().assign(name, v),
+            Some(f) => f.consts.set_slot(name, cell),
+            None => self.consts.borrow_mut().set_slot(name, cell),
         }
+    }
+
+    // A local, a parameter or a field can shadow a module constant.
+    fn is_const(&self, name: &str) -> bool {
+        if let Some(f) = self.frames.borrow().last() {
+            if f.locals.contains(name) {
+                return f.consts.contains(name);
+            }
+            if f.me.as_ref().is_some_and(|me| me.field(name).is_some()) {
+                return false;
+            }
+        }
+        self.consts.borrow().contains(name)
     }
 
     fn lookup_or_declare(&self, name: &str) -> Slot {
@@ -1488,6 +1514,7 @@ impl Interpreter {
     /// assignment. Non-objects pass through untouched.
     fn devalue(&self, v: Value) -> Result<Value> {
         match &v {
+            Value::Array(_) => Ok(v.copy_variant()),
             Value::Object(o) => o.default_value(),
             // A script class with no default member cannot be assigned without
             // `Set`, and saying so is more useful than storing something odd.

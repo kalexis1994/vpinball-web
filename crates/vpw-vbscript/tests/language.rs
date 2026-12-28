@@ -1558,3 +1558,104 @@ fn a_write_only_parameterised_property_still_takes() {
                Dim got : got = h.seen(3)";
     assert_eq!(num(src, "got"), 7.0);
 }
+
+#[test]
+fn jagged_write_changes_only_the_selected_copy_and_keeps_objects() {
+    let src = "
+        Class Target
+            Public State
+        End Class
+        Dim obj, row, targets, snapshot
+        Set obj = New Target
+        row = Array(obj, 0)
+        targets = Array(row, row)
+        snapshot = targets
+        targets(1)(1) = 42
+        targets(1)(0).State = 7
+        ok = (row(1) = 0) And (targets(0)(1) = 0) And (targets(1)(1) = 42) And (snapshot(1)(1) = 0) And (obj.State = 7)";
+    assert!(truth(src, "ok"));
+    assert_eq!(fails("a = Array(Array(1)) : a(0)(1) = 3").number, 9);
+    assert_eq!(fails("a = Array(2) : a(0)(0) = 3").number, 13);
+}
+
+#[test]
+fn byval_array_is_independent_of_the_callers_array() {
+    assert_eq!(
+        num(
+            "
+        Sub Change(ByVal a)
+            a(0)(0) = 3
+        End Sub
+        x = Array(Array(1))
+        Change x
+        y = x(0)(0)",
+            "y"
+        ),
+        1.0
+    );
+}
+
+#[test]
+fn const_scope_is_local_to_its_procedure() {
+    let src = "
+        Const Angle = 20
+        Function Rot()
+            Dim angle
+            Const delta = 5
+            angle = delta + 2
+            Rot = angle
+        End Function
+        result = Rot()
+        delta = 3
+        ok = result = 7 And Angle = 20 And delta = 3";
+    assert!(truth(src, "ok"));
+    assert_eq!(fails("Const x = 3 : x = 2").number, 500);
+    assert_eq!(
+        fails("Sub T : Const x = 1 : x = 2 : End Sub : T").number,
+        500
+    );
+}
+
+#[test]
+fn exhausted_for_each_clears_the_iterator_but_exit_for_keeps_it() {
+    let src = "
+        For Each lamp In Array(0,1)
+        Next
+        done = IsEmpty(lamp)
+        For Each lamp In Array(3,4)
+            Exit For
+        Next
+        ok = done And lamp = 3";
+    assert!(truth(src, "ok"));
+}
+
+#[test]
+fn inline_call_stops_at_end_if_or_a_commented_trailing_colon() {
+    let src = "
+        Sub Change(x)
+            result = result + x
+        End Sub
+        Sub Hit()
+            If True Then Change (1) Else Change (2) End If
+            If False Then Change (3) : ' ignored
+        End Sub
+        Dim result
+        Hit";
+    assert_eq!(num(src, "result"), 1.0);
+}
+
+#[test]
+fn format_number_can_build_replay_card_names() {
+    assert_eq!(
+        text(
+            r#"image = "IC" + FormatNumber(5,0) + FormatNumber(1,0)"#,
+            "image"
+        ),
+        "IC51"
+    );
+    assert_eq!(
+        text("v = FormatNumber(-1234.5,2,-1,-1,0)", "v"),
+        "(1234.50)"
+    );
+    assert_eq!(text("v = FormatNumber(0.25,2,0)", "v"), ".25");
+}

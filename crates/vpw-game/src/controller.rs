@@ -1306,6 +1306,20 @@ impl Object for Controller {
                 2 => self.mode.get() as i32,
                 _ => -1,
             })),
+            // VPinMAME Controller::get_NewSoundCommands returns VT_EMPTY
+            // between polls, otherwise a 2-D SAFEARRAY of (command, 0).
+            "newsoundcommands" => {
+                let mut board = self.machine.board.borrow_mut();
+                let Hardware::Whitestar(ws) = &mut *board else {
+                    return Ok(Value::Empty);
+                };
+                let rows: Vec<_> = ws.board.drain_sound_commands().map(|n| (n, 0)).collect();
+                Ok(if rows.is_empty() {
+                    Value::Empty
+                } else {
+                    two_column_array(&rows)
+                })
+            }
             "changedlamps" => Ok(two_column_array(
                 &self
                     .machine

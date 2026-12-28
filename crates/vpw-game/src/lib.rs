@@ -265,9 +265,6 @@ pub struct Game {
     parts: Vec<AnimatedPart>,
     script: Interpreter,
     state: Rc<GameState>,
-    /// What the script calls the table object, from the file. See
-    /// [`Self::handler`].
-    table_object: String,
     ball_radius: f32,
     /// Table time since the table was loaded, in milliseconds.
     clock_ms: f64,
@@ -296,6 +293,7 @@ pub struct Game {
 /// It is behind an `Rc` because the host, every game item and the `Table1`
 /// object all need it, and they outlive any single call.
 pub struct GameState {
+    table_object: String,
     pub engine: Rc<RefCell<Engine>>,
     pub items: Items,
     /// The part whose handler is running, which is what the script calls `Me`.
@@ -468,6 +466,7 @@ impl Game {
         let engine = Rc::new(RefCell::new(engine));
         let items = Items::new(vpx, &collision, engine.clone());
         let state = Rc::new(GameState {
+            table_object: table_object_name(&vpx.gamedata.name),
             tints: RefCell::new(HashMap::new()),
             engine: engine.clone(),
             items,
@@ -509,7 +508,7 @@ impl Game {
             parts,
             script,
             state,
-            table_object: table_object_name(&vpx.gamedata.name),
+
             ball_radius: DEFAULT_BALL_SIZE,
             clock_ms: 0.0,
             last_frame_ms: 0.0,
@@ -681,6 +680,18 @@ impl Game {
 
     pub fn items(&self) -> &Items {
         &self.state.items
+    }
+
+    /// Ball::Visible is independent of capture, motion and collision.
+    pub fn ball_visible(&self, id: u32) -> bool {
+        self.state
+            .items
+            .ball_refs
+            .objects
+            .borrow()
+            .iter()
+            .find(|b| b.id == id)
+            .is_none_or(|b| b.visible.get())
     }
 
     /// Everything the table has saved with `SaveValue`, as a flat list of
@@ -1414,7 +1425,7 @@ impl Game {
     /// because the name in the file and the name in the script are two
     /// different strings and a table where they disagree should still play.
     fn handler(&self, event: &str) -> Option<String> {
-        [self.table_object.as_str(), "Table1", "Table"]
+        [self.state.table_object.as_str(), "Table1", "Table"]
             .iter()
             .map(|t| format!("{t}_{event}"))
             .find(|name| self.script.has_proc(name))
@@ -1644,6 +1655,10 @@ fn vp_global(name: &str) -> Option<Value> {
         // Which build the table thinks it is running on. Anything not negative
         // sends a library down its modern path.
         "vpbuildversion" => Value::Long(10_800),
+        // vpinball.idl LightState enum, available even under Option Explicit.
+        "lightstateoff" => Value::Long(0),
+        "lightstateon" => Value::Long(1),
+        "lightstateblinking" => Value::Long(2),
         "versionmajor" => Value::Long(10),
         "versionminor" => Value::Long(8),
         "versionrevision" => Value::Long(0),
@@ -1853,11 +1868,16 @@ impl TableHost {
         match &*name.to_ascii_lowercase() {
             // The table itself. A script reaches it as `Table1` and, inside one
             // of its own methods, as `Me`.
-            "table1" | "table" => Some(Value::Object(Rc::new(TableObject {
-                state: self.state.clone(),
-            }))),
+            key if matches!(key, "table1" | "table")
+                || self.state.table_object.eq_ignore_ascii_case(key) =>
+            {
+                Some(Value::Object(Rc::new(TableObject {
+                    state: self.state.clone(),
+                })))
+            }
             // Global subs, not objects: `PlaySound "bumper", 0, 1`.
             "debug" => Some(Value::Object(Rc::new(ScriptDebug))),
+            "nudgesensorstatus" => Some(Value::Object(Rc::new(NudgeSensorStatus))),
             "nudge" => Some(Value::Object(Rc::new(ScriptNudge(
                 self.state.engine.clone(),
             )))),
@@ -2066,6 +2086,24 @@ impl Object for ScriptDebug {
     }
 }
 
+// ScriptGlobalTable::NudgeSensorStatus reads the analog cabinet sensor.
+// Keyboard nudges act on physics directly and supply no accelerometer data.
+struct NudgeSensorStatus;
+impl Object for NudgeSensorStatus {
+    fn type_name(&self) -> &'static str {
+        "NudgeSensorStatus"
+    }
+
+    fn call_out(&self, _: &str, args: &mut [Value]) -> Option<VbResult<Value>> {
+        let [x, y] = args else {
+            return Some(Err(VbError::wrong_argument_count("NudgeSensorStatus")));
+        };
+        *x = Value::Double(0.0);
+        *y = Value::Double(0.0);
+        Some(Ok(Value::Empty))
+    }
+}
+
 /// ScriptGlobalTable::Nudge(angle, force).
 struct ScriptNudge(Rc<RefCell<Engine>>);
 impl Object for ScriptNudge {
@@ -2094,7 +2132,7 @@ impl Object for TableObject {
             // `Table1.Nudge angle, force` — a script shaking its own cabinet,
             // which is how the tilt bob gets exercised on a ROM table.
             "nudge" => ScriptNudge(self.state.engine.clone()).get("", args),
-            "name" => Ok(Value::str("Table1")),
+            "name" => Ok(Value::str(&self.state.table_object)),
 
             // The playfield's size, and not an optional nicety: the `Pan`
             // function that virtually every table carries is
@@ -2136,6 +2174,9 @@ impl Object for TableObject {
 
 /// A script reference to a single ball, independent of its current vector position.
 struct BallObject {
+    visible: Cell<bool>,
+    bulb_intensity: Cell<f32>,
+    reflection_scale: Cell<f32>,
     engine: Rc<RefCell<Engine>>,
     id: u32,
 }
@@ -2143,14 +2184,16 @@ struct BallObject {
 // Every script path to the same live ball must compare equal with VBScript Is.
 // Physics compacts its vector after destruction, but IDs are never recycled.
 struct BallRefs {
+    default_bulb_intensity: f32,
     engine: Rc<RefCell<Engine>>,
     objects: RefCell<Vec<Rc<BallObject>>>,
     active: Cell<Option<u32>>,
 }
 
 impl BallRefs {
-    fn new(engine: Rc<RefCell<Engine>>) -> Self {
+    fn new(engine: Rc<RefCell<Engine>>, default_bulb_intensity: f32) -> Self {
         Self {
+            default_bulb_intensity,
             engine,
             objects: RefCell::default(),
             active: Cell::new(None),
@@ -2163,6 +2206,9 @@ impl BallRefs {
             return Value::Object(obj.clone());
         }
         let obj = Rc::new(BallObject {
+            visible: Cell::new(true),
+            bulb_intensity: Cell::new(self.default_bulb_intensity),
+            reflection_scale: Cell::new(1.0),
             engine: self.engine.clone(),
             id,
         });
@@ -2224,6 +2270,9 @@ impl Object for BallObject {
             "id" => Value::Long(b.id as i32),
             "radius" => Value::Double(b.radius.into()),
             "mass" => Value::Double(b.mass.into()),
+            "visible" => Value::Bool(self.visible.get()),
+            "bulbintensityscale" => Value::Double(self.bulb_intensity.get().into()),
+            "playfieldreflectionscale" => Value::Double(self.reflection_scale.get().into()),
             // Presentation the renderer does not read yet.
             "image" | "frontdecal" | "color" => Value::str(""),
             _ => return Err(VbError::no_such_member(name)),
@@ -2248,6 +2297,9 @@ impl Object for BallObject {
             "angmomy" => b.angular_momentum.y = n()?,
             "angmomz" => b.angular_momentum.z = n()?,
             "mass" => b.mass = n()?,
+            "visible" => self.visible.set(value.to_bool()?),
+            "bulbintensityscale" => self.bulb_intensity.set(n()?),
+            "playfieldreflectionscale" => self.reflection_scale.set(n()?),
             // Ball::put_ID accepts only the ID already assigned at creation.
             "id" if value.to_int()? == self.id as i32 => {}
             "id" => return Err(VbError::new(5, "Ball ID is immutable")),

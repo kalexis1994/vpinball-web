@@ -133,6 +133,7 @@ pub(crate) fn dispatch(key: &str, name: &str, args: &[Value]) -> Option<Result<V
         "atn" => unary_number(name, args, f64::atan),
         "exp" => unary(name, args, exp),
         "log" => unary(name, args, log),
+        "formatnumber" => arity(name, args, 1, 5).and_then(|()| format_number(args)),
         "round" => arity(name, args, 1, 2).and_then(|()| round(args)),
         "hex" => unary(name, args, |v| radix_string(v, 16)),
         "oct" => unary(name, args, |v| radix_string(v, 8)),
@@ -229,7 +230,7 @@ pub(crate) fn dispatch(key: &str, name: &str, args: &[Value]) -> Option<Result<V
         "filter" => arity(name, args, 2, 4).and_then(|()| filter(args)),
 
         // -- arrays --
-        "array" => Ok(array_value(args.to_vec())),
+        "array" => Ok(array_value(args.iter().map(Value::copy_variant).collect())),
         "ubound" => arity(name, args, 1, 2).and_then(|()| bound(args, false)),
         "lbound" => arity(name, args, 1, 2).and_then(|()| bound(args, true)),
 
@@ -272,6 +273,48 @@ fn unary(name: &str, args: &[Value], f: impl FnOnce(&Value) -> Result<Value>) ->
 /// A one-argument builtin that is a plain function of a number.
 fn unary_number(name: &str, args: &[Value], f: impl FnOnce(f64) -> f64) -> Result<Value> {
     unary(name, args, |v| Ok(Value::from_number(f(v.to_number()?))))
+}
+
+// Use the same locale-independent separators as the player's CStr.
+fn format_number(args: &[Value]) -> Result<Value> {
+    let arg = |i: usize| match args.get(i) {
+        None | Some(Value::Empty) => Ok(-2),
+        Some(v) => v.to_int(),
+    };
+    let digits = match arg(1)? {
+        -2 | -1 => 2,
+        d @ 0..=99 => d as usize,
+        _ => return Err(Error::invalid_call()),
+    };
+    let flag = |i, default| match arg(i)? {
+        -2 => Ok(default),
+        -1 => Ok(true),
+        0 => Ok(false),
+        _ => Err(Error::invalid_call()),
+    };
+    let leading = flag(2, true)?;
+    let parens = flag(3, false)?;
+    let grouping = flag(4, true)?;
+    let n = args[0].to_number()?;
+    let number = format!("{:.*}", digits, n.abs());
+    let integer = number.find('.').unwrap_or(number.len());
+    let mut out = String::new();
+    if n < 0.0 {
+        out.push(if parens { '(' } else { '-' });
+    }
+    for (i, c) in number.chars().enumerate() {
+        if i == 0 && !leading && number.starts_with("0.") {
+            continue;
+        }
+        if grouping && i > 0 && i < integer && (integer - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    if n < 0.0 && parens {
+        out.push(')');
+    }
+    Ok(Value::str(out))
 }
 
 fn sgn(n: f64) -> i32 {

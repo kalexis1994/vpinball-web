@@ -66,6 +66,20 @@ pub enum Value {
 }
 
 impl Value {
+    /// VariantCopy copies SAFEARRAY contents but keeps object references.
+    /// Normal expression evaluation still uses cheap handles for indexing.
+    pub(crate) fn copy_variant(&self) -> Self {
+        if let Self::Array(a) = self {
+            let a = a.borrow();
+            Self::Array(Rc::new(RefCell::new(Array {
+                bounds: a.bounds.clone(),
+                items: a.items.iter().map(Value::copy_variant).collect(),
+            })))
+        } else {
+            self.clone()
+        }
+    }
+
     /// Convenience for the very common case of building a string value.
     pub fn str(s: impl AsRef<str>) -> Self {
         Value::Str(Rc::from(s.as_ref()))

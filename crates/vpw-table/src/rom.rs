@@ -45,7 +45,14 @@ impl RomRequirement {
 /// Careful about loosening this list: `controller.vbs` does **not** work as a
 /// marker. Original tables load it too, but for DOF (hardware feedback), not for
 /// PinMAME. The VPX demo table is exactly that case.
-const PINMAME_MARKERS: [&str; 5] = ["vpinmame", "loadvpm", "core.vbs", "vpminit", ".gamename"];
+// Electromechanical tables also use core.vbs for timers and ball handling.
+const PINMAME_MARKERS: [&str; 5] = [
+    "vpinmame",
+    "loadvpm",
+    "controller.run",
+    "vpminit",
+    ".gamename",
+];
 
 /// Analyses a table's VBScript and determines which ROM it needs.
 pub fn detect(script: &str) -> RomRequirement {
@@ -152,6 +159,14 @@ fn assigned_string(line: &str, ident: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn core_helpers_are_not_proof_of_a_running_controller() {
+        let script = r#"Const cGameName = "Fireball_1972"
+            ExecuteGlobal GetTextFile("core.vbs")"#;
+        assert_eq!(detect(script), RomRequirement::NotNeeded);
+        assert_eq!(detect("Controller.Run"), RomRequirement::RequiredUnknown);
+    }
 
     #[test]
     fn an_original_table_needs_no_rom() {

@@ -224,6 +224,11 @@ fn ball_handles_survive_compaction_but_never_retarget_a_destroyed_ball() {
         Set a = FirstCup.CreateBall
         Set b = SecondCup.CreateBall
         allBalls = GetBalls
+        a.Visible = False
+        a.BulbIntensityScale = 0.25
+        a.PlayfieldReflectionScale = 0.5
+        Dim visual
+        visual = Not allBalls(0).Visible And b.Visible And (allBalls(0).BulbIntensityScale = 0.25) And (allBalls(0).PlayfieldReflectionScale = 0.5)
         count = FirstCup.BallCntOver
         same = (a Is allBalls(0)) And (a Is ActiveBall)
         kind = TypeName(ActiveBall)
@@ -233,6 +238,13 @@ fn ball_handles_survive_compaction_but_never_retarget_a_destroyed_ball() {
     "#,
         )
         .unwrap();
+    assert!(
+        game.script()
+            .get_global("visual")
+            .unwrap()
+            .to_bool()
+            .unwrap()
+    );
     assert!(game.script().get_global("same").unwrap().to_bool().unwrap());
     assert_eq!(
         game.script()
@@ -330,4 +342,20 @@ fn script_lamps_preserve_fractional_state_and_animate_only_on_output_changes() {
             .load("ratio = 1 / InsertLamp.Intensity")
             .is_err()
     );
+}
+
+#[test]
+fn table_name_light_constants_and_analog_outputs_are_available_under_option_explicit() {
+    let mut table = vpin::vpx::VPX::default();
+    table.gamedata.name = "MyTable".into();
+    table.gamedata.code = br#"
+        Option Explicit
+        Dim x, y, ok
+        x = 8 : y = 7
+        NudgeSensorStatus x, y
+        ok = (mytable.Name = "MyTable") And (MyTable.Width = Table1.Width) And (x = 0) And (y = 0) And (LightstateON = 1) And (LightStateOff = 0) And (LightStateBlinking = 2)
+    "#.as_slice().into();
+    let mut scene = vpw_table::geometry::extract(&table);
+    let game = Game::load(&table, &mut scene, Resources::new(Rc::new(NoLibraries))).unwrap();
+    assert!(game.script().get_global("ok").unwrap().to_bool().unwrap());
 }

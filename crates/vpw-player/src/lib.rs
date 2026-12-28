@@ -888,6 +888,7 @@ fn sync(table: &mut Game, renderer: &mut TableRenderer, dt_ms: f32) {
         let m = engine
             .balls
             .get(slot)
+            .filter(|b| table.ball_visible(b.id))
             .map(|b| vpw_table::ball::transform(b.pos, b.radius, b.orientation, b.locked));
         dynamic.set_ball_transform(&queue, slot, m);
     }

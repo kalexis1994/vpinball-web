@@ -435,7 +435,11 @@ impl Parser {
 
         // A call without parentheses: `Foo 1, 2`. The name has already been
         // parsed as an expression, and the arguments follow it bare.
-        if !self.at_eos() && !self.at().is_kw("then") && !self.at().is_kw("else") {
+        if !self.at_eos()
+            && !self.at().is_kw("then")
+            && !self.at().is_kw("else")
+            && !self.eat_kw2_peek("end", "if")
+        {
             let args = self.bare_args()?;
             return Ok(StmtKind::Call(Expr::Index {
                 base: Box::new(target),
@@ -585,6 +589,11 @@ impl Parser {
     fn inline_statements(&mut self) -> Result<Vec<Stmt>> {
         let mut out = Vec::new();
         loop {
+            // A trailing colon can absorb the newline token. Leave it for
+            // the outer block rather than consuming the next line as a branch.
+            if self.line_is_spent() {
+                break;
+            }
             // Stray or repeated colons.
             while matches!(self.at().tok, Tok::Eos) {
                 self.bump();

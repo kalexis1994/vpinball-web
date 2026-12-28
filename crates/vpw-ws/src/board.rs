@@ -132,6 +132,8 @@ pub struct Board {
     /// told about it yet.
     pub sound_latch: u8,
     pub sound_pending: bool,
+    // Independent of the latch: the sound board and the script both consume commands.
+    sound_log: std::collections::VecDeque<u8>,
     /// Set by bit 7 of the bank register, which is also the diagnostic LED.
     pub diagnostic_led: bool,
 
@@ -174,6 +176,7 @@ impl Board {
             led_latch: 0,
             sound_latch: 0,
             sound_pending: false,
+            sound_log: Default::default(),
             diagnostic_led: false,
             last_unmapped: None,
         }
@@ -203,6 +206,10 @@ impl Board {
     /// Which 16 KB bank is showing at `$4000`.
     pub fn bank(&self) -> u8 {
         self.bank
+    }
+
+    pub fn drain_sound_commands(&mut self) -> impl Iterator<Item = u8> + '_ {
+        self.sound_log.drain(..)
     }
 
     pub fn ram(&self) -> &[u8] {
@@ -389,6 +396,11 @@ impl Bus for Board {
                 self.dmd_ctrl_pending = Some(if value != 0 { 0x02 } else { 0x00 });
             }
             0x3800 => {
+                // PinMAME snd_cmd.h::MAX_CMD_LOG bounds unread host notifications.
+                if self.sound_log.len() == 16 {
+                    self.sound_log.pop_front();
+                }
+                self.sound_log.push_back(value);
                 self.sound_latch = value;
                 self.sound_pending = true;
             }
@@ -397,5 +409,23 @@ impl Bus for Board {
             0x3801 | 0x4000..=0xffff => {}
             _ => self.last_unmapped = Some((addr, true)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn script_sound_log_is_ordered_bounded_and_independent_of_the_latch() {
+        let mut board = Board::new();
+        for n in 0..18 {
+            board.write(0x3800, n);
+        }
+        board.write(0x3800, 17);
+        assert!(board.drain_sound_commands().eq((3..18).chain([17])));
+        assert_eq!(board.drain_sound_commands().count(), 0);
+        assert_eq!(board.sound_latch, 17);
+        assert!(board.sound_pending);
     }
 }
