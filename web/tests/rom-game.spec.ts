@@ -14,9 +14,17 @@ test('import a real table and its ROM, start the machine and play', async ({ pag
   const verifyScripts = scripts ? await useScriptDirectory(page, resolve(scripts)) : undefined;
   await page.goto('/');
   await page.getByRole('button', { name: /^Content/i }).click();
-  await page.locator('input[type=file]').setInputFiles([resolve(table), resolve(rom)]);
+  const files = [resolve(table), resolve(rom)];
+  if (process.env.VPW_ALTERNATE_ROM) files.push(resolve(process.env.VPW_ALTERNATE_ROM));
+  await page.locator('input[type=file]').setInputFiles(files);
   const review = page.getByRole('dialog');
   await expect(review.getByText(/· available/)).toBeVisible({ timeout: 45_000 });
+  if (set === 'tom_13') {
+    await expect(review.locator('.badge-ok')).toContainText('tom_13.zip');
+  }
+  if (set === 'tom_14hb') {
+    await expect(review.locator('.badge-warn')).toContainText('tom_13.zip');
+  }
   await review.getByRole('button', { name: /Add all/ }).click();
   await expect(review).toHaveCount(0, { timeout: 30_000 });
   await page.getByRole('button', { name: 'Back to the menu' }).click();

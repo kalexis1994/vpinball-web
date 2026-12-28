@@ -123,6 +123,65 @@ fn a_script_created_ball_inherits_the_table_profile_and_its_requested_mass() {
 }
 
 #[test]
+fn collection_events_use_member_indices_and_respect_individual_suppression() {
+    use vpin::vpx::{
+        collection::Collection,
+        gameitem::{GameItemEnum, timer::Timer},
+    };
+    let mut table = vpin::vpx::VPX::default();
+    for name in ["A", "B"] {
+        let mut timer = Timer {
+            name: name.into(),
+            ..Timer::default()
+        };
+        timer.timer.interval = -2;
+        timer.timer.is_enabled = true;
+        table.gameitems.push(GameItemEnum::Timer(timer));
+    }
+    for (name, members, fire, stop) in [
+        ("GroupOne", vec!["B", "A"], true, false),
+        ("GroupTwo", vec!["A"], true, false),
+        ("Silent", vec!["B"], false, true),
+    ] {
+        table.collections.push(Collection {
+            name: name.into(),
+            items: members.into_iter().map(String::from).collect(),
+            fire_events: fire,
+            stop_single_events: stop,
+            group_elements: false,
+        });
+    }
+    table.gamedata.code = br#"
+        Dim trace
+        Sub GroupOne_Timer(idx)
+            trace = trace & idx & GroupOne(idx).Name
+        End Sub
+        Sub GroupTwo_Timer
+            trace = trace & "T"
+        End Sub
+        Sub A_Timer
+            trace = trace & "X"
+        End Sub
+        Sub B_Timer
+            trace = trace & "unexpected"
+        End Sub
+        Sub Silent_Timer(idx)
+            trace = trace & "unexpected"
+        End Sub
+    "#
+    .as_slice()
+    .into();
+    let mut scene = vpw_table::geometry::extract(&table);
+    let mut game = Game::load(&table, &mut scene, Resources::new(Rc::new(NoLibraries))).unwrap();
+    game.start().unwrap();
+    game.game_sync();
+    assert_eq!(
+        game.script().get_global("trace").unwrap().to_str().unwrap(),
+        "1ATX0B".into()
+    );
+}
+
+#[test]
 fn rearming_a_timer_does_not_replay_the_previous_batch() {
     use vpin::vpx::gameitem::{GameItemEnum, timer::Timer};
 
@@ -336,9 +395,15 @@ fn ball_handles_survive_compaction_but_never_retarget_a_destroyed_ball() {
         visual = Not allBalls(0).Visible And b.Visible And (allBalls(0).BulbIntensityScale = 0.25) And (allBalls(0).PlayfieldReflectionScale = 0.5)
         count = FirstCup.BallCntOver
         same = (a Is allBalls(0)) And (a Is ActiveBall)
+        Dim tags
+        tags = IsEmpty(ActiveBall.UserValue) And IsEmpty(b.UserValue)
+        a.UserValue = 2
+        b.UserValue = "mirror"
+        tags = tags And (ActiveBall.uservalue = 2) And (allBalls(1).UserValue = "mirror")
         kind = TypeName(ActiveBall)
         FirstCup.DestroyBall
         current = ActiveBall.ID
+        tags = tags And (ActiveBall.UserValue = "mirror")
         b.VelX = 37
     "#,
         )
@@ -351,6 +416,7 @@ fn ball_handles_survive_compaction_but_never_retarget_a_destroyed_ball() {
             .unwrap()
     );
     assert!(game.script().get_global("same").unwrap().to_bool().unwrap());
+    assert!(game.script().get_global("tags").unwrap().to_bool().unwrap());
     assert_eq!(
         game.script()
             .get_global("kind")

@@ -32,6 +32,7 @@
 //! the physics can be tested, and run, with no script at all — which is how
 //! this port got a playable table before it had a script engine.
 
+mod collection_events;
 pub mod controller;
 pub mod grouping;
 pub mod items;
@@ -333,6 +334,7 @@ pub struct GameState {
     size: (f32, f32),
     /// The table's collections, by lowercased name.
     collections: HashMap<Box<str>, Vec<Rc<Item>>>,
+    collection_events: collection_events::CollectionEvents,
     /// Where `GetTextFile` gets its text.
     libraries: Rc<dyn ScriptLibrary>,
     /// The emulated ROM board. Idle until the script says `Controller.Run`.
@@ -486,6 +488,7 @@ impl Game {
             resolved: RefCell::new(HashMap::new()),
             size: ((g.right - g.left).max(1.0), (g.bottom - g.top).max(1.0)),
             collections: HashMap::new(),
+            collection_events: Default::default(),
             libraries: resources.libraries,
             machine: Rc::new(Machine::new()),
             roms: resources.roms,
@@ -500,9 +503,9 @@ impl Game {
         // `Item`s the state does rather than copies of them.
         let collections = state.items.collections(vpx);
         let mut state = state;
-        Rc::get_mut(&mut state)
-            .expect("nothing else holds the state yet")
-            .collections = collections;
+        let initial = Rc::get_mut(&mut state).expect("nothing else holds the state yet");
+        initial.collection_events = collection_events::CollectionEvents::new(vpx, &collections);
+        initial.collections = collections;
 
         let script = Interpreter::new(Rc::new(TableHost {
             state: state.clone(),
@@ -620,7 +623,7 @@ impl Game {
     fn arm_hit_reporting(&mut self) {
         let mut engine = self.engine.borrow_mut();
         for item in self.state.items.iter() {
-            let has = |e: &str| self.script.has_proc(&format!("{}_{e}", item.name));
+            let has = |e: &str| self.has_part_handler(&item.name, e);
             // Two conditions, not one, and the second is the file's. A part
             // reports only if it is *marked* to (`m_fe = m_d.m_hitEvent`,
             // `ramp.cpp:818`, `surface.cpp:380`); deciding from the script
@@ -807,7 +810,7 @@ impl Game {
                 continue;
             }
             let part = name.trim_end_matches("_Init").to_string();
-            if let Err(e) = self.call_as(&name, self.state.items.get(&part)) {
+            if let Err(e) = self.call_as(&name, self.state.items.get(&part), &[]) {
                 log::warn!("{name}: {e}");
             }
         }
@@ -1222,7 +1225,15 @@ impl Game {
         }
     }
 
-    /// Calls `Name_Suffix`, with `ActiveBall` bound while it runs.
+    fn has_part_handler(&self, name: &str, suffix: &str) -> bool {
+        let mut found = false;
+        self.state.collection_events.visit(name, |target, _| {
+            found |= self.script.has_proc(&format!("{target}_{suffix}"));
+        });
+        found
+    }
+
+    /// Calls collection handlers before the part, with the same ActiveBall.
     fn fire(&self, name: &str, suffix: &str, ball: Option<u32>) {
         // PhysicsEngine.cpp leaves the last collision ball available to timers.
         if let Some(id) = ball {
@@ -1231,18 +1242,18 @@ impl Game {
                 return;
             }
         }
-        let handler = format!("{name}_{suffix}");
-        if !self.script.has_proc(&handler) {
-            return;
-        }
-        self.fired.set(self.fired.get() + 1);
-        let outcome = self.call_as(&handler, self.state.items.get(name));
-        if let Err(e) = outcome {
-            // A handler that fails must not stop the table. Visual Pinball
-            // shows a dialog and carries on; a browser has nowhere to put one,
-            // so it goes to the log and the ball keeps rolling.
-            log::error!("{handler}: {e}");
-        }
+        self.state.collection_events.visit(name, |target, args| {
+            let handler = format!("{target}_{suffix}");
+            if let Some(arity) = self.script.procedure_arity(&handler) {
+                // Some collections handle all members with a single action
+                // and omit the member index (e.g. TargetBounce on T2).
+                let args = if arity == 0 { &[][..] } else { args };
+                self.fired.set(self.fired.get() + 1);
+                if let Err(e) = self.call_as(&handler, self.state.items.get(name), args) {
+                    log::error!("{handler}: {e}");
+                }
+            }
+        });
     }
 
     /// Calls a handler with `Me` bound to the part it belongs to.
@@ -1250,9 +1261,14 @@ impl Game {
     /// Restores whatever `Me` was rather than clearing it, because a handler
     /// can call another one — `core.vbs` does — and the outer one's `Me` has to
     /// survive the inner one returning.
-    fn call_as(&self, handler: &str, item: Option<Rc<Item>>) -> Result<Option<Value>, VbError> {
+    fn call_as(
+        &self,
+        handler: &str,
+        item: Option<Rc<Item>>,
+        args: &[Value],
+    ) -> Result<Option<Value>, VbError> {
         let previous = self.state.current_item.replace(item);
-        let outcome = self.script.call(handler, &[]);
+        let outcome = self.script.call(handler, args);
         if outcome.is_ok() {
             log::trace!(target: "vpw_game::part_event", "{handler}");
         }
@@ -1384,14 +1400,16 @@ impl Game {
     /// no handler costs nothing to skip, and a table with three hundred parts
     /// should not pay for three hundred lookups sixty times a second.
     fn animate(&mut self) {
-        self.animated.get_or_insert_with(|| {
-            self.state
-                .items
-                .iter()
-                .filter(|i| self.script.has_proc(&format!("{}_{ANIMATE}", i.name)))
-                .cloned()
-                .collect()
-        });
+        if self.animated.is_none() {
+            self.animated = Some(
+                self.state
+                    .items
+                    .iter()
+                    .filter(|i| self.has_part_handler(&i.name, ANIMATE))
+                    .cloned()
+                    .collect(),
+            );
+        }
         for item in self.animated.iter().flatten() {
             if item.kind != items::Kind::Light || item.light_changed.get() {
                 self.fire(&item.name, ANIMATE, None);
@@ -2183,6 +2201,7 @@ impl Object for TableObject {
 
 /// A script reference to a single ball, independent of its current vector position.
 struct BallObject {
+    user_value: RefCell<Value>,
     visible: Cell<bool>,
     bulb_intensity: Cell<f32>,
     reflection_scale: Cell<f32>,
@@ -2215,6 +2234,7 @@ impl BallRefs {
             return Value::Object(obj.clone());
         }
         let obj = Rc::new(BallObject {
+            user_value: RefCell::new(Value::Empty),
             visible: Cell::new(true),
             bulb_intensity: Cell::new(self.default_bulb_intensity),
             reflection_scale: Cell::new(1.0),
@@ -2299,6 +2319,7 @@ impl Object for BallObject {
             // reuses (`ball.cpp:829`). A table's velocity tracker keeps an
             // array indexed by it, so a reused one would mix two balls up.
             "id" => Value::Long(b.id as i32),
+            "uservalue" => self.user_value.borrow().clone(),
             "radius" => Value::Double(b.radius.into()),
             "mass" => Value::Double(b.mass.into()),
             "visible" => Value::Bool(self.visible.get()),
@@ -2328,6 +2349,7 @@ impl Object for BallObject {
             "angmomy" => b.angular_momentum.y = n()?,
             "angmomz" => b.angular_momentum.z = n()?,
             "mass" => b.mass = n()?,
+            "uservalue" => *self.user_value.borrow_mut() = value,
             "visible" => self.visible.set(value.to_bool()?),
             "bulbintensityscale" => self.bulb_intensity.set(n()?),
             "playfieldreflectionscale" => self.reflection_scale.set(n()?),

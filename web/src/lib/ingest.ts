@@ -20,7 +20,8 @@
 
 import { listZip, NotAZip, readZipEntry, isVpx, isZip, type ZipEntry } from './archive';
 import { loadLibrary, listRoms, parseTable } from './library';
-import type { ParsedTable, RomStatus, TableEntry } from './types';
+import { playableRom } from './romCompatibility';
+import type { ParsedTable, RomInfo, RomStatus, TableEntry } from './types';
 
 /** A table found somewhere in what was dropped. */
 export interface FoundTable {
@@ -36,6 +37,8 @@ export interface FoundTable {
   error: string | null;
   /** The PinMAME set it needs, lowercased, or null if it needs none. */
   romSet: string | null;
+  /** Firmware selected from the combined library, separate from VPX metadata. */
+  matchedRom?: RomInfo;
   romStatus: RomStatus;
   /** Other sets its script mentions. */
   alternates: string[];
@@ -251,6 +254,12 @@ export async function planImport(
 
   const arriving = new Set(roms.map((r) => r.set));
   const willHave = new Set([...held, ...arriving]);
+  for (const table of tables) {
+    if (!table.parsed) continue;
+    table.matchedRom = playableRom(table.parsed.meta.rom, willHave);
+    table.romSet = table.matchedRom.name?.toLowerCase() ?? null;
+  }
+  for (const table of stored) table.rom = playableRom(table.rom, willHave);
 
   // Tables already stored, waiting for firmware, that one of these completes.
   const adopted: Adoption[] = [];

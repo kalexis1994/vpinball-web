@@ -259,6 +259,12 @@ impl Interpreter {
         }
     }
 
+    /// Number of parameters declared by a script procedure, for hosts
+    /// adapting event signatures before dispatch.
+    pub fn procedure_arity(&self, name: &str) -> Option<usize> {
+        self.lookup_proc(name).map(|p| p.params.len())
+    }
+
     /// Reads a script-level variable.
     pub fn get_global(&self, name: &str) -> Option<Value> {
         self.globals.borrow().get(name).map(read)

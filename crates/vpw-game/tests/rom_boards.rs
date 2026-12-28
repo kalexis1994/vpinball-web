@@ -59,6 +59,7 @@ fn cold_boot_and_persistent_memory() {
     for (set, seconds, ram_size) in [
         ("afm_113b", 12, 0x3000),
         ("mm_109b", 12, 0x3000),
+        ("tom_13", 15, 0x3000),
         ("tom_14hb", 15, 0x3000),
         ("twenty4_150", 2, 0x20000),
     ] {

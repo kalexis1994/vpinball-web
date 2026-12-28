@@ -52,7 +52,7 @@ impl Dcs {
                 ],
                 1,
             ),
-            "tom_14hb" => (
+            "tom_13" | "tom_14hb" => (
                 Layout::Original,
                 &[
                     "tm_u2_s.l2",

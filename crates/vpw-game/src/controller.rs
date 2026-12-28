@@ -66,6 +66,20 @@ pub trait RomSource {
     }
 }
 
+/// The 1.4H Coin Play clone stops at U22 with standard boot diagnostics.
+/// Prefer the compatible arcade parent when supplied. Keep the actual set
+/// name for firmware validation, saved settings and host diagnostics.
+fn resolve_table_rom<'a>(roms: &dyn RomSource, requested: &'a str) -> Option<(&'a str, Vec<u8>)> {
+    if requested.eq_ignore_ascii_case("tom_14hb") {
+        if let Some(zip) = roms.read("tom_13") {
+            log::info!("Using Theatre of Magic arcade firmware tom_13 for {requested}");
+            return Some(("tom_13", zip));
+        }
+        log::warn!("Theatre of Magic 1.4H may stop at U22. Supply tom_13.zip for arcade play.");
+    }
+    roms.read(requested).map(|zip| (requested, zip))
+}
+
 /// A ROM source that has nothing. A table using it plays without its rules.
 pub struct NoRoms;
 
@@ -1408,7 +1422,7 @@ impl Controller {
         if set.is_empty() {
             return Err(VbError::new(5, "the game name was never set"));
         }
-        let Some(zip) = self.roms.read(&set) else {
+        let Some((set, zip)) = resolve_table_rom(&*self.roms, &set) else {
             let why = format!("no ROM available for '{set}'");
             log::warn!("{why}");
             *self.failure.borrow_mut() = Some(why.clone());
@@ -1417,10 +1431,7 @@ impl Controller {
             // cannot start, and that is the truth.
             return Err(VbError::new(5, why));
         };
-        match self
-            .machine
-            .load(&set, &zip, self.roms.cmos(&set).as_deref())
-        {
+        match self.machine.load(set, &zip, self.roms.cmos(set).as_deref()) {
             Ok(()) => {
                 log::trace!("ROM '{set}' running");
                 *self.failure.borrow_mut() = None;

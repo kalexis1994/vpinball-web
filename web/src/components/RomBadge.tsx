@@ -1,6 +1,7 @@
 import type { RomInfo } from '../lib/types';
 
-const wpcSets = new Set<string>(__VPW_WPC_SETS__.filter((set) => set !== 't2_l8'));
+const supportedWpc = new Set(['t2_l8', 'taf_l7', 'tz_94h', 'tom_13', 'tom_14hb', 'afm_113b', 'mm_109b']);
+const wpcSets = new Set<string>(__VPW_WPC_SETS__.filter((set) => !supportedWpc.has(set)));
 
 /**
  * The key fact in the menu: whether the table needs a ROM, and which one.
@@ -17,6 +18,14 @@ export function RomBadge({ rom, available }: { rom: RomInfo; available: boolean 
     return (
       <span className="badge badge-warn" title="The table builds the ROM name at runtime">
         Needs a ROM · name not detected
+      </span>
+    );
+  }
+
+  if (rom.name?.toLowerCase() === 'tom_14hb') {
+    return (
+      <span className="badge badge-warn">
+        ROM {rom.zip} · {available ? 'available' : 'missing'} · U22 error. Add tom_13.zip for arcade play.
       </span>
     );
   }

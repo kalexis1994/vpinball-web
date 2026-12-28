@@ -16,7 +16,7 @@ fn local_images(set: &str) -> Option<Vec<(String, Vec<u8>)>> {
 
 #[test]
 fn local_firmware_starts_sport_and_answers_the_host() {
-    for set in ["afm_113b", "mm_109b", "tom_14hb"] {
+    for set in ["afm_113b", "mm_109b", "tom_13", "tom_14hb"] {
         let Some(images) = local_images(set) else {
             continue;
         };

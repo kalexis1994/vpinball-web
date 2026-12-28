@@ -39,13 +39,8 @@ pub fn find(set: &str) -> Option<Game> {
             inverted_columns: &[(7, 0x3f), (8, 0x7f)],
             serial: None,
         },
-        Game {
-            set: "tom_14hb",
-            image: "1_40hb.u6",
-            board: Security,
-            inverted_columns: &[(3, 0x3f), (5, 0xf0)],
-            serial: Some(b"539 123456 12345 124"),
-        },
+        theatre_of_magic("tom_13", "tom1_3x.rom"),
+        theatre_of_magic("tom_14hb", "1_40hb.u6"),
         Game {
             set: "afm_113b",
             image: "afm_113b.bin",
@@ -64,6 +59,16 @@ pub fn find(set: &str) -> Option<Game> {
     games
         .into_iter()
         .find(|game| set.eq_ignore_ascii_case(game.set))
+}
+
+fn theatre_of_magic(set: &'static str, image: &'static str) -> Game {
+    Game {
+        set,
+        image,
+        board: Board::Security,
+        inverted_columns: &[(3, 0x3f), (5, 0xf0)],
+        serial: Some(b"539 123456 12345 124"),
+    }
 }
 
 impl Game {

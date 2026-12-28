@@ -17,6 +17,11 @@ type Read = unsafe extern "C" fn(i32) -> i32;
 type Write = unsafe extern "C" fn(i32, i32);
 
 static EXCLUSIVE: Mutex<()> = Mutex::new(());
+
+fn is_theatre_of_magic(set: &str) -> bool {
+    matches!(set, "tom_13" | "tom_14hb")
+}
+
 struct SessionDir(PathBuf);
 impl Drop for SessionDir {
     fn drop(&mut self) {
@@ -65,13 +70,13 @@ impl Board {
         // power is cycled. Only reuse the NVRAM of this isolated session.
         if set != "twenty4_150" {
             let mut first = Self::boot(set, &path, dir.clone(), lock.clone())?;
-            if set == "tom_14hb" {
+            if is_theatre_of_magic(set) {
                 // The VPX script closes the door and the always-closed contact
                 // immediately after Run. They also need to be present on first boot.
                 first.set(22, true);
                 first.set(24, true);
             }
-            first.advance_frames(if set == "tom_14hb" { 45. } else { 12. })?;
+            first.advance_frames(if is_theatre_of_magic(set) { 45. } else { 12. })?;
         }
         Self::boot(set, &path, dir, lock)
     }
@@ -109,7 +114,9 @@ impl Board {
             let userdata = api!("SetUserData", unsafe extern "C" fn(Ptr));
             (api!("SetConfig", unsafe extern "C" fn(*const Config)))(&cfg);
             (api!("SetHandleKeyboard", unsafe extern "C" fn(i32)))(0);
-            (api!("SetHandleMechanics", unsafe extern "C" fn(i32)))(i32::from(set == "tom_14hb"));
+            (api!("SetHandleMechanics", unsafe extern "C" fn(i32)))(i32::from(
+                is_theatre_of_magic(set),
+            ));
             userdata(Arc::as_ptr(&clock).cast_mut().cast());
             let code = run(name.as_ptr());
             if code != 0 {

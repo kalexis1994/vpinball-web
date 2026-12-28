@@ -13,12 +13,37 @@ Leave `VPW_PINMAME_DLL` unset for the Rust tests.
 | Board | Sets | Execution |
 | --- | --- | --- |
 | WPC DMD and Fliptronics | `t2_l8`, `taf_l7`, `tz_94h` | Rust, including WASM |
-| WPC-S and WPC-95 | `tom_14hb`, `afm_113b`, `mm_109b` | Rust, including WASM |
+| WPC-S and WPC-95 | `tom_13`, `tom_14hb`, `afm_113b`, `mm_109b` | Rust, including WASM |
 | Stern SAM generation 1 | `twenty4_150` | Rust, including WASM |
 
 Only these profiles have been wired up. A booted CPU does not establish that
-the ROM is ready for play. In particular, check the DMD and the serve trace
-for Theatre of Magic.
+the ROM is ready for play.
+
+## Theatre of Magic
+
+Use the complete arcade set `tom_13.zip` (1.3X) for play. PinMAME lists
+`tom_14hb` as a 1.4H Coin Play clone. The two sets use the same six DCS
+chips but different U6 programs. The 1.4H family expects a different U22
+PIC. The local 1.4HB set stops at `INCORRECT U22 FOR THIS GAME` with
+standard startup tests in both Rust and PinMAME a979b50.
+
+When a table requests `tom_14hb`, the controller prefers `tom_13` if
+present. The browser shows the selected set and keeps its saves separate.
+The VPX, both ZIP files and startup checks remain unchanged. To test the
+clone alone, provide only its archive. Inspect `loaded_set`, `rom_hashes`
+and `serve` in the session results. For the NZ-TT 1.1 table, expect a pulse
+on coil 1 followed by a new closure on switch 15 and upper playfield travel.
+The switch comes from the indexed `Switches_Hit` collection event.
+
+Set `VPW_TOM_TABLE` to the NZ-TT 1.1 VPX file and `VPW_ROMS` to the
+ROM directory. Run `python tools/test_theatre_of_magic.py` to check
+the actual loaded ZIP, serve sequence, switch events and Rust sound
+output for two deterministic inputs. The same test supports the reference
+DLL below, which does not provide Rust DAC counters.
+
+Run the browser test with `VPW_ROM` pointing to the arcade set. Optionally
+set `VPW_ALTERNATE_ROM` to the clone to verify selection when both arrive
+in the same import.
 
 ## Stern SAM audio
 
@@ -34,7 +59,7 @@ write silence throughout the attract sequence.
 ## Williams DCS audio
 
 The Rust player runs the ADSP-2105 firmware from the local sound chips for
-`afm_113b`, `mm_109b` (DCS-95) and `tom_14hb` (original DCS). A CPU-only ZIP
+`afm_113b`, `mm_109b` (DCS-95), `tom_13` and `tom_14hb` (original DCS). A CPU-only ZIP
 retains the silent startup path. A partial sound set reports the missing chip.
 The original board uses a program-space latch. DCS-95 uses a data-space
 latch and a second ROM bank register. Both feed the mixer at 48 kHz from

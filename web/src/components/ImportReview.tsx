@@ -93,7 +93,10 @@ export function ImportReview({ plan, busy, onAccept, onCancel }: Props) {
                     t.error ? (
                       <span className="tag tag-error">unreadable</span>
                     ) : t.parsed && (
-                      <RomBadge rom={t.parsed.meta.rom} available={!plan.waiting.includes(t)} />
+                      <RomBadge
+                        rom={t.matchedRom ?? t.parsed.meta.rom}
+                        available={!plan.waiting.includes(t)}
+                      />
                     )
                   }
                 />
