@@ -1,10 +1,12 @@
 # Local ROM sessions
 
 Run from the workspace root. Each process owns a table, a seed, and a cold
-machine. Use the local VPX and ROM directories directly.
+machine. Both VPX and VPW inputs work as loose files or ZIP members. VPW
+packages are passed directly to Rust. Omit `--roms` for self-contained packages.
 
 ```powershell
 python tools/autoplay.py "$HOME/vpinball/tables" --roms "$HOME/vpinball/roms" --runs 2 --seconds 240 --workers 4
+python tools/autoplay.py "$HOME/vpinball/tables/Game.vpw" --runs 2 --require-completed
 ```
 
 The default player uses the same Rust boards on desktop and WebAssembly.

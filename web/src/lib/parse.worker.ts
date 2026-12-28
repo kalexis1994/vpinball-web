@@ -46,6 +46,7 @@ self.onmessage = async (event: MessageEvent<ParseRequest>) => {
         rom: {
           status: info.romStatus as ParsedTable['meta']['rom']['status'],
           name: info.romName ?? null,
+          embedded: info.romEmbedded,
           zip: info.romZip ?? null,
           alternates: info.romAlternates,
         },

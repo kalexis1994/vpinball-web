@@ -48,7 +48,8 @@ impl log::Log for Recorder {
 #[derive(Default)]
 struct RomDirs {
     files: BTreeMap<String, PathBuf>,
-    requests: RefCell<BTreeMap<String, Option<PathBuf>>>,
+    embedded: Option<vpw_table::EmbeddedRom>,
+    requests: RefCell<BTreeMap<String, Option<Value>>>,
 }
 impl RomDirs {
     fn index(&mut self, dir: &Path) -> std::io::Result<()> {
@@ -69,10 +70,18 @@ impl RomDirs {
 }
 impl RomSource for RomDirs {
     fn read(&self, set: &str) -> Option<Vec<u8>> {
+        if let Some(rom) = &self.embedded {
+            let zip = rom.read(set);
+            self.requests.borrow_mut().insert(
+                set.to_string(),
+                zip.as_ref().map(|_| json!({"embedded_sha256":rom.sha256})),
+            );
+            return zip;
+        }
         let path = self.files.get(&set.to_ascii_lowercase());
         self.requests
             .borrow_mut()
-            .insert(set.to_string(), path.cloned());
+            .insert(set.to_string(), path.map(|p| json!(p)));
         path.map(|p| std::fs::read(p).expect("reading indexed ROM"))
     }
 }
@@ -455,21 +464,22 @@ struct Scenarios {
 fn probe(
     path: &Path,
     scripts: PathBuf,
-    dirs: Rc<RomDirs>,
+    mut dirs: RomDirs,
     seconds: u32,
     log: &Recorder,
     scenarios: &Scenarios,
     override_profile: Option<PhysicsProfile>,
 ) -> Result<Value, String> {
     eprintln!("parse");
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let (vpx, mut scene, file_profile) =
-        vpw_table::read_with_profile(&bytes, override_profile).map_err(|e| e.to_string())?;
-    drop(bytes);
+    let mut parsed = vpw_table::ParsedTable::from_path(path).map_err(|e| e.to_string())?;
+    dirs.embedded = parsed.embedded_rom.take();
+    let dirs = Rc::new(dirs);
+    let (vpx, mut scene, file_profile) = parsed.into_scene(override_profile);
     let script = &vpx.gamedata.code.string;
     let rom = vpw_table::rom::detect(script);
     let rom_file = rom.zip_file_name();
-    let present = matches!(&rom, RomRequirement::Required { game_name, .. }
+    let present = dirs.embedded.is_some()
+        || matches!(&rom, RomRequirement::Required { game_name, .. }
         if dirs.files.contains_key(&game_name.to_ascii_lowercase()));
     for mesh in &scene.meshes {
         check_mesh(mesh)?;
@@ -712,10 +722,10 @@ fn probe(
     let requested = dirs.requests.borrow();
     let board_required = !matches!(rom, RomRequirement::NotNeeded) || !requested.is_empty();
     let loaded = board.game_name();
-    let loaded_from_disk = loaded
+    let loaded_from_source = loaded
         .as_ref()
         .is_some_and(|name| requested.get(name).is_some_and(Option::is_some));
-    let firmware_live = board.is_running() && loaded_from_disk && obs.output_changes > 0;
+    let firmware_live = board.is_running() && loaded_from_source && obs.output_changes > 0;
     let status = if !trace.errors.is_empty()
         || (board.is_running() && !firmware_live)
         || (!board.is_running() && requested.values().any(Option::is_some))
@@ -796,25 +806,9 @@ fn main() {
     log::set_logger(recorder).unwrap();
     log::set_max_level(log::LevelFilter::Trace);
     let result = if let Some(seed) = seed {
-        autoplay::play(
-            &path,
-            scripts,
-            Rc::new(dirs),
-            seconds,
-            recorder,
-            seed,
-            profile,
-        )
+        autoplay::play(&path, scripts, dirs, seconds, recorder, seed, profile)
     } else {
-        probe(
-            &path,
-            scripts,
-            Rc::new(dirs),
-            seconds,
-            recorder,
-            &scenarios,
-            profile,
-        )
+        probe(&path, scripts, dirs, seconds, recorder, &scenarios, profile)
     }
     .unwrap_or_else(|e| json!({"status":"failed", "error": e}));
     println!("{result}");

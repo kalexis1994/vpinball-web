@@ -131,8 +131,8 @@ export function canReadZips(): boolean {
   return typeof DecompressionStream !== 'undefined';
 }
 
-export function isVpx(name: string): boolean {
-  return name.toLowerCase().endsWith('.vpx');
+export function isTableFile(name: string): boolean {
+  return /\.vp[xw]$/i.test(name);
 }
 
 export function isZip(name: string): boolean {

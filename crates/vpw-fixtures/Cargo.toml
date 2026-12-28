@@ -1,0 +1,10 @@
+[package]
+name = "vpw-fixtures"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+serde_json = "1"
+vpw-package = { path = "../vpw-package", default-features = false }

@@ -17,7 +17,7 @@
 use std::rc::Rc;
 use std::time::Instant;
 
-use vpw_game::controller::{RomDir, RomSource};
+mod support;
 use vpw_game::{Game, LibraryDir, Resources, ScriptLibrary};
 
 fn main() {
@@ -26,18 +26,16 @@ fn main() {
         .next()
         .expect("usage: hitches <table.vpx> <scripts-dir> <roms-dir> [seconds]");
     let scripts = args.next().expect("scripts dir");
-    let roms = args.next().expect("roms dir");
+    let roms = args.next();
     let seconds: f64 = args.next().and_then(|s| s.parse().ok()).unwrap_or(30.0);
 
-    let bytes = std::fs::read(&path).expect("could not read the table");
-    let (vpx, mut scene) = vpw_table::read_for_play(&bytes).expect("could not parse the .vpx");
+    let (vpx, mut scene, source) = support::read_table(&path, roms.as_deref());
 
     let libraries: Rc<dyn ScriptLibrary> = Rc::new(LibraryDir(scripts.into()));
-    let rom_source: Rc<dyn RomSource> = Rc::new(RomDir(roms.into()));
     let mut game = Game::load(
         &vpx,
         &mut scene,
-        Resources::new(libraries).with_roms(rom_source),
+        Resources::new(libraries).with_roms(source),
     )
     .expect("the table should load");
     game.start().expect("the script should start");

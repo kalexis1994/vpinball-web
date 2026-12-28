@@ -17,7 +17,7 @@
 
 use std::rc::Rc;
 
-use vpw_game::controller::{RomDir, RomSource};
+mod support;
 use vpw_game::{AUDIO_RATE, Game, LibraryDir, Resources, ScriptLibrary};
 
 /// One window of table time, in steps. Five seconds.
@@ -29,14 +29,12 @@ fn main() {
         .next()
         .expect("usage: drift <table.vpx> <scripts> <roms> [minutes]");
     let scripts = args.next().expect("a scripts directory");
-    let roms = args.next().expect("a roms directory");
+    let roms = args.next();
     let minutes: f64 = args.next().and_then(|s| s.parse().ok()).unwrap_or(10.0);
 
-    let bytes = std::fs::read(&path).expect("could not read the table");
-    let (vpx, mut scene) = vpw_table::read_for_play(&bytes).expect("could not parse the .vpx");
+    let (vpx, mut scene, source) = support::read_table(&path, roms.as_deref());
 
     let libraries: Rc<dyn ScriptLibrary> = Rc::new(LibraryDir(scripts.into()));
-    let source: Rc<dyn RomSource> = Rc::new(RomDir(roms.into()));
     let resources = Resources::new(libraries).with_roms(source);
 
     let mut game = Game::load(&vpx, &mut scene, resources).expect("the table should load");

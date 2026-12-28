@@ -18,7 +18,7 @@
 // somebody's zip it should start working. Nothing about that requires the user
 // to remember which table it was for.
 
-import { listZip, NotAZip, readZipEntry, isVpx, isZip, type ZipEntry } from './archive';
+import { listZip, NotAZip, readZipEntry, isTableFile, isZip, type ZipEntry } from './archive';
 import { loadLibrary, listRoms, parseTable } from './library';
 import { playableRom } from './romCompatibility';
 import type { ParsedTable, RomInfo, RomStatus, TableEntry } from './types';
@@ -126,12 +126,12 @@ export async function planImport(
   for (const file of files) {
     onProgress?.({ stage: 'opening', name: file.name, done: 0, total: files.length });
 
-    if (isVpx(file.name)) {
+    if (isTableFile(file.name)) {
       tableFiles.push(fromFile(file));
       continue;
     }
     if (!isZip(file.name)) {
-      errors.push(`${file.name}: not a .vpx table or a .zip`);
+      errors.push(`${file.name}: expected a .vpx, .vpw or .zip file`);
       continue;
     }
 
@@ -149,7 +149,7 @@ export async function planImport(
     // `.bin` — and never a table or another zip. So anything holding either of
     // those is an archive to be opened, and anything else is firmware named
     // after the file it arrived in.
-    const inner = entries.filter((e) => isVpx(e.name) || isZip(e.name));
+    const inner = entries.filter((e) => isTableFile(e.name) || isZip(e.name));
     if (inner.length === 0) {
       romFiles.push(fromFile(file));
       continue;
@@ -163,7 +163,7 @@ export async function planImport(
         size: entry.size,
         bytes: () => readZipEntry(file, entry),
       };
-      (isVpx(entry.name) ? tableFiles : romFiles).push(candidate);
+      (isTableFile(entry.name) ? tableFiles : romFiles).push(candidate);
     }
   }
 
@@ -265,7 +265,7 @@ export async function planImport(
   const adopted: Adoption[] = [];
   for (const table of stored) {
     const set = table.rom.name?.toLowerCase() ?? null;
-    if (table.rom.status !== 'required' || set === null) continue;
+    if (table.rom.embedded || table.rom.status !== 'required' || set === null) continue;
     if (held.has(set) || !arriving.has(set)) continue;
     // A table being replaced in this same import is not an adoption: it is
     // reported once, as the table it is.
@@ -274,7 +274,7 @@ export async function planImport(
   }
 
   const waiting = tables.filter(
-    (t) => t.romStatus === 'required' && t.romSet !== null && !willHave.has(t.romSet),
+    (t) => !t.matchedRom?.embedded && t.romStatus === 'required' && t.romSet !== null && !willHave.has(t.romSet),
   );
 
   // Which sets anything at all is asking for, incoming or stored.

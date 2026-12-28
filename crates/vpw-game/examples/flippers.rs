@@ -10,6 +10,7 @@
 //! glance what a hundred assertions about matrices cannot.
 
 use std::rc::Rc;
+mod support;
 
 use vpw_game::{Game, LibraryDir, NoLibraries, Resources, ScriptLibrary};
 use vpw_math::Vec3;
@@ -23,19 +24,13 @@ fn main() {
     let scripts = args.next();
     let roms = args.next();
 
-    let bytes = std::fs::read(&table).expect("could not read the table");
-    let (vpx, mut scene) = vpw_table::read_for_play(&bytes).expect("could not parse the .vpx");
+    let (vpx, mut scene, source) = support::read_table(&table, roms.as_deref());
 
     let libraries: Rc<dyn ScriptLibrary> = match &scripts {
         Some(dir) => Rc::new(LibraryDir(dir.into())),
         None => Rc::new(NoLibraries),
     };
-    let mut resources = Resources::new(libraries);
-    if let Some(dir) = &roms {
-        let source: Rc<dyn vpw_game::controller::RomSource> =
-            Rc::new(vpw_game::controller::RomDir(dir.into()));
-        resources = resources.with_roms(source);
-    }
+    let resources = Resources::new(libraries).with_roms(source);
     let mut game = Game::load(&vpx, &mut scene, resources)
         .unwrap_or_else(|e| panic!("the table failed to load: {e}"));
     game.start().ok();

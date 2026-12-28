@@ -6,19 +6,22 @@ import { expect, test, type Page } from '@playwright/test';
 test('import a real table and its ROM, start the machine and play', async ({ page }) => {
   const table = process.env.VPW_TABLE;
   const rom = process.env.VPW_ROM;
-  test.skip(!table && !rom, 'Set VPW_TABLE and VPW_ROM to a matching pair.');
-  if (!table || !rom) throw new Error('Provide both VPW_TABLE and VPW_ROM.');
+  const embedded = process.env.VPW_EMBEDDED_SET;
+  test.skip(!table && !rom && !embedded, 'Provide a table with embedded or external firmware.');
+  if (!table || Boolean(rom) === Boolean(embedded)) throw new Error('Specify a table and exactly one firmware source.');
   test.setTimeout(180_000);
-  const set = basename(rom).replace(/\.zip$/i, '').toLowerCase();
+  const set = (embedded ?? basename(rom!).replace(/\.zip$/i, '')).toLowerCase();
   const scripts = process.env.VPW_TEST_SCRIPTS;
   const verifyScripts = scripts ? await useScriptDirectory(page, resolve(scripts)) : undefined;
   await page.goto('/');
   await page.getByRole('button', { name: /^Content/i }).click();
-  const files = [resolve(table), resolve(rom)];
+  const files = [resolve(table)];
+  if (rom) files.push(resolve(rom));
   if (process.env.VPW_ALTERNATE_ROM) files.push(resolve(process.env.VPW_ALTERNATE_ROM));
   await page.locator('input[type=file]').setInputFiles(files);
   const review = page.getByRole('dialog');
   await expect(review.getByText(/· available/)).toBeVisible({ timeout: 45_000 });
+  if (embedded) await expect(review.getByText(/· embedded/)).toBeVisible();
   if (set === 'tom_13') {
     await expect(review.getByText(/tom_13\.zip · available/)).toHaveClass('badge-ok');
   }

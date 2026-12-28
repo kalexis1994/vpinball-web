@@ -1,4 +1,4 @@
-//! Reading `.vpx` tables: metadata for the menu and ROM detection.
+//! Read VPX tables and VPW packages for the menu and game.
 //!
 //! Parsing the container (OLE Compound File + BIFF records) is done by the
 //! [`vpin`] crate, so all we do here is build the summary the UI consumes.
@@ -19,13 +19,16 @@ pub mod meshes;
 pub mod physics;
 mod profile;
 pub use profile::{
-    extract_for_play, parse_for_play, physics_profile, read_for_play, read_with_profile,
+    ParsedTable, parse_for_play, physics_profile, read_for_play, read_path_with_profile,
+    read_with_profile,
 };
 pub mod plunger;
 pub mod ramp;
 pub mod rom;
 pub mod rubber;
 pub mod sound;
+mod source;
+pub use source::EmbeddedRom;
 pub mod surface;
 pub mod triangulate;
 pub mod trigger;
@@ -46,6 +49,7 @@ pub struct TableSummary {
     /// thumbnail.
     pub screenshot: Option<Vec<u8>>,
     pub rom: RomRequirement,
+    pub rom_embedded: bool,
     /// File format version (e.g. 1080 = VPX 10.8).
     pub file_version: u32,
     pub gameitem_count: usize,
@@ -60,15 +64,16 @@ pub struct ReadError(String);
 
 impl std::fmt::Display for ReadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "could not read the .vpx: {}", self.0)
+        write!(f, "could not read the table: {}", self.0)
     }
 }
 
 impl std::error::Error for ReadError {}
 
-/// Reads a `.vpx` in memory and returns its summary.
+/// Summarize a VPX or VPW in memory. The script remains authoritative for ROM detection.
 pub fn summarize(bytes: &[u8]) -> Result<TableSummary, ReadError> {
-    let vpx = vpin::vpx::from_bytes(bytes).map_err(|e| ReadError(e.to_string()))?;
+    let input = source::TableInput::from_bytes(bytes).map_err(|e| ReadError(e.to_string()))?;
+    let vpx = vpin::vpx::from_bytes(&input.bytes).map_err(|e| ReadError(e.to_string()))?;
 
     let script = vpx.gamedata.code.string.as_str();
     let info = vpx.info;
@@ -80,7 +85,10 @@ pub fn summarize(bytes: &[u8]) -> Result<TableSummary, ReadError> {
         release_date: non_empty(info.release_date),
         description: non_empty(info.table_description),
         screenshot: info.screenshot.filter(|s| !s.is_empty()),
-        rom: rom::detect(script),
+        rom: input
+            .requirement(script)
+            .map_err(|e| ReadError(e.to_string()))?,
+        rom_embedded: input.rom.is_some(),
         file_version: vpx.version.u32(),
         gameitem_count: vpx.gameitems.len(),
         image_count: vpx.images.len(),

@@ -1,4 +1,4 @@
-"""Exercise loose and zipped VPX files in separate, time-limited processes."""
+"""Exercise loose and zipped VPX and VPW files in separate, time-limited processes."""
 
 import argparse
 import hashlib
@@ -12,10 +12,17 @@ from zipfile import BadZipFile, ZipFile
 
 
 ROOT = Path(__file__).resolve().parents[1]
+TABLE_SUFFIXES = (".vpx", ".vpw")
 
 def fingerprint(path):
     with Path(path).open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def rom_hashes(requests):
+    # The Rust reader verifies an embedded ZIP before handing it to the board.
+    return {name: source["embedded_sha256"] if isinstance(source, dict) else fingerprint(source)
+            for name, source in requests.items() if source}
 
 
 def regressions(previous, current):
@@ -53,7 +60,7 @@ def candidates(roots):
     files = set()
     for root in roots:
         paths = root.rglob("*") if root.is_dir() else [root]
-        files.update(p.resolve() for p in paths if p.suffix.lower() in {".vpx", ".zip"} and p.is_file())
+        files.update(p.resolve() for p in paths if p.suffix.lower() in (*TABLE_SUFFIXES, ".zip") and p.is_file())
     return sorted(files)
 
 
@@ -85,19 +92,21 @@ def run_probe(executable, path, args, contract):
 
 
 def scan(path, temporary, test):
-    if path.suffix.lower() == ".vpx":
+    if path.suffix.lower() in TABLE_SUFFIXES:
         test(path, str(path))
         return
     with ZipFile(path) as archive:
         for entry in archive.infolist():
-            if entry.is_dir() or not entry.filename.lower().endswith(".vpx"):
+            if entry.is_dir() or not entry.filename.lower().endswith(TABLE_SUFFIXES):
                 continue
             label = f"{path}!{entry.filename}"
             try:
                 # Only one file on disk at once, independent of member names.
-                with archive.open(entry) as src, temporary.open("wb") as dest:
+                candidate = temporary.with_suffix(Path(entry.filename).suffix.lower())
+                with archive.open(entry) as src, candidate.open("wb") as dest:
                     shutil.copyfileobj(src, dest, length=1024 * 1024)
-                test(temporary, label)
+                test(candidate, label)
+                candidate.unlink()
             except (OSError, BadZipFile, RuntimeError, NotImplementedError) as exc:
                 test(None, label, str(exc))
 
@@ -119,8 +128,14 @@ def unmet_expectations(contract, row):
     return missing
 
 
-def browser_run(table, rom, scripts):
-    env = dict(os.environ, VPW_TABLE=str(table.resolve()), VPW_ROM=str(Path(rom).resolve()))
+def browser_run(table, rom, scripts, loaded_set):
+    env = dict(os.environ, VPW_TABLE=str(table.resolve()))
+    if isinstance(rom, dict):
+        env.pop("VPW_ROM", None)
+        env["VPW_EMBEDDED_SET"] = loaded_set
+    else:
+        env.pop("VPW_EMBEDDED_SET", None)
+        env["VPW_ROM"] = str(Path(rom).resolve())
     if scripts.resolve() != (ROOT / "web/src/scripts").resolve():
         env["VPW_TEST_SCRIPTS"] = str(scripts.resolve())
     else:
@@ -136,7 +151,7 @@ def browser_run(table, rom, scripts):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("roots", nargs="+", type=Path, help="VPX, ZIP or directory to scan recursively")
+    parser.add_argument("roots", nargs="+", type=Path, help="VPX, VPW, ZIP or directory to scan recursively")
     parser.add_argument("--roms", action="append", type=Path, default=[], help="ROM directory, repeatable")
     parser.add_argument("--scripts", type=Path, default=ROOT / "web/src/scripts")
     parser.add_argument("--seconds", type=int, default=12, help="gameplay before targeted shots (minimum 8)")
@@ -188,11 +203,11 @@ def main():
             row = run_probe(executable, path, args, contract)
             row.update(sha256=digest, sources=[source])
             requests = row.get("rom_requests", {})
-            row["rom_hashes"] = {name: fingerprint(rom) for name, rom in requests.items() if rom}
+            row["rom_hashes"] = rom_hashes(requests)
             if row.get("firmware_live"):
                 row["firmware"] = "running"
                 if args.browser:
-                    row["browser"] = browser_run(path, requests[row["loaded_set"]], args.scripts)
+                    row["browser"] = browser_run(path, requests[row["loaded_set"]], args.scripts, row["loaded_set"])
                     if row["browser"]["status"] == "failed":
                         row["status"] = "failed"
             elif any(name.lower() in unsupported_wpc for name in requests):

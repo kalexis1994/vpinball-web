@@ -168,9 +168,9 @@ pub(super) fn draw(p: &mut Page, m: &Model, index: usize, play: bool) {
     }
     if !play && !reviewing && bottom - y > 134. {
         let tip = if m.catalog.loose_only {
-            "Loose VPX and ROM files only"
+            "Loose VPX, VPW and ROM files only"
         } else {
-            "Drop VPX tables and ZIP files here"
+            "Drop VPX, VPW and ZIP files here"
         };
         let usage = if w > 550. {
             format!(

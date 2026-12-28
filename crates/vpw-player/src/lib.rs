@@ -1323,10 +1323,13 @@ impl Clock for PageClock {
 }
 
 /// The ROM registry, as the controller sees it.
-struct PageRoms;
+struct PageRoms(Option<vpw_table::EmbeddedRom>);
 
 impl RomSource for PageRoms {
     fn read(&self, set: &str) -> Option<Vec<u8>> {
+        if let Some(rom) = &self.0 {
+            return rom.read(set);
+        }
         ROMS.with(|r| {
             r.borrow()
                 .get(&set.to_ascii_lowercase())
@@ -2035,6 +2038,7 @@ pub fn camera_orbit(_dx: f32, _dy: f32) {
 /// back to guessing from names and colours.
 fn observe_groups(
     vpx: &vpin::vpx::VPX,
+    roms: PageRoms,
     physics: vpw_table::geometry::TablePhysics,
     candidates: &[String],
     observe_seconds: f32,
@@ -2047,7 +2051,7 @@ fn observe_groups(
     let mut scene = vpw_table::geometry::extract(vpx);
     scene.physics = physics;
     let resources = Resources::new(Rc::new(PageLibraries))
-        .with_roms(Rc::new(PageRoms))
+        .with_roms(Rc::new(roms))
         .with_clock(Rc::new(PageClock));
     let Ok(mut game) = Game::load(vpx, &mut scene, resources) else {
         return Vec::new();
@@ -2066,14 +2070,16 @@ fn observe_groups(
 
 #[wasm_bindgen(js_name = bakeGi)]
 pub fn bake_gi(bytes: &[u8], observe_seconds: f32) -> Result<JsValue, JsValue> {
-    let (vpx, scene) = vpw_table::read_for_play(bytes)
-        .map_err(|e| JsValue::from_str(&format!("could not read the .vpx: {e}")))?;
+    let mut parsed = vpw_table::ParsedTable::from_bytes(bytes)
+        .map_err(|e| JsValue::from_str(&format!("could not read the table: {e}")))?;
+    let roms = PageRoms(parsed.embedded_rom.take());
+    let (vpx, scene, _) = parsed.into_scene(None);
 
     // The machine's own answer first: run it and watch what switches
     // together. Names and colours only when there is nothing to watch —
     // no ROM handed over, or a game that will not start.
     let candidates = vpw_render::bake::field_scale_candidates(&scene);
-    let observed = observe_groups(&vpx, scene.physics, &candidates, observe_seconds);
+    let observed = observe_groups(&vpx, roms, scene.physics, &candidates, observe_seconds);
     let groups = if observed.is_empty() {
         log::trace!("bake: grouping by names and colours (no machine to watch)");
         vpw_render::bake::gi_groups(&scene)
@@ -2315,16 +2321,17 @@ pub fn camera_zoom(_out: bool) {
 
 /// Loads a table into the already started player.
 ///
-/// It takes the raw `.vpx`. Parsing and uploading can take hundreds of
+/// It accepts VPX and VPW bytes. Parsing and uploading can take hundreds of
 /// milliseconds on a big table, so the UI had better show something before
 /// calling.
 #[wasm_bindgen(js_name = loadTable)]
 pub fn load_table(bytes: &[u8]) -> Result<SceneStats, JsValue> {
     let t0 = clock_ms();
-    let vpx = vpw_table::parse_for_play(bytes)
-        .map_err(|e| JsValue::from_str(&format!("could not read the .vpx: {e}")))?;
+    let mut parsed = vpw_table::ParsedTable::from_bytes(bytes)
+        .map_err(|e| JsValue::from_str(&format!("could not read the table: {e}")))?;
     let t1 = clock_ms();
-    let mut scene = vpw_table::extract_for_play(&vpx, bytes);
+    let roms = PageRoms(parsed.embedded_rom.take());
+    let (vpx, mut scene, _) = parsed.into_scene(None);
     let t2 = clock_ms();
 
     PLAYER.with(|p| {
@@ -2344,7 +2351,7 @@ pub fn load_table(bytes: &[u8]) -> Result<SceneStats, JsValue> {
         // come from the page, which fetched them and handed them over through
         // `addScriptLibrary` before this ran.
         let resources = Resources::new(Rc::new(PageLibraries))
-            .with_roms(Rc::new(PageRoms))
+            .with_roms(Rc::new(roms))
             .with_clock(Rc::new(PageClock));
         let mut table = Game::load(&vpx, &mut scene, resources)
             .map_err(|e| JsValue::from_str(&format!("the table's script failed: {e}")))?;

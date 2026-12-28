@@ -14,27 +14,12 @@
 
 use std::rc::Rc;
 
-use vpw_game::controller::{RomDir, RomSource};
+mod support;
+use vpw_game::controller::RomSource;
 use vpw_game::items::Kind;
 use vpw_game::{Game, LibraryDir, Resources, ScriptLibrary};
 
-/// The table, or nothing if it is not here.
-///
-/// It is not in the repository — a real one is over a hundred megabytes, and it
-/// is somebody else's work — so every test that needs it says so and steps
-/// aside. Panicking instead turns "you have not put a table in
-/// `web/debug-assets/`" into a red build on every machine but one, which is
-/// what it did until a CI runner tried it.
-fn table_bytes() -> Option<Vec<u8>> {
-    const PATH: &str = "../../web/debug-assets/f14.vpx";
-    match std::fs::read(PATH) {
-        Ok(bytes) => Some(bytes),
-        Err(_) => {
-            eprintln!("skipped: {PATH} is not there");
-            None
-        }
-    }
-}
+use vpw_fixtures::f14_bytes as table_bytes;
 
 /// F-14, with a game in progress and a ball waiting to be plunged.
 fn playing() -> Option<Game> {
@@ -43,7 +28,7 @@ fn playing() -> Option<Game> {
     let mut scene = vpw_table::geometry::extract(&vpx);
     let libraries: Rc<dyn ScriptLibrary> =
         Rc::new(LibraryDir(vpw_vbscript::reference_scripts().into()));
-    let roms: Rc<dyn RomSource> = Rc::new(RomDir("../../web/debug-assets/roms".into()));
+    let roms: Rc<dyn RomSource> = Rc::new(support::FixtureRoms);
     let mut game = Game::load(&vpx, &mut scene, Resources::new(libraries).with_roms(roms))
         .expect("the table should load");
     game.start().expect("the script should start");

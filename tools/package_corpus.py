@@ -1,7 +1,8 @@
-"""Compare original and VPW-restored tables with the same Rust autoplay inputs."""
+"""Compare VPX autoplay with direct VPW loading or restored VPX files."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from copy import copy
 import json
 from pathlib import Path
 import subprocess
@@ -30,33 +31,41 @@ def check_inputs(row, table_hash):
         raise ValueError(f"original script errors: {row['errors']}")
 
 
-def round_trip(tool, table, rom, folder):
+def prepare_candidate(tool, table, rom, folder, direct, firmware, output):
     backglass = table.with_suffix(".directb2s")
     assets = [backglass] if backglass.is_file() else []
-    package = folder / "table.vpw"
+    package = output / table.with_suffix(".vpw").name if output else folder / "table.vpw"
     restored = folder / "restored"
 
     def run(*command):
         return subprocess.run([tool, *command], capture_output=True, text=True,
                               encoding="utf-8", check=True).stdout
 
-    options = ["--rom", rom] if rom else []
+    options = ["--rom-zip", firmware] if firmware else (["--rom", rom] if rom else [])
     for asset in assets:
         options.extend(["--asset", asset])
     run("pack", table, package, *options)
     manifest = json.loads(run("list", package))
     run("verify", package)
-    run("unpack", package, restored)
-    sources = [table, *assets]
-    if manifest["rom_set"] != rom or set(restored.iterdir()) != {restored / p.name for p in sources}:
-        raise ValueError("restored inventory or ROM reference changed")
+    sources = [table, *([firmware] if firmware else []), *assets]
+    if (manifest["rom_set"] or "").lower() != (rom or "").lower():
+        raise ValueError("package ROM reference changed")
+    if not direct or output:
+        run("unpack", package, restored)
+        if set(restored.iterdir()) != {restored / p.name for p in sources}:
+            raise ValueError("restored inventory changed")
     for source, entry in zip(sources, manifest["files"], strict=True):
         recovered = restored / source.name
         if (entry["name"] != source.name or source.stat().st_size != entry["original_size"]
                 or corpus.fingerprint(source) != entry["sha256"]
-                or corpus.fingerprint(recovered) != entry["sha256"]):
+                or ((not direct or output) and corpus.fingerprint(recovered) != entry["sha256"])):
             raise ValueError(f"content mismatch for {source.name}")
-    return restored / table.name, manifest, package.stat().st_size
+    if direct and output:
+        # Remove the verified extraction before starting the direct session.
+        for source in sources:
+            (restored / source.name).unlink()
+        restored.rmdir()
+    return package if direct else restored / table.name, manifest, package.stat().st_size
 
 
 def compare_table(table, probe, args, baseline):
@@ -72,13 +81,32 @@ def compare_table(table, probe, args, baseline):
         raise ValueError("inconsistent ROM across seeds")
     results = []
     with tempfile.TemporaryDirectory(dir=args.report.parent, prefix="vpw-") as temporary:
-        restored, manifest, size = round_trip(args.tool, table, rom, Path(temporary))
+        firmware = Path(originals[0]["rom_requests"][rom]) if args.embed_rom and rom else None
+        folder = Path(temporary)
+        candidate, manifest, size = prepare_candidate(
+            args.tool, table, rom, folder, args.direct, firmware, args.output)
+        candidate_args = copy(args)
+        if args.embed_rom:
+            empty = folder / "empty-rom-library"
+            empty.mkdir()
+            candidate_args.roms = [empty]
+        mode = "direct" if args.direct else "restored"
+        candidate_hash = corpus.fingerprint(candidate)
         for original in originals:
-            current = replay(probe, restored, args, original["seed"])
+            current = autoplay.session(probe, candidate, candidate_args, original["seed"])
+            current.update(source=candidate.name, sha256=candidate_hash)
             fields = (original.keys() | current.keys()) - {"wall_seconds", "load_seconds"}
+            if args.direct:
+                # Container identity differs by design. The VPX hash was checked
+                # against the manifest and the engine verifies it during decode.
+                fields -= {"source", "sha256"}
+            if firmware:
+                source = current.get("rom_requests", {}).get(rom)
+                if source == {"embedded_sha256": original["rom_hashes"][rom]}:
+                    fields.discard("rom_requests")
             differences = sorted(key for key in fields if key not in original or key not in current
                                  or original[key] != current[key])
-            results.append({"original": original, "restored": current, "differences": differences})
+            results.append({"original": original, mode: current, "differences": differences})
     return dict(source=table.name, manifest=manifest, package_bytes=size, sessions=results)
 
 
@@ -98,6 +126,10 @@ def load_baseline(path, seconds):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tables", type=Path)
+    parser.add_argument("--direct", action="store_true", help="play VPW files without extracting a VPX")
+    parser.add_argument("--output", type=Path, help="keep verified packages and play them directly")
+    parser.add_argument("--embed-rom", action="store_true",
+                        help="embed each original ROM and play with an empty external library")
     parser.add_argument("--roms", action="append", type=Path, required=True)
     parser.add_argument("--scripts", type=Path, default=corpus.ROOT / "web/src/scripts")
     parser.add_argument("--tool", type=Path, default=corpus.ROOT / "target/release/vpw-package")
@@ -109,6 +141,9 @@ def main():
     parser.add_argument("--report", type=Path, default=corpus.ROOT / "target/package-corpus.jsonl")
     parser.set_defaults(physics_profile=None)
     args = parser.parse_args()
+    args.direct = args.direct or args.embed_rom or args.output is not None
+    if args.output:
+        args.output.mkdir(parents=True, exist_ok=True)
     if (min(args.workers, args.timeout, args.seconds) < 1 or args.seconds > 4_294_960
             or min(args.seeds) < 0 or max(args.seeds) >= 2**64
             or len(set(args.seeds)) != len(args.seeds)):

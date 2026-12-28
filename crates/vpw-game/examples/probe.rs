@@ -10,6 +10,7 @@
 
 use std::path::Path;
 use std::rc::Rc;
+mod support;
 
 use vpw_game::{Game, LibraryDir, NoLibraries, Resources, ScriptLibrary};
 
@@ -18,8 +19,7 @@ const ROMS: &str = "web/debug-assets/roms";
 fn main() {
     let mut args = std::env::args().skip(1);
     let table = args.next().expect("usage: probe <table.vpx> <expr>...");
-    let bytes = std::fs::read(&table).expect("could not read the table");
-    let (vpx, mut scene) = vpw_table::read_for_play(&bytes).expect("could not parse the .vpx");
+    let (vpx, mut scene, source) = support::read_table(&table, Some(ROMS));
 
     let script_dir = vpw_vbscript::reference_scripts();
     let libraries: Rc<dyn ScriptLibrary> = if Path::new(script_dir).is_dir() {
@@ -27,10 +27,7 @@ fn main() {
     } else {
         Rc::new(NoLibraries)
     };
-    let mut resources = Resources::new(libraries);
-    if Path::new(ROMS).is_dir() {
-        resources = resources.with_roms(Rc::new(vpw_game::controller::RomDir(ROMS.into())));
-    }
+    let resources = Resources::new(libraries).with_roms(source);
 
     let count = |scene: &vpw_table::geometry::Scene| {
         let shown = scene.meshes.iter().filter(|m| m.visible).count();

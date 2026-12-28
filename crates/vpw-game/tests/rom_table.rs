@@ -6,43 +6,26 @@
 //! one — the board has to boot, get past its self-test, and start driving the
 //! playfield before anything on it means anything.
 //!
-//! It needs the ROM, which is copyrighted firmware and is not in the
-//! repository. Put `f14_l1.zip` in `web/debug-assets/roms/` (already ignored by
-//! git) or point `VPW_ROMS` at wherever you keep yours; without it the tests
-//! skip themselves.
+//! Configure the F-14 VPW fixture with embedded firmware, or supply a
+//! separate `f14_l1.zip` through `VPW_ROMS`. A missing fixture skips these tests.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 
-use vpw_game::controller::{Machine, RomDir, RomSource};
+use vpw_game::controller::{Machine, RomSource};
 use vpw_game::{Game, LibraryDir, Resources, ScriptLibrary};
 
-const TABLE: &str = "../../web/debug-assets/f14.vpx";
-const ROMS: &str = "../../web/debug-assets/roms";
+mod support;
 
 /// F-14's set, as its script spells it: `Const cGameName = "f14_l1"`.
 const SET: &str = "f14_l1";
-
-fn rom_dir() -> Option<PathBuf> {
-    let dir = match std::env::var("VPW_ROMS") {
-        Ok(d) => PathBuf::from(d),
-        Err(_) => PathBuf::from(ROMS),
-    };
-    if dir.join(format!("{SET}.zip")).is_file() {
-        Some(dir)
-    } else {
-        eprintln!("skipped: no {SET}.zip in {}", dir.display());
-        None
-    }
-}
 
 /// Boots the board on its own, with no table around it.
 ///
 /// Worth having separately from the full test below: if this passes and that
 /// one fails, the emulator is fine and the bridge is not.
 fn booted() -> Option<Machine> {
-    let dir = rom_dir()?;
-    let zip = std::fs::read(dir.join(format!("{SET}.zip"))).expect("the ROM will not open");
+    let zip = vpw_fixtures::f14_rom(SET)?;
     let machine = Machine::new();
     machine
         .load(SET, &zip, None)
@@ -91,11 +74,7 @@ fn the_board_drives_the_playfield_once_it_has_booted() {
 
 /// The same table as `real_table.rs`, but with its ROM.
 fn load_with_rom() -> Option<Game> {
-    let dir = rom_dir()?;
-    if !Path::new(TABLE).is_file() {
-        eprintln!("skipped: {TABLE} is not there");
-        return None;
-    }
+    vpw_fixtures::f14_rom(SET)?;
     let script_dir = vpw_vbscript::reference_scripts();
     if !Path::new(script_dir).is_dir() {
         // Without `core.vbs` the script never gets as far as `Controller.Run`,
@@ -104,12 +83,12 @@ fn load_with_rom() -> Option<Game> {
         return None;
     }
 
-    let bytes = std::fs::read(TABLE).expect("could not read the table");
+    let bytes = vpw_fixtures::f14_bytes()?;
     let vpx = vpin::vpx::from_bytes(&bytes).expect("could not parse the .vpx");
     let mut scene = vpw_table::geometry::extract(&vpx);
 
     let libraries: Rc<dyn ScriptLibrary> = Rc::new(LibraryDir(Path::new(script_dir).into()));
-    let roms: Rc<dyn RomSource> = Rc::new(RomDir(dir));
+    let roms: Rc<dyn RomSource> = Rc::new(support::FixtureRoms);
     let mut game = Game::load(&vpx, &mut scene, Resources::new(libraries).with_roms(roms))
         .unwrap_or_else(|e| panic!("the table failed to load: {e}"));
     game.start().unwrap_or_else(|e| panic!("Table1_Init: {e}"));

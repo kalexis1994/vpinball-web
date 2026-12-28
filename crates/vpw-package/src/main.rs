@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use vpw_package::{Package, pack};
 
 const USAGE: &str = "Usage:
-  vpw-package pack TABLE.vpx OUTPUT.vpw [--rom SET] [--asset FILE]...
+  vpw-package pack TABLE.vpx OUTPUT.vpw [--rom SET | --rom-zip SET.zip] [--asset FILE]...
   vpw-package list PACKAGE.vpw
   vpw-package verify PACKAGE.vpw
   vpw-package unpack PACKAGE.vpw NEW_DIRECTORY";
@@ -27,6 +27,21 @@ fn run() -> Result<(), Box<dyn Error>> {
             let value = args.next().ok_or(USAGE)?;
             if flag == "--rom" && rom.is_none() {
                 rom = Some(value.into_string().map_err(|_| "invalid ROM identifier")?);
+            } else if flag == "--rom-zip" && rom.is_none() {
+                let path = PathBuf::from(value);
+                if !path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+                {
+                    return Err("expected a .zip ROM file".into());
+                }
+                rom = Some(
+                    path.file_stem()
+                        .and_then(|s| s.to_str())
+                        .ok_or("invalid ROM file name")?
+                        .to_owned(),
+                );
+                assets.push(path);
             } else if flag == "--asset" {
                 assets.push(PathBuf::from(value));
             } else {

@@ -228,6 +228,73 @@ fn rejects_surplus_frame_bytes_and_false_decompressed_lengths() {
 }
 
 #[test]
+fn cli_embeds_the_selected_zip_and_restores_its_original_bytes() {
+    let fixture = Fixture::new();
+    // The packer stores opaque bytes. Board-specific content is checked at boot.
+    let payload = b"PK\x03\x04opaque test payload";
+    let firmware = fixture.0.join("example_01.ZIP");
+    fs::write(&firmware, payload).unwrap();
+    let output = fixture.0.join("standalone.vpw");
+    assert!(
+        Command::new(env!("CARGO_BIN_EXE_vpw-package"))
+            .arg("pack")
+            .arg(fixture.table())
+            .arg(&output)
+            .arg("--rom-zip")
+            .arg(&firmware)
+            .arg("--asset")
+            .arg(fixture.asset())
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mut package = Package::open(fs::File::open(output).unwrap()).unwrap();
+    assert_eq!(package.manifest().rom_set.as_deref(), Some("example_01"));
+    let index = package.manifest().rom_index().unwrap();
+    assert_eq!(package.read_entry(index).unwrap(), payload);
+    let restored = fixture.0.join("restored");
+    package.unpack(&restored).unwrap();
+    assert_eq!(fs::read(restored.join("example_01.ZIP")).unwrap(), payload);
+    let other = fixture.0.join("wrong.vpw");
+    assert!(
+        pack(
+            &fixture.table(),
+            &[firmware],
+            Some("other_set".into()),
+            &other
+        )
+        .is_err()
+    );
+    assert!(!other.exists());
+}
+
+#[test]
+fn direct_reads_seek_to_one_frame_and_validate_only_the_requested_data() {
+    let fixture = Fixture::new();
+    let bytes = fixture.bytes();
+    let mut package = Package::open(Cursor::new(&bytes)).unwrap();
+    assert_eq!(package.read_entry(1).unwrap(), b"backglass");
+    assert!(package.read_entry(2).is_err());
+    assert_eq!(
+        package.read_table().unwrap(),
+        fs::read(fixture.table()).unwrap()
+    );
+    package.verify().unwrap();
+
+    let damaged = rewrite(&bytes, |_, frames| *frames.last_mut().unwrap() ^= 1);
+    let mut package = Package::open(Cursor::new(damaged)).unwrap();
+    assert!(package.read_table().is_ok());
+    assert!(package.read_entry(1).is_err());
+    assert!(package.verify().is_err());
+    let bad_hash = rewrite(&bytes, |m, _| {
+        m["files"][0]["sha256"] = json!("0".repeat(64))
+    });
+    let mut package = Package::open(Cursor::new(bad_hash)).unwrap();
+    assert!(package.read_table().is_err());
+    assert_eq!(package.read_entry(1).unwrap(), b"backglass");
+}
+
+#[test]
 fn corrupt_second_file_rolls_back_the_entire_extraction() {
     let fixture = Fixture::new();
     let bytes = fixture.bytes();

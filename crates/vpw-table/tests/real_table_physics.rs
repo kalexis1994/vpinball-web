@@ -16,9 +16,8 @@ use vpw_physics::trigger::Crossing;
 use vpw_table::physics::Button;
 
 fn table() -> Option<vpin::vpx::VPX> {
-    let path = std::path::Path::new("../../web/debug-assets/f14.vpx");
-    let bytes = std::fs::read(path).ok()?;
-    vpin::vpx::from_bytes(&bytes).ok()
+    let bytes = vpw_fixtures::f14_bytes()?;
+    Some(vpin::vpx::from_bytes(&bytes).expect("invalid F-14 table"))
 }
 
 #[test]

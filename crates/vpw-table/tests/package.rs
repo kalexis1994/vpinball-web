@@ -1,0 +1,80 @@
+//! Exercise the same in-memory and native entry points as the player and probe.
+use std::fs;
+use std::io::{Cursor, Read, Write};
+use vpin::vpx::VPX;
+use vpw_physics::PhysicsProfile;
+use vpw_table::{
+    ParsedTable, parse_for_play, physics_profile, read_for_play, read_path_with_profile,
+    read_with_profile, summarize,
+};
+
+fn table_with_modern_physics() -> Vec<u8> {
+    let mut table = VPX::default();
+    table.info.table_name = Some("Test table".to_owned());
+    table.gamedata.code.string = "Const cGameName = \"example_01\"\nController.Run".into();
+    let bytes = vpin::vpx::to_bytes(&table).unwrap();
+    let mut file = cfb::CompoundFile::open(Cursor::new(bytes)).unwrap();
+    let mut records = Vec::new();
+    file.open_stream("GameStg/GameData")
+        .unwrap()
+        .read_to_end(&mut records)
+        .unwrap();
+    {
+        let mut stream = file.create_stream("GameStg/GameData").unwrap();
+        stream
+            .write_all(&[8u32.to_le_bytes(), *b"PHPR", 1u32.to_le_bytes()].concat())
+            .unwrap();
+        stream.write_all(&records).unwrap();
+    }
+    file.into_inner().into_inner()
+}
+
+#[test]
+fn package_and_vpx_share_summary_script_profile_and_scene() {
+    let directory = std::env::temp_dir().join(format!("vpw-table-test-{}", std::process::id()));
+    fs::create_dir(&directory).unwrap();
+    let source = directory.join("game.vpx");
+    let package = directory.join("game.vpw");
+    let original = table_with_modern_physics();
+    fs::write(&source, &original).unwrap();
+    vpw_package::pack(&source, &[], Some("example_01".into()), &package).unwrap();
+    fs::remove_file(&source).unwrap();
+    let (_, scene, profile) = read_path_with_profile(&package, None).unwrap();
+    let mut bytes = fs::read(&package).unwrap();
+    fs::remove_file(&package).unwrap();
+    fs::remove_dir(directory).unwrap();
+
+    assert_eq!(profile, PhysicsProfile::V10_9);
+    assert_eq!(scene.physics.profile, profile);
+    assert_eq!(physics_profile(&bytes), profile);
+    let summary = summarize(&bytes).unwrap();
+    assert_eq!(summary.table_name.as_deref(), Some("Test table"));
+    assert_eq!(summary.rom, summarize(&original).unwrap().rom);
+    assert_eq!(
+        summary.rom.zip_file_name().as_deref(),
+        Some("example_01.zip")
+    );
+    let vpx = parse_for_play(&bytes).unwrap();
+    assert_eq!(
+        vpx.gamedata.code.string,
+        parse_for_play(&original).unwrap().gamedata.code.string
+    );
+    let (_, scene, original_profile) = ParsedTable::from_bytes(&bytes).unwrap().into_scene(None);
+    assert_eq!(original_profile, profile);
+    assert_eq!(scene.physics.profile, profile);
+    let (_, converted, file_profile) =
+        read_with_profile(&bytes, Some(PhysicsProfile::V10_8)).unwrap();
+    assert_eq!(converted.physics.profile, PhysicsProfile::V10_8);
+    assert_eq!(file_profile, profile);
+    assert_eq!(read_for_play(&bytes).unwrap().1.physics.profile, profile);
+
+    bytes[8] ^= 1;
+    assert!(read_for_play(&bytes).is_err());
+    assert!(summarize(&bytes).is_err());
+}
+
+#[test]
+fn unsupported_package_is_not_retried_as_vpx() {
+    let error = summarize(b"VPW\x1a\x02\0\0\0").unwrap_err();
+    assert!(error.to_string().contains("package format or version"));
+}

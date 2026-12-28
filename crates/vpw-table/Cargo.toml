@@ -6,6 +6,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+vpw-package = { path = "../vpw-package", default-features = false }
 vpin = "0.27.0"
 cfb = "0.14"
 log = "0.4"
@@ -14,3 +15,7 @@ vpw-physics = { version = "0.1.0", path = "../vpw-physics" }
 # For the palette the head's artwork is painted from: a table's colours are in
 # its playfield texture, and reading them means decoding it once.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+
+[dev-dependencies]
+vpw-fixtures = { path = "../vpw-fixtures" }
+vpw-package = { path = "../vpw-package", features = ["pack"] }

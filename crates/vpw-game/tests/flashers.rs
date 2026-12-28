@@ -13,18 +13,7 @@ use vpw_table::flasher::Filter;
 use vpw_vbscript::Object;
 use vpw_vbscript::value::Value;
 
-/// The table, or nothing if it is not here. See `targets.rs` for why this is
-/// a skip and not a failure.
-fn table_bytes() -> Option<Vec<u8>> {
-    const PATH: &str = "../../web/debug-assets/f14.vpx";
-    match std::fs::read(PATH) {
-        Ok(bytes) => Some(bytes),
-        Err(_) => {
-            eprintln!("skipped: {PATH} is not there");
-            None
-        }
-    }
-}
+use vpw_fixtures::f14_bytes as table_bytes;
 
 /// The table loaded and not started: the parts exist before the script runs.
 fn loaded() -> Option<Game> {

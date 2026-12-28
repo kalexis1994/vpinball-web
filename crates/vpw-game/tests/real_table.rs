@@ -6,12 +6,11 @@
 //! name did not resolve or an event went to a handler that is spelled
 //! differently.
 //!
-//! It needs a real `.vpx`, which is a hundred megabytes and is not in the
-//! repository. Use a sibling checkout to test with upstream scripts.
+//! The table is a local fixture. Use a sibling checkout for upstream scripts.
 //!
 //! ```text
-//! Set VPW_F14_TABLE to the F-14 Tomcat 1.0 VPX path and VPW_ROMS to
-//! the directory containing f14_l1.zip. The debug asset paths still work.
+//! Set VPW_F14_TABLE to the F-14 Tomcat 1.0 VPW or VPX. For a loose
+//! table, VPW_ROMS can point to the directory containing f14_l1.zip.
 //! # optional upstream scripts
 //! git -C ../vpinball sparse-checkout add src/scripts
 //! ```
@@ -20,8 +19,7 @@ use std::path::Path;
 
 use vpw_game::{Game, LibraryDir, Resources, ScriptLibrary};
 
-const TABLE: &str = "../../web/debug-assets/f14.vpx";
-const ROMS: &str = "../../web/debug-assets/roms";
+mod support;
 
 struct Loaded {
     game: Game,
@@ -29,13 +27,7 @@ struct Loaded {
 }
 
 fn load() -> Option<Loaded> {
-    let table = std::env::var_os("VPW_F14_TABLE");
-    if table.is_none() && !Path::new(TABLE).is_file() {
-        eprintln!("skipped: set VPW_F14_TABLE or provide {TABLE}");
-        return None;
-    }
-    let bytes =
-        std::fs::read(table.unwrap_or_else(|| TABLE.into())).expect("could not read the table");
+    let bytes = vpw_fixtures::f14_bytes()?;
     let vpx = vpin::vpx::from_bytes(&bytes).expect("could not parse the .vpx");
     let mut scene = vpw_table::geometry::extract(&vpx);
 
@@ -49,18 +41,7 @@ fn load() -> Option<Loaded> {
 
     // The ROM, if it is there. Without it F-14 loads and plays, but its score
     // never moves: the rules are in the firmware, not the script.
-    let mut resources = Resources::new(libraries);
-    let rom_dir = std::env::var_os("VPW_ROMS").unwrap_or_else(|| ROMS.into());
-    let roms = Path::new(&rom_dir);
-    if roms.is_dir() {
-        resources =
-            resources.with_roms(std::rc::Rc::new(vpw_game::controller::RomDir(roms.into())));
-    } else {
-        eprintln!(
-            "note: {} is not there, so the table runs without its ROM",
-            roms.display()
-        );
-    }
+    let resources = Resources::new(libraries).with_roms(std::rc::Rc::new(support::FixtureRoms));
 
     let game = match Game::load(&vpx, &mut scene, resources) {
         Ok(g) => g,

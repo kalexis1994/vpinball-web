@@ -2,15 +2,20 @@
 //! during explicit profile conversion.
 mod group_spaces;
 use crate::geometry::{self, Scene};
+use crate::source::TableInput;
 use std::io::{self, Cursor, Read, Seek, SeekFrom};
 use vpin::vpx::VPX;
 use vpw_physics::PhysicsProfile;
 
-/// Keep the player's timed parse and the simulator on the same loader.
-pub fn parse_for_play(bytes: &[u8]) -> io::Result<VPX> {
+fn parse_vpx(bytes: &[u8]) -> io::Result<VPX> {
     let mut vpx = vpin::vpx::from_bytes(bytes)?;
     group_spaces::resolve_group_spaces(&mut vpx, bytes);
     Ok(vpx)
+}
+
+/// Parse a loose table or the primary table frame of a VPW package.
+pub fn parse_for_play(bytes: &[u8]) -> io::Result<VPX> {
+    parse_vpx(&TableInput::from_bytes(bytes)?.bytes)
 }
 
 pub fn read_for_play(bytes: &[u8]) -> io::Result<(VPX, Scene)> {
@@ -18,32 +23,81 @@ pub fn read_for_play(bytes: &[u8]) -> io::Result<(VPX, Scene)> {
     Ok((vpx, scene))
 }
 
-/// Load a table with an optional profile override. Only conversion from a
-/// legacy file applies the VPX migration wizard's gate clearance correction.
 pub fn read_with_profile(
     bytes: &[u8],
     requested: Option<PhysicsProfile>,
 ) -> io::Result<(VPX, Scene, PhysicsProfile)> {
-    let mut vpx = parse_for_play(bytes)?;
-    let original = physics_profile(bytes);
-    let active = requested.unwrap_or(original);
-    let depths = gate_depths(&vpx, bytes);
-    if original == PhysicsProfile::V10_8 && active == PhysicsProfile::V10_9 {
-        for index in 0..vpx.gameitems.len() {
-            use vpin::vpx::gameitem::GameItemEnum;
-            let GameItemEnum::Gate(gate) = &vpx.gameitems[index] else {
-                continue;
-            };
-            let depth = depths.get(&index).copied();
-            let rise = ramp_lip_rise(&vpx, gate, depth);
-            if let GameItemEnum::Gate(gate) = &mut vpx.gameitems[index] {
-                raise_low_gate(gate, depth, rise);
+    Ok(ParsedTable::from_bytes(bytes)?.into_scene(requested))
+}
+
+/// Read a native table without buffering the compressed package or its assets.
+pub fn read_path_with_profile(
+    path: &std::path::Path,
+    requested: Option<PhysicsProfile>,
+) -> io::Result<(VPX, Scene, PhysicsProfile)> {
+    let parsed = ParsedTable::from_path(path)?;
+    Ok(parsed.into_scene(requested))
+}
+
+/// Capture the fields skipped by vpin before releasing the VPX byte buffer.
+/// This also keeps the player's separate parse and geometry timings.
+pub struct ParsedTable {
+    pub embedded_rom: Option<crate::EmbeddedRom>,
+    vpx: VPX,
+    original: PhysicsProfile,
+    depths: std::collections::BTreeMap<usize, f32>,
+}
+
+impl ParsedTable {
+    pub fn from_bytes(bytes: &[u8]) -> io::Result<Self> {
+        Self::parse(TableInput::from_bytes(bytes)?)
+    }
+
+    pub fn from_path(path: &std::path::Path) -> io::Result<Self> {
+        Self::parse(TableInput::from_path(path)?)
+    }
+
+    fn parse(input: TableInput<'_>) -> io::Result<Self> {
+        let bytes = input.bytes.as_ref();
+        let vpx = parse_vpx(bytes)?;
+        if input.rom.is_some() {
+            input.requirement(&vpx.gamedata.code.string)?;
+        }
+        Ok(Self {
+            embedded_rom: input.rom,
+            original: vpx_profile(bytes),
+            depths: gate_depths(&vpx, bytes),
+            vpx,
+        })
+    }
+
+    /// Only explicit conversion of a legacy file applies the VPX migration
+    /// wizard's gate clearance correction.
+    pub fn into_scene(self, requested: Option<PhysicsProfile>) -> (VPX, Scene, PhysicsProfile) {
+        let Self {
+            embedded_rom: _,
+            mut vpx,
+            original,
+            depths,
+        } = self;
+        let active = requested.unwrap_or(original);
+        if original == PhysicsProfile::V10_8 && active == PhysicsProfile::V10_9 {
+            for index in 0..vpx.gameitems.len() {
+                use vpin::vpx::gameitem::GameItemEnum;
+                let GameItemEnum::Gate(gate) = &vpx.gameitems[index] else {
+                    continue;
+                };
+                let depth = depths.get(&index).copied();
+                let rise = ramp_lip_rise(&vpx, gate, depth);
+                if let GameItemEnum::Gate(gate) = &mut vpx.gameitems[index] {
+                    raise_low_gate(gate, depth, rise);
+                }
             }
         }
+        let mut scene = geometry::extract_with_gate_depths(&vpx, depths);
+        scene.physics.profile = active;
+        (vpx, scene, original)
     }
-    let mut scene = geometry::extract_with_gate_depths(&vpx, depths);
-    scene.physics.profile = active;
-    Ok((vpx, scene, original))
 }
 
 /// A legacy ramp can end under the open leaf, higher than the surface at
@@ -134,12 +188,6 @@ fn gate_depths(vpx: &VPX, bytes: &[u8]) -> std::collections::BTreeMap<usize, f32
     depths
 }
 
-pub fn extract_for_play(vpx: &VPX, bytes: &[u8]) -> Scene {
-    let mut scene = geometry::extract_with_gate_depths(vpx, gate_depths(vpx, bytes));
-    scene.physics.profile = physics_profile(bytes);
-    scene
-}
-
 /// Fixed-length BIFF fields shared by gate and group streams.
 fn read_field_header(stream: &mut impl Read) -> io::Result<Option<([u8; 4], u32)>> {
     let mut header = [0; 8];
@@ -168,6 +216,12 @@ fn read_gate_depth(mut stream: impl Read + Seek) -> io::Result<Option<f32>> {
 
 /// VPX loads pre-profile tables and unknown identifiers with the 10.8 rules.
 pub fn physics_profile(bytes: &[u8]) -> PhysicsProfile {
+    TableInput::from_bytes(bytes)
+        .map(|input| vpx_profile(&input.bytes))
+        .unwrap_or_default()
+}
+
+fn vpx_profile(bytes: &[u8]) -> PhysicsProfile {
     let Ok(mut file) = cfb::CompoundFile::open(Cursor::new(bytes)) else {
         return PhysicsProfile::default();
     };

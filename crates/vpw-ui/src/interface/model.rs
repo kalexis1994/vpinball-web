@@ -8,6 +8,7 @@ pub struct Firmware {
     pub status: String,
     pub name: Option<String>,
     pub zip: Option<String>,
+    pub embedded: bool,
 }
 
 #[derive(Default, Deserialize)]
@@ -41,8 +42,12 @@ impl Table {
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| {
                 self.file_name
-                    .strip_suffix(".vpx")
-                    .unwrap_or(&self.file_name)
+                    .rsplit_once('.')
+                    .filter(|(_, extension)| {
+                        extension.eq_ignore_ascii_case("vpx")
+                            || extension.eq_ignore_ascii_case("vpw")
+                    })
+                    .map_or(&self.file_name, |(stem, _)| stem)
             })
     }
 }
@@ -68,12 +73,15 @@ impl Catalog {
             return ("ROM name unknown".into(), false);
         };
         let set = name.to_ascii_lowercase();
-        let ready = matched.unwrap_or_else(|| self.roms.contains(&set));
+        let ready = rom.embedded || matched.unwrap_or_else(|| self.roms.contains(&set));
         let mut text = format!(
             "ROM {} · {}",
             rom.zip.as_deref().unwrap_or(name),
             if ready { "available" } else { "missing" }
         );
+        if rom.embedded {
+            text.push_str(" · embedded");
+        }
         let supported = ["t2_l8", "taf_l7", "tz_94h", "tom_13", "afm_113b", "mm_109b"];
         if set == "tom_14hb" {
             text.push_str(" · U22 error. Add tom_13.zip for arcade play.");

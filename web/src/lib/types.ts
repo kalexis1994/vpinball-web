@@ -1,6 +1,7 @@
 export type RomStatus = 'none' | 'required' | 'unknown';
 
 export interface RomInfo {
+  embedded?: boolean;
   status: RomStatus;
   /** Name of the PinMAME set, e.g. `f14_l1`. */
   name: string | null;
@@ -42,7 +43,7 @@ export interface ParsedTable {
 
 /** Title to show: plenty of old tables ship no metadata. */
 export function displayName(t: TableEntry): string {
-  return t.tableName ?? t.fileName.replace(/\.vpx$/i, '');
+  return t.tableName ?? t.fileName.replace(/\.vp[xw]$/i, '');
 }
 
 export function formatBytes(n: number): string {

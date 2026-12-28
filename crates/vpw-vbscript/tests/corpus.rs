@@ -121,17 +121,12 @@ fn core_vbs_parses_and_declares_what_tables_expect() {
 /// how we found that Terminator 2's is stored with bare carriage returns as
 /// line endings, and that treating those as whitespace collapses the file onto
 /// one line.
-const TABLE: &str = "../../web/debug-assets/f14.vpx";
-
 #[test]
 fn a_real_tables_script_parses() {
-    let path = std::path::Path::new(TABLE);
-    if !path.is_file() {
-        eprintln!("skipped: {TABLE} is not there");
+    let Some(bytes) = vpw_fixtures::f14_bytes() else {
         return;
-    }
-    let bytes = std::fs::read(path).expect("could not read the table");
-    let vpx = vpin::vpx::from_bytes(&bytes).expect("could not parse the .vpx");
+    };
+    let vpx = vpin::vpx::from_bytes(&bytes).expect("invalid F-14 table");
     let code = vpx.gamedata.code.string;
 
     let program = match vpw_vbscript::parser::parse(&code) {

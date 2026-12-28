@@ -1,4 +1,4 @@
-//! Bridge to JS for reading `.vpx` files from the menu.
+//! Bridge to JS for reading VPX and VPW files from the menu.
 //!
 //! This crate is the app's only wasm<->JS boundary, so the bindings for the
 //! table library live here even though the logic is in `vpw-table`.
@@ -79,6 +79,11 @@ impl TableInfo {
         .to_string()
     }
 
+    #[wasm_bindgen(getter, js_name = romEmbedded)]
+    pub fn rom_embedded(&self) -> bool {
+        self.inner.rom_embedded
+    }
+
     /// Name of the PinMAME set, e.g. `f14_l1`.
     #[wasm_bindgen(getter, js_name = romName)]
     pub fn rom_name(&self) -> Option<String> {
@@ -110,7 +115,7 @@ impl TableInfo {
     }
 }
 
-/// Reads a `.vpx` and returns its summary for the menu.
+/// Reads a VPX or VPW and returns its summary for the menu.
 #[wasm_bindgen(js_name = readTable)]
 pub fn read_table(bytes: &[u8]) -> Result<TableInfo, JsError> {
     let inner = vpw_table::summarize(bytes).map_err(|e| JsError::new(&e.to_string()))?;

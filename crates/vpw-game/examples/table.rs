@@ -8,10 +8,10 @@
 //! things that say what state the machine is in: what the display says, and
 //! which switches the table is reporting.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 
-use vpw_game::controller::{RomDir, RomSource};
+mod support;
 use vpw_game::{Game, LibraryDir, Resources, ScriptLibrary};
 
 /// Two channels of sixteen-bit samples, in the only container everything reads.
@@ -89,16 +89,12 @@ fn main() {
     let table = args
         .next()
         .expect("usage: table <table.vpx> <roms/> [seconds]");
-    let roms = args
-        .next()
-        .expect("usage: table <table.vpx> <roms/> [seconds]");
+    let roms = args.next();
     let seconds: u32 = args.next().and_then(|s| s.parse().ok()).unwrap_or(10);
 
-    let bytes = std::fs::read(&table).expect("could not read the table");
-    let (vpx, mut scene) = vpw_table::read_for_play(&bytes).expect("could not parse the .vpx");
+    let (vpx, mut scene, source) = support::read_table(&table, roms.as_deref());
     let script_dir = vpw_vbscript::reference_scripts();
     let libraries: Rc<dyn ScriptLibrary> = Rc::new(LibraryDir(Path::new(script_dir).into()));
-    let source: Rc<dyn RomSource> = Rc::new(RomDir(PathBuf::from(&roms)));
     let mut game = Game::load(
         &vpx,
         &mut scene,

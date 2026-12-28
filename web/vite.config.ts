@@ -9,6 +9,7 @@ const DEBUG_DIR = resolve(__dirname, 'debug-assets');
 
 const TYPES: Record<string, string> = {
   '.vpx': 'application/octet-stream',
+  '.vpw': 'application/octet-stream',
   '.zip': 'application/zip',
   '.json': 'application/json',
 };
@@ -29,6 +30,16 @@ function debugAssets(): Plugin {
     name: 'vpw-assets-debug',
     apply: 'serve',
     configureServer(server) {
+      const index = join(DEBUG_DIR, 'packages.json');
+      const aliases = new Map<string, string>();
+      if (existsSync(index)) {
+        const entries = JSON.parse(readFileSync(index, 'utf8')) as Record<string, string>;
+        for (const [name, path] of Object.entries(entries)) {
+          if (/^[a-z0-9_-]+$/i.test(name) && /\.vpw$/i.test(path)) {
+            aliases.set(name + '.vpx', resolve(DEBUG_DIR, path));
+          }
+        }
+      }
       server.middlewares.use('/debug-assets', (req, res) => {
         const name = decodeURIComponent((req.url ?? '/').split('?')[0]).replace(/^\//, '');
 
@@ -42,18 +53,23 @@ function debugAssets(): Plugin {
           // Files only: `telemetry/` lives in here too, and a directory is not
           // something the front end can load.
           const files = readdirSync(DEBUG_DIR)
-            .filter((f) => !f.startsWith('.'))
+            .filter((f) => !f.startsWith('.') && f !== 'packages.json' && !aliases.has(f))
             .map((f) => ({ name: f, stat: statSync(join(DEBUG_DIR, f)) }))
             .filter((f) => f.stat.isFile())
             .map((f) => ({ name: f.name, size: f.stat.size }));
+          for (const [name, path] of aliases) {
+            if (existsSync(path)) files.push({ name, size: statSync(path).size });
+          }
           res.setHeader('Content-Type', 'application/json');
           res.end(JSON.stringify(files));
           return;
         }
 
-        // No climbing out of the directory.
-        const path = resolve(DEBUG_DIR, name);
-        if (!path.startsWith(DEBUG_DIR) || !existsSync(path)) {
+        // Only exact aliases may point outside the ignored development folder.
+        const registered = aliases.get(name);
+        const path = registered ?? resolve(DEBUG_DIR, name);
+        if ((!registered && (!/^(?:roms\/)?[^/\\]+\.(?:vpx|vpw|zip)$/i.test(name))) ||
+            !existsSync(path) || !statSync(path).isFile()) {
           res.statusCode = 404;
           res.end(`${name} is not in debug-assets/`);
           return;

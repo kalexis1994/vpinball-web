@@ -16,7 +16,7 @@
 
 use std::rc::Rc;
 
-use vpw_game::controller::{RomDir, RomSource};
+mod support;
 use vpw_game::{AUDIO_RATE, Game, LibraryDir, NoLibraries, Resources, ScriptLibrary};
 
 fn main() {
@@ -31,8 +31,7 @@ fn main() {
     let wav = args.next();
     let roms = args.next();
 
-    let bytes = std::fs::read(&path).expect("could not read the table");
-    let (vpx, mut scene) = vpw_table::read_for_play(&bytes).expect("could not parse the .vpx");
+    let (vpx, mut scene, source) = support::read_table(&path, roms.as_deref());
 
     let libraries: Rc<dyn ScriptLibrary> = match &scripts {
         Some(dir) => Rc::new(LibraryDir(dir.into())),
@@ -44,11 +43,7 @@ fn main() {
         vpx.info.table_name.clone().unwrap_or_default()
     );
 
-    let mut resources = Resources::new(libraries);
-    if let Some(dir) = &roms {
-        let source: Rc<dyn RomSource> = Rc::new(RomDir(dir.into()));
-        resources = resources.with_roms(source);
-    }
+    let resources = Resources::new(libraries).with_roms(source);
 
     let mut game = match Game::load(&vpx, &mut scene, resources) {
         Ok(g) => g,

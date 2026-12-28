@@ -8,7 +8,7 @@
 
 use std::rc::Rc;
 
-use vpw_game::controller::{RomDir, RomSource};
+mod support;
 use vpw_game::{Game, LibraryDir, Resources, ScriptLibrary};
 
 fn tick(game: &mut Game, t: u32) {
@@ -49,12 +49,10 @@ fn main() {
         .next()
         .expect("usage: credit <table.vpx> <scripts> <roms>");
     let scripts = args.next().expect("a scripts directory");
-    let roms = args.next().expect("a roms directory");
+    let roms = args.next();
 
-    let bytes = std::fs::read(&path).expect("could not read the table");
-    let (vpx, mut scene) = vpw_table::read_for_play(&bytes).expect("could not parse the .vpx");
+    let (vpx, mut scene, source) = support::read_table(&path, roms.as_deref());
     let libraries: Rc<dyn ScriptLibrary> = Rc::new(LibraryDir(scripts.into()));
-    let source: Rc<dyn RomSource> = Rc::new(RomDir(roms.into()));
     let mut game = Game::load(
         &vpx,
         &mut scene,

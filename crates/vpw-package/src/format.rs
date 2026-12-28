@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
 pub(crate) const HEADER: &[u8; 8] = b"VPW\x1a\x01\0\0\0";
@@ -60,6 +60,14 @@ fn valid_filename(name: &str) -> bool {
 }
 
 impl Manifest {
+    /// The only allowed archive is the ZIP matching the declared set.
+    pub fn rom_index(&self) -> Option<usize> {
+        let name = format!("{}.zip", self.rom_set.as_deref()?);
+        self.files
+            .iter()
+            .position(|entry| entry.name.eq_ignore_ascii_case(&name))
+    }
+
     pub(crate) fn validate_sources(&self) -> io::Result<()> {
         if self.files.is_empty() || self.files.len() > MAX_FILES {
             return Err(invalid("expected one table and up to 511 assets"));
@@ -82,8 +90,11 @@ impl Manifest {
                 .and_then(|s| s.to_str())
                 .unwrap_or_default()
                 .to_ascii_lowercase();
-            if (index == 0) != (extension == "vpx") || matches!(extension.as_str(), "vpw" | "zip") {
-                return Err(invalid("expected one VPX first, followed by loose assets"));
+            if (index == 0) != (extension == "vpx") || extension == "vpw" {
+                return Err(invalid("expected one VPX first, followed by assets"));
+            }
+            if extension == "zip" && (self.rom_index() != Some(index) || file.original_size < 4) {
+                return Err(invalid("only the declared ROM set ZIP may be embedded"));
             }
             if file.original_size > MAX_FILE_BYTES || (index == 0 && file.original_size == 0) {
                 return Err(invalid("invalid uncompressed file size"));
@@ -96,7 +107,8 @@ impl Manifest {
         Ok(())
     }
 
-    pub(crate) fn write(&self, output: &mut impl Write) -> io::Result<()> {
+    #[cfg(feature = "pack")]
+    pub(crate) fn write(&self, output: &mut impl io::Write) -> io::Result<()> {
         let bytes = serde_json::to_vec(self)?;
         if bytes.len() > MAX_MANIFEST_BYTES as usize {
             return Err(invalid("manifest too large"));

@@ -39,17 +39,17 @@ fn retry_start(t: u32, start_at: u32, attempts: u8, has_motion: bool, is_t2: boo
 pub(super) fn play(
     path: &Path,
     scripts: PathBuf,
-    dirs: Rc<RomDirs>,
+    mut dirs: RomDirs,
     seconds: u32,
     log: &Recorder,
     seed: u64,
     profile: Option<PhysicsProfile>,
 ) -> Result<Value, String> {
     let start = Instant::now();
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let (table, mut scene, original) =
-        vpw_table::read_with_profile(&bytes, profile).map_err(|e| e.to_string())?;
-    drop(bytes);
+    let mut parsed = vpw_table::ParsedTable::from_path(path).map_err(|e| e.to_string())?;
+    dirs.embedded = parsed.embedded_rom.take();
+    let dirs = Rc::new(dirs);
+    let (table, mut scene, original) = parsed.into_scene(profile);
     let mid_y = (table.gamedata.top + table.gamedata.bottom) * 0.5;
     let resources = Resources::new(Rc::new(LibraryDir(scripts))).with_roms(dirs.clone());
     let mut game = Game::load(&table, &mut scene, resources).map_err(|e| e.to_string())?;
@@ -303,7 +303,7 @@ pub(super) fn play(
             }
             last_switches = switches;
             changes += u32::from(previous.replace(out).is_some_and(|p| p != out));
-            progress.observe(&m, ticks, moving);
+            progress.observe(m, ticks, moving);
             if progress.finished() {
                 break;
             }

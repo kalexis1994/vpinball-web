@@ -110,8 +110,10 @@ fn builtins_respect_side_limits_winding_and_collision_flags() {
 #[test]
 fn an_explicit_playfield_replaces_only_the_ground_plane() {
     let mut table = VPX::default();
-    let mut mesh = Primitive::default();
-    mesh.name = "PlayField_Mesh".into();
+    let mesh = Primitive {
+        name: "PlayField_Mesh".into(),
+        ..Default::default()
+    };
     table.gameitems.push(GameItemEnum::Primitive(mesh));
     let collision = vpw_table::physics::build_with_owners(&table);
     assert_eq!(collision.owners.len(), collision.shapes.len());
@@ -153,26 +155,7 @@ fn an_implicit_playfield_uses_table_physics_even_with_a_named_visual_material() 
     assert_eq!(floor.material.scatter, 3.0_f32.to_radians());
 }
 
-/// The table, or nothing if it is not here.
-///
-/// It is not in the repository — a real one is over a hundred megabytes, and it
-/// is somebody else's work — so every test that needs it says so and steps
-/// aside. Panicking instead turns "you have not put a table in
-/// `web/debug-assets/`" into a red build on every machine but one, which is
-/// what it did until a CI runner tried it.
-fn table_bytes() -> Option<Vec<u8>> {
-    if let Some(path) = std::env::var_os("VPW_F14_TABLE") {
-        return Some(std::fs::read(path).expect("Cannot read VPW_F14_TABLE"));
-    }
-    const PATH: &str = "../../web/debug-assets/f14.vpx";
-    match std::fs::read(PATH) {
-        Ok(bytes) => Some(bytes),
-        Err(_) => {
-            eprintln!("skipped: {PATH} is not there");
-            None
-        }
-    }
-}
+use vpw_fixtures::f14_bytes as table_bytes;
 
 fn table() -> Option<vpin::vpx::VPX> {
     let bytes = table_bytes()?;

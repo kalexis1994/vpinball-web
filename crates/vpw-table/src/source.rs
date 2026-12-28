@@ -1,0 +1,141 @@
+//! Normalize one container layer. Keep raw VPX slices borrowed.
+use crate::RomRequirement;
+use std::borrow::Cow;
+use std::fs::File;
+use std::io::{self, Cursor, Read, Seek};
+use std::path::Path;
+use vpw_package::{Package, is_package};
+
+/// A verified ZIP scoped to this table. It never enters the global ROM registry.
+pub struct EmbeddedRom {
+    pub set: String,
+    pub sha256: String,
+    bytes: Vec<u8>,
+}
+
+impl EmbeddedRom {
+    pub fn read(&self, set: &str) -> Option<Vec<u8>> {
+        self.set
+            .eq_ignore_ascii_case(set)
+            .then(|| self.bytes.clone())
+    }
+}
+
+pub(crate) struct TableInput<'a> {
+    pub bytes: Cow<'a, [u8]>,
+    pub rom: Option<EmbeddedRom>,
+}
+
+impl<'a> TableInput<'a> {
+    pub fn from_bytes(bytes: &'a [u8]) -> io::Result<Self> {
+        if is_package(bytes) {
+            return Self::package(Package::open(Cursor::new(bytes))?);
+        }
+        Ok(Self {
+            bytes: Cow::Borrowed(bytes),
+            rom: None,
+        })
+    }
+
+    pub fn from_path(path: &Path) -> io::Result<Self> {
+        let mut file = File::open(path)?;
+        let mut prefix = [0; 4];
+        file.read_exact(&mut prefix)?;
+        if is_package(&prefix) {
+            return Self::package(Package::open(file)?);
+        }
+        file.rewind()?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        Ok(Self {
+            bytes: Cow::Owned(bytes),
+            rom: None,
+        })
+    }
+
+    fn package(mut package: Package<impl Read + Seek>) -> io::Result<Self> {
+        let rom = if let Some(index) = package.manifest().rom_index() {
+            let bytes = package.read_entry(index)?;
+            if !bytes.starts_with(b"PK\x03\x04") {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "invalid embedded ROM ZIP",
+                ));
+            }
+            let manifest = package.manifest();
+            Some(EmbeddedRom {
+                set: manifest
+                    .rom_set
+                    .clone()
+                    .expect("a ROM index requires a set"),
+                sha256: manifest.files[index].sha256.clone(),
+                bytes,
+            })
+        } else {
+            None
+        };
+        Ok(Self {
+            bytes: Cow::Owned(package.read_table()?),
+            rom,
+        })
+    }
+
+    /// Never silently replace a different board's firmware with the packaged ZIP.
+    pub fn requirement(&self, script: &str) -> io::Result<RomRequirement> {
+        let detected = crate::rom::detect(script);
+        let Some(rom) = &self.rom else {
+            return Ok(detected);
+        };
+        let matches = match &detected {
+            RomRequirement::Required {
+                game_name,
+                alternates,
+            } => {
+                game_name.eq_ignore_ascii_case(&rom.set)
+                    || alternates
+                        .iter()
+                        .any(|name| name.eq_ignore_ascii_case(&rom.set))
+                    || (game_name.eq_ignore_ascii_case("tom_14hb")
+                        && rom.set.eq_ignore_ascii_case("tom_13"))
+            }
+            RomRequirement::RequiredUnknown => true,
+            RomRequirement::NotNeeded => false,
+        };
+        if !matches {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("embedded ROM {} does not match the table script", rom.set),
+            ));
+        }
+        Ok(RomRequirement::Required {
+            game_name: rom.set.clone(),
+            alternates: Vec::new(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn script_alternatives_are_valid_but_unrelated_embedded_sets_are_rejected() {
+        let input = TableInput {
+            bytes: Cow::Borrowed(&[]),
+            rom: Some(EmbeddedRom {
+                set: "tz_94h".into(),
+                sha256: String::new(),
+                bytes: vec![1, 2, 3],
+            }),
+        };
+        let script = "cGameName = \"tz_94ch\"\ncGameName = \"TZ_94H\"\nController.Run";
+        let selected = input.requirement(script).unwrap();
+        assert_eq!(selected.zip_file_name().as_deref(), Some("tz_94h.zip"));
+        assert!(
+            input
+                .requirement("cGameName = \"other\"\nController.Run")
+                .is_err()
+        );
+        assert!(input.requirement("Option Explicit").is_err());
+    }
+}

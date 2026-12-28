@@ -520,14 +520,10 @@ fn a_two_way_gate_swings_the_opposite_way_from_a_one_way_one() {
 /// also drawn twice: once as scenery and once as the thing that moves.
 #[test]
 fn a_flippers_rubber_turns_with_its_bat() {
-    let path = std::path::Path::new("../../web/debug-assets/f14.vpx");
-    let Ok(bytes) = std::fs::read(path) else {
-        eprintln!("skipped: web/debug-assets/f14.vpx is missing");
+    let Some(bytes) = vpw_fixtures::f14_bytes() else {
         return;
     };
-    let Ok(vpx) = vpin::vpx::from_bytes(&bytes) else {
-        return;
-    };
+    let vpx = vpin::vpx::from_bytes(&bytes).expect("invalid F-14 table");
     let shapes = vpw_table::physics::build(&vpx);
     let engine = vpw_physics::engine::Engine::new(shapes, vpw_math::Vec3::ZERO);
     let parts = vpw_table::animation::animated_parts(&vpx, &engine);

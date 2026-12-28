@@ -128,12 +128,14 @@ async function provideRom(h: PlayerHost, rom: RomInfo | undefined): Promise<void
     console.warn('[player] this table did not say which ROM it needs');
     return;
   }
-  const zip = (await readRom(rom.name)) ?? (await devRom(rom.name));
-  if (!zip) {
-    console.warn(`[player] the ROM "${rom.name}" is not loaded; import ${rom.name}.zip`);
-    return;
+  if (!rom.embedded) {
+    const zip = (await readRom(rom.name)) ?? (await devRom(rom.name));
+    if (!zip) {
+      console.warn(`[player] import ${rom.name}.zip to start the machine`);
+      return;
+    }
+    await h.call('addRom', [rom.name, zip]);
   }
-  await h.call('addRom', [rom.name, zip]);
 
   // And the machine's own memory, so it is the same machine as last time,
   // settings and high scores included.
@@ -398,7 +400,7 @@ async function ensureGiBake(
   // ROM beside it, so the baker can boot the machine and watch which lamps
   // it switches together instead of guessing from names.
   const bytes = await fetchBytes();
-  const zip = rom?.name ? ((await readRom(rom.name)) ?? (await devRom(rom.name))) : null;
+  const zip = rom?.name && !rom.embedded ? ((await readRom(rom.name)) ?? (await devRom(rom.name))) : null;
   setBakeStep('tracing');
   const result = await new Promise<BakeResponse>((resolve, reject) => {
     // A worker per bake, and gone straight after: it holds a wasm instance

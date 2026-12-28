@@ -138,7 +138,7 @@ crates/
   vpw-physics   Physics engine (port of src/physics/)
   vpw-render    WebGPU renderer (replaces src/renderer/)
   vpw-table     Reading .vpx: metadata, ROM detection and geometry
-  vpw-package   Lossless VPW table packages, external ROM references and CLI
+  vpw-package   Direct VPW reads for native and WASM, lossless packaging CLI
   vpw-bus       Memory bus trait, shared by the CPUs
   vpw-m6800     Motorola MC6800/MC6808 CPU (the one in Williams System 11)
   vpw-m6809     Motorola MC6809 CPU (the CS sound board, and the WPC families)
@@ -157,8 +157,9 @@ crates/
 web/            Browser services, accessibility and Vite packaging
 ```
 
-See [Lossless table packages](docs/table-packages.md) for the native packing,
-verification, extraction and autoplay comparison commands.
+The player accepts loose VPX tables and VPW packages. See
+[Lossless table packages](docs/table-packages.md) for direct loading,
+packing, verification, extraction and autoplay comparisons.
 
 ## The table menu
 

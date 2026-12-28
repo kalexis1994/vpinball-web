@@ -22,24 +22,21 @@
 //! the one it already held, each retry left another one locked in the hole with
 //! nothing pointing at it. Eleven balls in thirty seconds.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use vpw_game::{Game, LibraryDir, Resources, ScriptLibrary};
 use vpw_physics::engine::Shape;
 
-const TABLE: &str = "../../web/debug-assets/f14.vpx";
-
 /// The table and Visual Pinball's libraries, or `None` if either is missing.
 fn loaded() -> Option<Game> {
-    let table = Path::new(TABLE);
+    let bytes = vpw_fixtures::f14_bytes()?;
     let script_dir = vpw_vbscript::reference_scripts();
     let scripts = PathBuf::from(script_dir);
-    if !table.is_file() || !scripts.is_dir() {
-        eprintln!("skipped: needs {TABLE} and {script_dir}");
+    if !scripts.is_dir() {
+        eprintln!("skipped: needs {script_dir}");
         return None;
     }
-    let bytes = std::fs::read(table).expect("the table will not open");
     let vpx = vpin::vpx::from_bytes(&bytes).expect("the table will not parse");
     let mut scene = vpw_table::geometry::extract(&vpx);
     let libraries: Rc<dyn ScriptLibrary> = Rc::new(LibraryDir(scripts));

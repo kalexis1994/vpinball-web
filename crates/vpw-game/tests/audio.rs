@@ -9,22 +9,16 @@
 //! Needs the same files as `real_table.rs` and `rom_table.rs`, and skips itself
 //! without them.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 
-use vpw_game::controller::{RomDir, RomSource};
 use vpw_game::sound::Request;
 use vpw_game::{AUDIO_RATE, Game, LibraryDir, Resources, ScriptLibrary};
 
-const TABLE: &str = "../../web/debug-assets/f14.vpx";
-const ROMS: &str = "../../web/debug-assets/roms";
+mod support;
 
 fn table() -> Option<vpin::vpx::VPX> {
-    if !Path::new(TABLE).is_file() {
-        eprintln!("skipped: {TABLE} is not there");
-        return None;
-    }
-    let bytes = std::fs::read(TABLE).expect("could not read the table");
+    let bytes = vpw_fixtures::f14_bytes()?;
     Some(vpin::vpx::from_bytes(&bytes).expect("could not parse the .vpx"))
 }
 
@@ -37,11 +31,7 @@ fn game() -> Option<Game> {
     }
     let mut scene = vpw_table::geometry::extract(&vpx);
     let libraries: Rc<dyn ScriptLibrary> = Rc::new(LibraryDir(Path::new(script_dir).into()));
-    let mut resources = Resources::new(libraries);
-    if Path::new(ROMS).is_dir() {
-        let roms: Rc<dyn RomSource> = Rc::new(RomDir(PathBuf::from(ROMS)));
-        resources = resources.with_roms(roms);
-    }
+    let resources = Resources::new(libraries).with_roms(Rc::new(support::FixtureRoms));
     let mut game = Game::load(&vpx, &mut scene, resources).expect("the table failed to load");
     game.start().expect("Table1_Init");
     Some(game)

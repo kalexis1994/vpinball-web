@@ -6,4 +6,5 @@ edition = "2024"
 [dependencies]
 
 [dev-dependencies]
+vpw-fixtures = { path = "../vpw-fixtures" }
 vpin = "0.27.0"

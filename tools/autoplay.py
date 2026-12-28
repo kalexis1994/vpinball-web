@@ -1,4 +1,4 @@
-"""Run independent seeded VPX/ROM sessions at full CPU speed, without a display.
+"""Run independent seeded VPX or VPW sessions at full CPU speed, without a display.
 
 All supported sets use Rust by default. On x64 Windows VPW_PINMAME_DLL
 selects the optional PinMAME reference for comparisons. See tools/autoplay.md.
@@ -30,7 +30,7 @@ def session(executable, path, args, seed):
             if (proc.returncode or row["seed"] != seed or
                     args.physics_profile and row["physics_profile"] != args.physics_profile):
                 raise ValueError("wrong seed, profile or exit status")
-        row["rom_hashes"] = {k: corpus.fingerprint(v) for k, v in row.get("rom_requests", {}).items() if v}
+        row["rom_hashes"] = corpus.rom_hashes(row.get("rom_requests", {}))
         return row
     except subprocess.TimeoutExpired:
         return {"status": "failed", "error": "wall-clock timeout"}
@@ -40,8 +40,9 @@ def session(executable, path, args, seed):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("roots", nargs="+", type=Path, help="VPX, ZIP or directory")
-    parser.add_argument("--roms", action="append", type=Path, required=True)
+    parser.add_argument("roots", nargs="+", type=Path, help="VPX, VPW, ZIP or directory")
+    parser.add_argument("--roms", action="append", type=Path, default=[],
+                        help="external ROM directory for tables without embedded firmware")
     parser.add_argument("--scripts", type=Path, default=corpus.ROOT / "web/src/scripts")
     parser.add_argument("--runs", type=int, default=1, help="sessions per unique table")
     parser.add_argument("--seed", type=int, default=1, help="first input sequence")
