@@ -71,6 +71,84 @@ fn engine(v: &VPX, p: PhysicsProfile, pos: Vec3, vel: Vec3) -> Engine {
 }
 
 #[test]
+fn ramp_colliders_resolve_local_named_and_missing_materials() {
+    use vpin::vpx::material::Material as TableMaterial;
+
+    for (overwrite, name, expected) in [
+        (Some(false), None, (0.0, 0.0, 0.0)),
+        (Some(false), Some(""), (0.0, 0.0, 0.0)),
+        (Some(false), Some("missing"), (0.0, 0.0, 0.0)),
+        (Some(false), Some("sTeEl"), (0.45, 0.08, 5.0)),
+        (Some(true), Some("Steel"), (0.3, 0.3, 2.0)),
+        (None, Some("Steel"), (0.3, 0.3, 2.0)),
+    ] {
+        let mut part = ramp();
+        part.material = "Steel".into();
+        part.overwrite_physics = overwrite;
+        part.physics_material = name.map(String::from);
+        part.scatter = 2.0;
+        let mut table = with_ramp(part);
+        table.gamedata.friction = 0.2;
+        let mut steel = TableMaterial::default();
+        steel.name = "Steel".into();
+        steel.elasticity = 0.45;
+        steel.elasticity_falloff = 0.1;
+        steel.friction = 0.08;
+        steel.scatter_angle = 5.0;
+        table.gamedata.materials = Some(vec![steel]);
+
+        for profile in [V10_8, V10_9] {
+            let collision = build_for_profile(&table, profile);
+            assert!(collision.shapes_of(0).next().is_some());
+            for i in collision.shapes_of(0) {
+                let m = collision.shapes[i].material();
+                assert_eq!(
+                    (m.elasticity, m.friction, m.scatter, m.elasticity_falloff),
+                    (expected.0, expected.1, f32::to_radians(expected.2), 0.0),
+                    "{profile:?} overwrite={overwrite:?} material={name:?} shape={i}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn launch_clears_a_long_incline_above_a_high_friction_playfield() {
+    // Isolate the energy loss observed in Apollo 13 with an empty MAPH.
+    let mut lane = ramp();
+    lane.height_bottom = 60.0;
+    lane.height_top = 155.0;
+    lane.width_bottom = 52.0;
+    lane.width_top = 52.0;
+    lane.drag_points = vec![point(500.0, 1750.0), point(500.0, 80.0)];
+    lane.overwrite_physics = Some(false);
+    lane.physics_material = Some(String::new());
+    let mut table = with_ramp(lane);
+    table.gamedata.friction = 0.2;
+    for profile in [V10_8, V10_9] {
+        let collision = build_for_profile(&table, profile);
+        let gravity = Engine::gravity_from_slope(6.0, 1.762985);
+        let mut engine = Engine::with_profile(collision.shapes, gravity, profile);
+        let mut ball = Ball::new(Vec3::new(500.0, 1740.0, 85.7), 25.0);
+        ball.vel.y = -35.0;
+        engine.add_ball(ball);
+        for _ in 0..1600 {
+            engine.step();
+            if engine.balls[0].pos.y <= 80.0 {
+                break;
+            }
+        }
+        let ball = &engine.balls[0];
+        assert!(
+            ball.pos.y <= 80.0 && ball.pos.z > 175.0 && ball.vel.y < 0.0,
+            "{profile:?} position={:?} velocity={:?}",
+            ball.pos,
+            ball.vel
+        );
+    }
+}
+
+#[test]
 fn vpx_222_on_and_under_the_same_raised_section() {
     let v = with_ramp(ramp());
     for p in [V10_8, V10_9] {

@@ -32,31 +32,37 @@ use vpw_physics::trigger::{Trigger, Zone};
 fn material(
     vpx: &VPX,
     material_name: Option<&str>,
-    overrides: bool,
+    overrides: Option<bool>,
     own: (f32, f32, f32, f32),
 ) -> PhysMaterial {
-    if overrides {
-        let (elasticity, elasticity_falloff, friction, scatter) = own;
-        return PhysMaterial {
-            elasticity,
-            elasticity_falloff,
-            friction,
-            scatter: scatter.to_radians(),
-        };
+    // BaseProperty defaults to local physics when the VPX omits OVPH.
+    // With an explicit opt-out, PinTable::GetMaterial returns a default
+    // Material for an empty or unknown name. Its four coefficients are zero
+    // (Material.h), including on a launch ramp above a high-friction table.
+    let (elasticity, elasticity_falloff, friction, scatter) = if overrides.unwrap_or(true) {
+        own
+    } else {
+        material_name
+            .and_then(|name| material_physics(vpx, name))
+            .unwrap_or_default()
+    };
+    PhysMaterial {
+        elasticity,
+        elasticity_falloff,
+        friction,
+        scatter: scatter.to_radians(),
     }
-    find_material(vpx, material_name.unwrap_or(""))
 }
 
 /// The physics a named material was authored with, in the units a *script*
 /// reads and writes: degrees for the scatter, not radians.
 ///
-/// `None` when the table has no material by that name, which is the answer
-/// `GetMaterialPhysics` needs — the original compares the lookup against the
-/// dummy material and fails (`ScriptGlobalTable.cpp:822`) rather than handing
-/// back the table's defaults. Those defaults are right for a *piece* that
-/// names no material, which is what [`find_material`] is for, and wrong for a
-/// script asking about a material by name.
+/// Missing names return None so script callers can distinguish the dummy
+/// material from an authored material with all four coefficients set to zero.
 pub fn material_physics(vpx: &VPX, name: &str) -> Option<(f32, f32, f32, f32)> {
+    if name.is_empty() {
+        return None;
+    }
     if let Some(modern) = &vpx.gamedata.materials
         && let Some(m) = modern.iter().find(|m| m.name.eq_ignore_ascii_case(name))
     {
@@ -81,33 +87,18 @@ pub fn material_physics(vpx: &VPX, name: &str) -> Option<(f32, f32, f32, f32)> {
         })
 }
 
-/// Looks up a physics material by name, case-insensitively.
+// Legacy components without a separate physics material use a different
+// fallback. Keep it separate from the OVPH / MAPH path above.
 fn find_material(vpx: &VPX, name: &str) -> PhysMaterial {
-    if let Some(modern) = &vpx.gamedata.materials
-        && let Some(m) = modern.iter().find(|m| m.name.eq_ignore_ascii_case(name))
-    {
-        return PhysMaterial {
-            elasticity: m.elasticity,
-            elasticity_falloff: m.elasticity_falloff,
-            friction: m.friction,
-            scatter: m.scatter_angle.to_radians(),
-        };
-    }
-    if let Some(old) = &vpx.gamedata.materials_physics_old
-        && let Some(m) = old
-            .iter()
-            .zip(vpx.gamedata.materials_old.iter())
-            .find(|(_, n)| n.name.eq_ignore_ascii_case(name))
-            .map(|(p, _)| p)
-    {
-        return PhysMaterial {
-            elasticity: m.elasticity,
-            elasticity_falloff: m.elasticity_falloff,
-            friction: m.friction,
-            scatter: m.scatter_angle.to_radians(),
-        };
-    }
-    playfield_physics(vpx)
+    material_physics(vpx, name).map_or_else(
+        || playfield_physics(vpx),
+        |(elasticity, elasticity_falloff, friction, scatter)| PhysMaterial {
+            elasticity,
+            elasticity_falloff,
+            friction,
+            scatter: scatter.to_radians(),
+        },
+    )
 }
 
 // PhysicsEngine and Primitive::SetupHitObject both read the table settings
@@ -281,7 +272,7 @@ fn wall(w: &vpin::vpx::gameitem::wall::Wall, vpx: &VPX, out: &mut Vec<Shape>) {
     let m = material(
         vpx,
         w.physics_material.as_deref(),
-        w.overwrite_physics.unwrap_or(false),
+        w.overwrite_physics,
         (
             w.elasticity,
             w.elasticity_falloff.unwrap_or(0.0),
@@ -440,7 +431,7 @@ fn rubber(r: &vpin::vpx::gameitem::rubber::Rubber, vpx: &VPX, out: &mut Vec<Shap
     let m = material(
         vpx,
         r.physics_material.as_deref(),
-        r.overwrite_physics.unwrap_or(false),
+        r.overwrite_physics,
         (r.elasticity, r.elasticity_falloff, r.friction, r.scatter),
     );
 
@@ -656,7 +647,7 @@ fn gate(g: &vpin::vpx::gameitem::gate::Gate, vpx: &VPX, out: &mut Vec<Shape>) {
             material(
                 vpx,
                 Some(&g.material),
-                true,
+                Some(true),
                 (g.elasticity, 0.0, g.friction, 0.0),
             ),
         )));
@@ -1061,7 +1052,7 @@ fn ramp(
     let mut material = material(
         vpx,
         r.physics_material.as_deref(),
-        r.overwrite_physics.unwrap_or(false),
+        r.overwrite_physics,
         (r.elasticity, 0.0, r.friction, r.scatter),
     );
 
@@ -1388,16 +1379,12 @@ fn hit_target(t: &vpin::vpx::gameitem::hittarget::HitTarget, vpx: &VPX, out: &mu
         return;
     };
 
-    let material = if t.overwrite_physics.unwrap_or(false) {
-        PhysMaterial {
-            elasticity: t.elasticity,
-            elasticity_falloff: t.elasticity_falloff,
-            friction: t.friction,
-            scatter: t.scatter.to_radians(),
-        }
-    } else {
-        find_material(vpx, t.physics_material.as_deref().unwrap_or(""))
-    };
+    let material = material(
+        vpx,
+        t.physics_material.as_deref(),
+        t.overwrite_physics,
+        (t.elasticity, t.elasticity_falloff, t.friction, t.scatter),
+    );
 
     push_mesh(&mesh.0, &mesh.1, &material, out);
 
@@ -1485,15 +1472,13 @@ fn primitive(p: &vpin::vpx::gameitem::primitive::Primitive, vpx: &VPX, out: &mut
     // (`primitive.h:271`, `primitive.cpp:330`).
     let material = if p.name.eq_ignore_ascii_case("playfield_mesh") {
         playfield_physics(vpx)
-    } else if p.overwrite_physics.unwrap_or(false) {
-        PhysMaterial {
-            elasticity: p.elasticity,
-            elasticity_falloff: p.elasticity_falloff,
-            friction: p.friction,
-            scatter: p.scatter.to_radians(),
-        }
     } else {
-        find_material(vpx, p.physics_material.as_deref().unwrap_or(""))
+        material(
+            vpx,
+            p.physics_material.as_deref(),
+            p.overwrite_physics,
+            (p.elasticity, p.elasticity_falloff, p.friction, p.scatter),
+        )
     };
 
     let transform = crate::geometry::primitive_transform(p);

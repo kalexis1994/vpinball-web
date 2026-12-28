@@ -27,6 +27,19 @@ The table lists the 22 firmware profiles with game state maps in the native
 autoplay probe. The map is selected by the actual loaded ROM. The optional
 DLL has no live RAM reader here. A booted CPU alone cannot establish readiness.
 
+## Apollo 13
+
+Use the UnclePaulie VR 2.1.4 table and `apollo13.zip`. Set
+`VPW_APOLLO13_TABLE` to the VPX and `VPW_ROMS` to the ROM directory.
+Run `python tools/test_apollo13.py` for three cold starts with the Rust board.
+The test follows the first two coils, switch 16, the ramp trigger, drains
+and the numbered balls through Game Over.
+
+The script fires AutoPlunger straight ahead at speed 35. Ramp026 disables
+local physics and has an empty physics material. VPX uses a material with
+zero friction in this case. Using playfield friction instead sends the ball
+back down the ramp even after it has reached the upper half of the table.
+
 ## Theatre of Magic
 
 Use the complete arcade set `tom_13.zip` (1.3X) for play. PinMAME lists
@@ -46,8 +59,9 @@ The switch comes from the indexed `Switches_Hit` collection event.
 Set `VPW_TOM_TABLE` to the NZ-TT 1.1 VPX file and `VPW_ROMS` to the
 ROM directory. Run `python tools/test_theatre_of_magic.py` to check
 the actual loaded ZIP, serve sequence, switch events and Rust sound
-output for two deterministic inputs. The same test supports the reference
-DLL below, which does not provide Rust DAC counters.
+output for seeds 1, 2 and 5. Seeds 2 and 5 also cover both mirror trigger
+events. The reference DLL uses seeds 1 and 2 for startup checks and does
+not provide Rust DAC counters.
 
 Run the browser test with `VPW_ROM` pointing to the arcade set. Optionally
 set `VPW_ALTERNATE_ROM` to the clone to verify selection when both arrive

@@ -109,8 +109,9 @@ def main():
             except (BadZipFile, OSError, RuntimeError, NotImplementedError) as exc:
                 test(None, str(path), str(exc))
     elapsed = time.monotonic() - start
+    throughput = f"{simulated / elapsed:.2f}x aggregate" if elapsed > 0 else "below timer resolution"
     print(f"{dict(counts)} | {simulated:.1f}s simulated in {elapsed:.1f}s "
-          f"({simulated / elapsed:.2f}x aggregate) -> {args.report}")
+          f"({throughput}) -> {args.report}")
     if args.require_completed and counts["unverified"]:
         return 1
     return 0 if seen and not counts["failed"] and not counts["timeout"] else 1

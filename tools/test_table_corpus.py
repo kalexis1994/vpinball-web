@@ -76,6 +76,7 @@ class CorpusTests(unittest.TestCase):
                     "balls_per_game": 3, "remaining": 2, "extra_balls": None,
                 }}
                 with patch("sys.argv", argv + (["--require-completed"] if strict else [])), \
+                        patch.object(autoplay.time, "monotonic", return_value=1.0), \
                         patch.object(corpus, "build_probe"), \
                         patch.object(autoplay, "session", return_value=result):
                     self.assertEqual(autoplay.main(), expected)
