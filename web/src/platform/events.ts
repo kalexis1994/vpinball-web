@@ -1,6 +1,5 @@
 import type { Dispatch, Page } from './surface';
 import * as player from '../lib/player';
-import { settings, updateSettings } from '../lib/settings';
 import type { PlayerHost } from '../lib/host';
 
 export function connectEvents(host: PlayerHost, root: HTMLElement, page: () => Page | undefined, send: Dispatch, audio: () => void) {
@@ -44,11 +43,7 @@ export function connectEvents(host: PlayerHost, root: HTMLElement, page: () => P
     }
     if (p.live) {
       if (event.repeat) return;
-      if (event.code === 'KeyC' && !settings().flat) {
-        const next = updateSettings({ camera: player.nextCameraView(settings().camera) });
-        void player.setCameraView(next.camera);
-        void send('settings', next);
-      }
+      if (event.code === 'KeyC') void send('camera');
       if (event.code === 'KeyB') void player.mark().then(m => {
         if (m) void send('notice', m.savedTo ?? m.name);
       });

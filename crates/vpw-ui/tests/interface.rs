@@ -115,6 +115,70 @@ fn simultaneous_flippers_and_plunger_keep_independent_capture() {
 }
 
 #[test]
+fn fullscreen_and_camera_actions_follow_host_state_and_persist_only_the_view() {
+    let mut ui = start();
+    send(&mut ui, "game", Value::Null);
+    send(&mut ui, "back", Value::Null);
+    assert!(
+        ui.dispatch("activate", json!(["fullscreen"]))
+            .unwrap()
+            .is_empty()
+    );
+    send(&mut ui, "fullscreen", json!(false));
+    assert_eq!(
+        send(&mut ui, "activate", json!(["fullscreen"]))["effect"],
+        json!(["fullscreen"])
+    );
+    send(&mut ui, "fullscreen", json!(true));
+    assert!(
+        ui.page
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .any(|n| n.label == "Exit full screen")
+    );
+    let settings = send(&mut ui, "activate", json!(["set:camera"]));
+    assert_eq!(settings["effect"][1]["camera"], "front");
+    assert!(settings["effect"][1].get("fullscreen").is_none());
+    send(&mut ui, "activate", json!(["resume"]));
+    assert_eq!(
+        send(&mut ui, "camera", Value::Null)["effect"][1]["camera"],
+        "cabinet"
+    );
+}
+
+#[test]
+fn monitor_cycles_through_three_readouts_and_preserves_the_selection() {
+    let mut ui = start();
+    send(&mut ui, "game", Value::Null);
+    for mode in ["minimal", "compact", "full", "off"] {
+        send(&mut ui, "back", Value::Null);
+        let response = send(&mut ui, "activate", json!(["monitor"]));
+        assert_eq!(response["effect"][1]["monitorMode"], mode);
+        assert_eq!(response["measureGpu"], mode == "full");
+        send(&mut ui, "activate", json!(["resume"]));
+        ui.state.model.frame_history.present(100.);
+        ui.state.model.frame_history.present(120.);
+        let info = send(
+            &mut ui,
+            "stats",
+            json!({"wasmMiB":128,"tps":1000,"physicsProfile":"10.9"}),
+        );
+        let nodes = info["nodes"].as_array().unwrap();
+        let stats = nodes.iter().find(|n| n["id"] == "stats");
+        assert_eq!(stats.is_some(), mode != "off");
+        if let Some(node) = stats {
+            let text = node["value"].as_str().unwrap();
+            assert!(text.starts_with("50 FPS"));
+            assert_eq!(text.contains("1% low"), mode != "minimal");
+            assert_eq!(text.contains("WASM 128 MiB"), mode == "full");
+            assert_eq!(text.contains("GPU --"), mode == "full");
+        }
+    }
+}
+
+#[test]
 fn dock_and_pause_preserve_scene_interval() {
     for dock in ["top", "bottom", "hidden"] {
         let mut ui = start();

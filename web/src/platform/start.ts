@@ -27,7 +27,7 @@ export async function start(root: HTMLElement) {
     if (!response) return;
     const next: Page = JSON.parse(response);
     if (page?.live && !next.live) clearPointers();
-    if (page?.monitor !== next.monitor) void setPerformanceMonitor(next.monitor);
+    if (page?.measureGpu !== next.measureGpu) void setPerformanceMonitor(next.measureGpu);
     page = next;
     session.visibility(next.live);
     if (next.bakeIndirect != null) setGiBakeEnabled(next.bakeIndirect);
@@ -39,7 +39,15 @@ export async function start(root: HTMLElement) {
       switch (command) {
         case 'launch': await session.launch(catalog.tables.find(t => t.id === value)); break;
         case 'settings': updateSettings(value as Settings); break;
-        case 'monitor': break;
+        case 'fullscreen':
+          try {
+            if (document.fullscreenElement) await document.exitFullscreen();
+            else await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+          } catch (error) {
+            console.warn('Full screen unavailable', error);
+            await send('fullscreen', null);
+          }
+          break;
         case 'update': update?.(); break;
         case 'quit':
           await session.quit();
@@ -57,7 +65,10 @@ export async function start(root: HTMLElement) {
   });
   const clearPointers = connectEvents(host, root, () => page, send, () => session.audioGesture());
   const params = new URLSearchParams(location.search);
+  const fullscreen = () => document.fullscreenEnabled ? !!document.fullscreenElement : null;
+  document.addEventListener('fullscreenchange', () => void send('fullscreen', fullscreen()));
   await send('init', { ...size(), settings: settings(), touch: navigator.maxTouchPoints > 0,
+    fullscreen: fullscreen(),
     monitor: params.get('perf') === '1' });
   new ResizeObserver(() => void send('resize', size())).observe(canvas);
   if (update) await send('update');

@@ -97,6 +97,15 @@ struct FrameStats {
 }
 
 impl FrameStats {
+    /// Discard the partial interval so pause time cannot lower the quality tier.
+    fn interrupt(&mut self) {
+        self.frames = 0;
+        self.physics_ticks = 0;
+        self.window_start_ms = 0.;
+        self.step_ms_sum = 0.;
+        self.sync_ms_sum = 0.;
+        self.render_ms_sum = 0.;
+    }
     /// Accumulates and, once per second, returns (fps, ticks/s) and resets.
     fn tick(
         &mut self,
@@ -404,6 +413,8 @@ impl Player {
         // see the table, or the first frame back owes every millisecond spent
         // in the menu and the loop tries to pay it in one go.
         let Some(resized) = self.visible_size() else {
+            self.interface.state.model.frame_history.interrupt();
+            self.stats.interrupt();
             self.last_ms = now_ms;
             self.finished_ms = clock_ms();
             return;
@@ -494,8 +505,14 @@ impl Player {
             .as_ref()
             .filter(|p| p.live)
             .map(|p| &p.frame);
-        if let Err(e) = self.renderer.render_frame(overlay) {
-            log::error!("the frame render failed: {e}");
+        match self.renderer.render_frame(overlay) {
+            Ok(true)
+                if self.interface.state.model.monitor != vpw_ui::telemetry::MonitorMode::Off =>
+            {
+                self.interface.state.model.frame_history.present(now_ms);
+            }
+            Err(e) => log::error!("the frame render failed: {e}"),
+            _ => {}
         }
         let render_ms = (clock_ms() - t3) as f32;
 
@@ -759,9 +776,8 @@ fn dot_raster(
         };
     }
 
-    // The panel is drawn to fit the width, centred vertically: a 128 by 32
-    // display is four times wider than it is tall and the head is not.
-    let cell = (w / width).max(1);
+    // Keep dots square even on windows wider than the machine's display.
+    let cell = (w / width).min(h / height).max(1);
     let top = (h.saturating_sub(height * cell)) / 2;
     let left = (w.saturating_sub(width * cell)) / 2;
     // A dot fills most of its cell, so the grid between them stays visible.
@@ -1117,7 +1133,11 @@ pub fn set_camera_view(name: &str) {
         log::warn!("unknown camera view '{name}'; leaving it where it is");
         return;
     };
-    with_player(|player| player.renderer.set_view(view));
+    with_player(|player| {
+        player.renderer.set_view(view);
+        player.interface.state.model.settings["camera"] = serde_json::json!(view_name(view));
+        player.interface.rebuild = true;
+    });
 }
 
 /// The views there are, in the order a key cycles through them.
@@ -2191,6 +2211,8 @@ pub fn set_paused(on: bool) {
             return;
         }
         player.paused = on;
+        player.interface.state.model.frame_history.interrupt();
+        player.stats.interrupt();
         // Coming back, the clock starts from now: the time spent in the menu
         // belongs to nobody.
         if !on {

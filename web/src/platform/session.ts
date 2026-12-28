@@ -42,7 +42,6 @@ export class Session {
       await player.loadTable(table ? 'db:' + table.id : 'url:' + url, bytes, firmware);
       await player.setTelemetry(true);
       const s = settings();
-      await player.setCameraView(s.camera);
       void player.setEnvironment(s.environment);
       void player.setFlat(s.flat || this.query.get('flat') === '1');
       void player.setAdaptive(s.adaptive);
@@ -71,7 +70,7 @@ export class Session {
         player.loopStats(), player.backboxRect(), player.playfieldRect(),
       ]);
       if (loop && this.visible) await this.dispatch('stats', {
-        ...loop, backbox: !!backbox, playfield, needsRom: this.needsRom,
+        ...loop, backbox: !!backbox, backboxRect: backbox, playfield, needsRom: this.needsRom,
       });
     } finally { this.polling = false; }
   }

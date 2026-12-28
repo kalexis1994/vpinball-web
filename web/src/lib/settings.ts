@@ -55,8 +55,7 @@ export interface Settings {
   /**
    * The flat engine: the table photographed once and played as pictures,
    * with only the moving pieces in real 3D — for machines whose GPU cannot
-   * afford the full render. While it is on the camera is the photograph's,
-   * so the view choice below does not apply.
+   * afford the full render. Changing the view rebuilds the photograph.
    */
   flat: boolean;
   /**
@@ -67,6 +66,7 @@ export interface Settings {
   adaptive: boolean;
   /** The Rust graphics panel owns the schema and validates these preferences. */
   graphics?: Record<string, unknown>;
+  monitorMode?: string;
   /** Which of the named views the camera starts in. */
   camera: CameraView;
   /**
@@ -149,6 +149,7 @@ function load(): Settings {
 /** Keeps only what we recognise, in range. Anything else is somebody else's. */
 function clean(s: Partial<Settings>): Partial<Settings> {
   const out: Partial<Settings> = {};
+  if (typeof s.monitorMode === 'string') out.monitorMode = s.monitorMode;
   if (typeof s.volume === 'number' && Number.isFinite(s.volume)) {
     out.volume = Math.min(1, Math.max(0, s.volume));
   }

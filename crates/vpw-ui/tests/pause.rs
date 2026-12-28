@@ -29,9 +29,9 @@ fn navigation_wraps_and_uses_the_same_actions_as_touch() {
 #[test]
 fn two_hands_cannot_activate_each_others_capture() {
     let mut menu = PauseMenu::new("Test", false);
-    let [resume, _, _, quit] = menu
-        .controls(SIZE)
-        .map(|c| c.bounds.origin + Vec2::splat(12.0));
+    let buttons = menu.controls(SIZE);
+    let resume = buttons[0].bounds.origin + Vec2::splat(12.);
+    let quit = buttons.last().unwrap().bounds.origin + Vec2::splat(12.);
     menu.handle(SIZE, Input::Down(1, quit));
     menu.handle(SIZE, Input::Down(2, resume));
     assert_eq!(menu.handle(SIZE, Input::Up(2, quit)), None);
@@ -77,15 +77,23 @@ fn controls_fit_resized_surfaces_and_paint_has_valid_glyphs() {
     ] {
         let controls = menu.controls(size);
         assert_eq!(controls[1].checked, Some(true));
-        let mut bottom = 0.0;
-        for c in controls {
-            assert!(c.bounds.origin.y > bottom);
+        for (i, c) in controls.iter().enumerate() {
+            assert!(c.bounds.origin.min_element() >= 0.);
             let end = c.bounds.origin + c.bounds.size;
             assert!(end.cmple(size).all());
-            bottom = end.y;
+            for other in &controls[..i] {
+                let other_end = other.bounds.origin + other.bounds.size;
+                assert!(
+                    end.cmple(other.bounds.origin).any() || other_end.cmple(c.bounds.origin).any()
+                );
+            }
         }
         let frame = menu.paint(size);
-        assert!(frame.quads.len() < 200);
+        assert!(
+            frame.quads.len() < 260,
+            "{} quads at {size:?}",
+            frame.quads.len()
+        );
         for q in frame.quads {
             assert!(q.bounds.origin.is_finite() && q.bounds.size.min_element() > 0.0);
             if let Some(uv) = q.uv {

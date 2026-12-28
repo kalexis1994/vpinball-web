@@ -41,10 +41,23 @@ use vpin::vpx::gameitem::GameItemEnum;
 
 use crate::geometry::Image;
 
-/// A rectangle on the screen, as `[left, top, width, height]` in fractions
-/// of it. The backdrop is stretched over the whole window, so a fraction of
-/// the picture is the same fraction of the screen.
+/// Normalized [left, top, width, height] in artwork or viewport coordinates.
 pub type Rect = [f32; 4];
+
+/// Fit a picture into a normalized rectangle without cropping. Account for
+/// the physical dimensions of its parent before comparing aspect ratios.
+pub fn contain([x, y, w, h]: Rect, parent_aspect: f32, picture_aspect: f32) -> Rect {
+    if !(parent_aspect > 0.
+        && picture_aspect > 0.
+        && parent_aspect.is_finite()
+        && picture_aspect.is_finite())
+    {
+        return [x, y, w, h];
+    }
+    let width = w.min(h * picture_aspect / parent_aspect);
+    let height = h.min(w * parent_aspect / picture_aspect);
+    [x + (w - width) * 0.5, y + (h - height) * 0.5, width, height]
+}
 
 /// Where the playfield lands on the screen: its four corners, in the same
 /// fractions, going round. A trapezoid from any camera but the overhead

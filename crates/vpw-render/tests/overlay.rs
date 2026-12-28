@@ -1,7 +1,7 @@
 //! The score on a table's own backdrop.
 //!
-//! A table that brings a backdrop is drawn the original's way: the picture
-//! over the whole window, no head, and the score in the windows the picture
+//! A table that brings a backdrop uses a fitted picture
+//! behind the table and the score in the windows the picture
 //! has for it. The proof is a grey picture with one window on it: the window
 //! comes out the colour of what was put in it, and the rest stays the
 //! picture's grey, with the head nowhere.
@@ -42,7 +42,7 @@ fn gpu() -> Option<MutexGuard<'static, Offscreen>> {
 
 /// A picture of one flat grey, the size of nothing in particular.
 fn grey_picture() -> Image {
-    let (w, h) = (8u32, 8u32);
+    let (w, h) = (8u32, 6u32);
     Image {
         name: "bg".into(),
         encoded: None,
@@ -164,6 +164,36 @@ fn camera() -> Camera {
 fn pixel(frame: &[u8], x: u32, y: u32) -> [u8; 3] {
     let i = ((y * W + x) * 4) as usize;
     [frame[i], frame[i + 1], frame[i + 2]]
+}
+
+#[test]
+fn portrait_backdrop_keeps_its_aspect_and_the_score_moves_with_the_artwork() {
+    // The software adapter does not support concurrent renders in this suite.
+    let Some(_guard) = gpu() else { return };
+    let Ok(mut gpu) = pollster::block_on(Offscreen::new(160, 360)) else {
+        return;
+    };
+    let mut scene = scene([0.05, 0.1, 0.2, 0.2]);
+    let image = &mut scene.images[0];
+    image.width = 12;
+    image.rgba = Some([128u8, 128, 128, 255].repeat(12 * 6));
+    let gpu_scene = gpu.upload(&scene);
+    gpu.set_score_window(
+        0,
+        &Raster {
+            width: 4,
+            height: 2,
+            rgba: [255u8, 0, 0, 255].repeat(8),
+        },
+    );
+    let frame = gpu.render(&gpu_scene, &camera());
+    // The 2:1 picture occupies 160 x 80 px from the top, not 160 x 360.
+    let red = pixel(&frame, 24, 16);
+    assert!(red[0] > 150 && red[1] < 60, "{red:?}");
+    let glass = pixel(&frame, 24, 60);
+    assert!(glass.iter().all(|&v| v > 60 && v < 200), "{glass:?}");
+    let outside = pixel(&frame, 2, 100);
+    assert!(outside.iter().all(|&v| v < 40), "{outside:?}");
 }
 
 #[test]

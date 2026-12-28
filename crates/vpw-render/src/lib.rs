@@ -416,7 +416,7 @@ impl GpuContext {
     }
 }
 
-/// The table's own backdrop picture, ready to bind. See `backdrop.wgsl`.
+/// The table's own backdrop picture, ready to fit to the output.
 ///
 /// `None` when the table named none — or switched its decals off, or named a
 /// picture that will not decode — and the frame is then cleared to a colour
@@ -426,7 +426,7 @@ pub fn backdrop_bind_group(
     queue: &wgpu::Queue,
     pipeline: &pipeline::TablePipeline,
     scene: &vpw_table::geometry::Scene,
-) -> Option<wgpu::BindGroup> {
+) -> Option<overlay::Backdrop> {
     backdrop_with_images(
         device,
         queue,
@@ -442,19 +442,18 @@ fn backdrop_with_images(
     pipeline: &pipeline::TablePipeline,
     scene: &vpw_table::geometry::Scene,
     textures: &mut scene::TextureCache,
-) -> Option<wgpu::BindGroup> {
+) -> Option<overlay::Backdrop> {
     let image = scene.image(&scene.backdrop_image)?;
     let (_, view) = scene::upload_texture(device, queue, image, textures)?;
     let sampler = overlay::sprite_sampler(device);
-    // Stretched over the whole screen, which is what a sprite drawn from
-    // (0,0) to (1,1) does. Its own aspect is not kept, and the original does
-    // not keep it either.
     let uniform = overlay::sprite_uniform(device, [0.0, 0.0, 1.0, 1.0]);
-    Some(overlay::sprite_bind_group(
-        device,
-        &pipeline.backdrop_layout,
-        &view,
-        &sampler,
-        &uniform,
-    ))
+    let binding =
+        overlay::sprite_bind_group(device, &pipeline.backdrop_layout, &view, &sampler, &uniform);
+    let aspect = view.texture().width() as f32 / view.texture().height() as f32;
+    Some(overlay::Backdrop {
+        binding,
+        uniform,
+        aspect,
+        viewport_aspect: 0.,
+    })
 }

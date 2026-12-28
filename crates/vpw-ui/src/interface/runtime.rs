@@ -4,6 +4,7 @@ use super::{
     Interface, Page, Screen,
     motion::{Clip, Motion},
 };
+use crate::telemetry::MonitorMode;
 use serde_json::{Value, json};
 use vpw_math::Vec2;
 
@@ -32,7 +33,13 @@ impl Runtime {
             "init" => {
                 ui.model.settings = data["settings"].clone();
                 ui.model.touch = data["touch"] == true;
-                ui.model.monitor = data["monitor"] == true;
+                ui.model.fullscreen = data["fullscreen"].as_bool();
+                ui.model.monitor = if data["monitor"] == true {
+                    MonitorMode::Full
+                } else {
+                    serde_json::from_value(data["settings"]["monitorMode"].clone())
+                        .unwrap_or_default()
+                };
                 ui.size = size(&data);
             }
             "resize" => {
@@ -79,6 +86,7 @@ impl Runtime {
                 ui.show(Screen::Loading);
             }
             "game" => {
+                ui.model.frame_history = Default::default();
                 ui.model.notice.clear();
                 ui.model.stats = Value::Null;
                 ui.show(Screen::Game);
@@ -88,6 +96,8 @@ impl Runtime {
                 ui.model.held.clear();
             }
             "settings" => ui.model.settings = data,
+            "fullscreen" => ui.model.fullscreen = data.as_bool(),
+            "camera" if ui.screen == Screen::Game => effect = ui.activate("set:camera", None),
             "update" => ui.model.update = true,
             "stats" if ui.screen == Screen::Game => {
                 if let Some(notice) = data["notice"].as_str() {
@@ -146,6 +156,7 @@ impl Runtime {
             _ => return Ok(String::new()),
         }
         if old != ui.screen {
+            ui.model.frame_history.interrupt();
             self.rebuild = true;
             self.pointers = Default::default();
             ui.model.held.clear();
@@ -194,7 +205,8 @@ impl Runtime {
             .then(|| crate::graphics::Graphics::read(&ui.model.settings).indirect);
         let response = json!({"screen":page.name,"nodes":page.nodes,"modal":page.modal,"focus":page.focus,
             "bakeIndirect":bake,
-            "effect":effect,"capture":page.capture,"live":page.live,"score":page.score,"monitor":ui.model.monitor});
+            "effect":effect,"capture":page.capture,"live":page.live,"score":page.score,
+            "monitor":ui.model.monitor != MonitorMode::Off,"measureGpu":ui.model.monitor == MonitorMode::Full});
         self.page = Some(page);
         self.dirty = true;
         Ok(response.to_string())

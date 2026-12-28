@@ -468,6 +468,42 @@ fn the_depth_planes_stay_close_enough_to_be_useful() {
 }
 
 #[test]
+fn portrait_front_includes_the_real_glass_without_changing_other_views() {
+    use vpw_render::camera::View;
+    use vpw_table::{backbox::Backbox, geometry::Bounds};
+    let field = (Vec3::ZERO, Vec3::new(1000., 2100., 0.));
+    let glass = Backbox::for_playfield(Bounds {
+        min: field.0,
+        max: field.1,
+    })
+    .with_aspect(1.4);
+    let aspect = 412. / 915.;
+    let front = Camera::for_game(
+        View::Front,
+        field,
+        aspect,
+        &[],
+        Default::default(),
+        Some(glass),
+    );
+    for corner in glass
+        .corners()
+        .into_iter()
+        .chain(vpw_render::camera::box_corners(field.0, field.1))
+    {
+        assert!(on_screen(&front, corner, aspect), "{corner:?}");
+    }
+    for view in [View::Cabinet, View::Overhead] {
+        let camera = Camera::for_game(view, field, aspect, &[], Default::default(), Some(glass));
+        let original = Camera::for_playfield(view, field, aspect, &[], Default::default());
+        assert_eq!(
+            camera.view_projection(aspect),
+            original.view_projection(aspect)
+        );
+    }
+}
+
+#[test]
 fn the_overhead_view_starts_at_the_glass() {
     // A room modelled around the machine — a backdrop, a ceiling, a lit box an
     // author built for a front view — is above the glass, and from directly

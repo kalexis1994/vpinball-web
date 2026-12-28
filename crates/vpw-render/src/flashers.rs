@@ -658,6 +658,12 @@ impl Flashers {
         self.entries.iter().any(|e| e.shape.mode == RenderMode::Dmd)
     }
 
+    /// A hidden display (for example, a VR-only panel) cannot replace the HUD.
+    pub fn draws_dmd(&self) -> bool {
+        self.visible_layers()
+            .any(|(_, entry)| entry.shape.mode == RenderMode::Dmd)
+    }
+
     /// Puts a frame of the machine's dot matrix on every display flasher.
     ///
     /// `dots` is one byte per dot, row-major, top row first, from zero (dark)
@@ -752,15 +758,16 @@ impl Flashers {
         self.entries.len()
     }
 
+    fn visible_layers(&self) -> impl Iterator<Item = (usize, &Entry)> {
+        self.entries.iter().enumerate().filter(|(_, e)| {
+            matches!(e.shape.mode, RenderMode::Flasher | RenderMode::Dmd)
+                && e.state.is_drawn()
+                && e.data.color[3] > 0.0
+        })
+    }
+
     pub(crate) fn layer_depths(&self) -> impl Iterator<Item = (usize, f32)> + '_ {
-        self.entries
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| {
-                matches!(e.shape.mode, RenderMode::Flasher | RenderMode::Dmd)
-                    && e.state.is_drawn()
-                    && e.data.color[3] > 0.0
-            })
+        self.visible_layers()
             .map(|(i, e)| (i, e.shape.sort_depth(&e.state)))
     }
 

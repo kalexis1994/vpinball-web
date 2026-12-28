@@ -21,7 +21,7 @@ export interface Page {
   bakeIndirect: boolean | null;
   modal: boolean;
   capture: boolean;
-  monitor: boolean;
+  measureGpu: boolean;
   focus: string;
   nodes: NodeInfo[];
   score?: Bounds;

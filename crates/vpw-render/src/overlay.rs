@@ -21,6 +21,37 @@
 use crate::segments::Raster;
 use vpw_table::backdrop::{Quad, Rect};
 
+/// Artwork and score windows use one transform, even when the render
+/// resolution differs from the final viewport.
+pub struct Backdrop {
+    pub(crate) binding: wgpu::BindGroup,
+    pub(crate) uniform: wgpu::Buffer,
+    pub(crate) aspect: f32,
+    pub(crate) viewport_aspect: f32,
+}
+
+impl Backdrop {
+    pub(crate) fn layout(
+        &mut self,
+        queue: &wgpu::Queue,
+        viewport_aspect: f32,
+        scores: &mut ScoreOverlay,
+        table: Option<Quad>,
+    ) {
+        let mut rect = vpw_table::backdrop::contain([0., 0., 1., 1.], viewport_aspect, self.aspect);
+        // On phones keep the top of the glass and its score above the far
+        // end of the table instead of hiding them behind the playfield.
+        if viewport_aspect < 1. {
+            rect[1] = 0.;
+        }
+        if self.viewport_aspect != viewport_aspect {
+            self.viewport_aspect = viewport_aspect;
+            queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&rect));
+        }
+        scores.choose_in(queue, table, rect, viewport_aspect);
+    }
+}
+
 /// A sprite's uniform: the rectangle it covers and the part of its texture
 /// it shows, both as `[left, top, width, height]` fractions.
 #[repr(C)]
@@ -212,7 +243,27 @@ impl ScoreOverlay {
     /// Called whenever the framing changes; nothing is rebuilt, only the
     /// rectangles rewritten.
     pub fn choose(&mut self, queue: &wgpu::Queue, table: Option<Quad>) {
-        self.chosen = Self::choice(&self.candidates, self.pick_one, table);
+        self.choose_in(queue, table, [0., 0., 1., 1.], 1.);
+    }
+
+    fn choose_in(
+        &mut self,
+        queue: &wgpu::Queue,
+        table: Option<Quad>,
+        [x, y, w, h]: Rect,
+        viewport_aspect: f32,
+    ) {
+        // Choose corners in artwork space so a letterboxed lower display
+        // cannot change player numbers when the device rotates.
+        let projected = table.map(|q| q.map(|[u, v]| [(u - x) / w, (v - y) / h]));
+        self.chosen = Self::choice(&self.candidates, self.pick_one, projected);
+        for rect in self.chosen.iter_mut().flatten() {
+            let [u, v, width, height] = *rect;
+            *rect = [x + u * w, y + v * h, width * w, height * h];
+            if self.pick_one {
+                *rect = vpw_table::backdrop::contain(*rect, viewport_aspect, 4.);
+            }
+        }
         log::debug!(
             "score windows: table at {table:?}, {} candidates, chosen {:?}",
             self.candidates.len(),

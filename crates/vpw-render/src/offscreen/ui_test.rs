@@ -24,7 +24,8 @@ fn pause_panel_matches_logical_focus_on_a_scaled_texture() {
         let pixels = target.read_back();
         for (index, button) in menu.controls(size).iter().enumerate() {
             let center = button.bounds.origin + button.bounds.size * 0.5;
-            let sample = center + Vec2::new(110.0, 0.0);
+            // Sample the top inset, clear of mode badges and label glyphs.
+            let sample = Vec2::new(center.x, button.bounds.origin.y + 5.);
             let offset = 4 * ((sample.y * 2.0) as usize * 1024 + (sample.x * 2.0) as usize);
             let [red, green, blue, alpha] = pixels[offset..offset + 4] else {
                 unreachable!()

@@ -59,7 +59,13 @@ test('import a real table and its ROM, start the machine and play', async ({ pag
   };
   await expect(panel).toHaveCount(0);
   await toggle();
-  await expect(panel).toContainText(/Hz physics 10\.[89]/);
+  await expect(panel).toHaveText(/^\d+ FPS$/);
+  await toggle();
+  await expect(panel).toContainText('1% low');
+  await expect(panel).not.toContainText('WASM');
+  await toggle();
+  await expect(panel).toContainText(/Physics VP 10\.[89]/);
+  await expect(panel).toContainText(/WASM \d+ MiB/);
   await expect.poll(async () => (await read()).renderMs).toBeGreaterThan(0);
   const sample = await read();
   expect(sample.sceneWidth).toBeGreaterThan(0);

@@ -64,6 +64,9 @@ test('live graphics settings resize the scene and keep the F-14 ROM running', as
   await button(page, 'Graphics').click();
   await button(page, 'Low').click();
   await button(page, 'Back to settings').click();
+  await button(page, 'View').click();
+  await button(page, 'Camera FRONT').click();
+  await expect(button(page, 'Camera CABINET')).toBeVisible();
   await button(page, 'Back to the menu').click();
   await page.getByRole('button', { name: /^Content/i }).click();
   await page.locator('input[type=file]').setInputFiles(resolve(library!, table!));
@@ -84,6 +87,25 @@ test('live graphics settings resize the scene and keep the F-14 ROM running', as
     return current;
   });
   expect(await bakeStep()).toBe('idle');
+  const camera = () => page.evaluate(async () => (await import('/src/lib/player.ts')).cameraView());
+  await expect.poll(camera).toBe('cabinet');
+  await pause.click();
+  await button(page, 'Full screen').click();
+  await expect(button(page, 'Exit full screen')).toBeVisible();
+  expect(await page.evaluate(() => document.fullscreenElement === document.documentElement)).toBe(true);
+  await button(page, 'Exit full screen').click();
+  await expect(button(page, 'Full screen')).toBeVisible();
+  await button(page, 'Graphics').click();
+  await button(page, 'Flat renderer').click();
+  await button(page, 'Back to pause').click();
+  await button(page, 'Camera CABINET').click();
+  await expect(button(page, 'Camera OVERHEAD')).toBeVisible();
+  await expect.poll(camera).toBe('overhead');
+  await button(page, 'Resume').click();
+  await pause.waitFor();
+  await page.keyboard.press('c');
+  await expect.poll(camera).toBe('front');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('vpw.settings')!).camera)).toBe('front');
   for (const [preset, scale] of [['Low', 0.7], ['Medium', 0.85], ['High', 1]] as const) {
     await pause.click();
     await button(page, 'Graphics').click();

@@ -4,16 +4,32 @@ use vpw_math::Vec2;
 
 pub(super) fn pause(p: &mut Page, m: &Model) {
     let mut menu = PauseMenu::new(&m.title, m.monitor);
+    menu.camera = m.settings["camera"]
+        .as_str()
+        .unwrap_or("front")
+        .to_uppercase();
+    menu.fullscreen = m.fullscreen;
     let size = p.frame.size;
-    for (control, id) in menu
-        .controls(size)
-        .into_iter()
-        .zip(["resume", "monitor", "graphics", "quit"])
-    {
+    for control in menu.controls(size) {
+        use crate::PauseAction::*;
+        let id = match control.action {
+            Resume => "resume",
+            Monitor => "monitor",
+            Graphics => "graphics",
+            Camera => "set:camera",
+            Fullscreen => "fullscreen",
+            Quit => "quit",
+        };
         if p.focus == id {
             menu.handle(size, Input::Focus(control.action));
         }
-        p.node(id, control.label, "button", control.bounds).checked = control.checked;
+        let node = p.node(id, control.label, "button", control.bounds);
+        node.checked = control.checked;
+        if id == "monitor" {
+            node.value = Some(format!("{} {}", control.label, m.monitor.label()));
+        } else if control.action == Camera {
+            node.value = Some(format!("Camera {}", menu.camera));
+        }
     }
     p.frame = menu.paint(size);
     p.frame.scene = scene_interval(size, m);
@@ -72,7 +88,12 @@ pub(super) fn live(p: &mut Page, m: &Model) {
             .images
             .push(("@score".into(), Rect::new(x, y, w, h)));
     }
-    let pause_x = if left { width - 60. } else { 12. };
+    let mut pause_x = if left { width - 60. } else { 12. };
+    if let Some(score) = score_bounds(p, m)
+        && overlaps(score, Rect::new(pause_x, top + 10., 48., 44.))
+    {
+        pause_x = width - pause_x - 48.;
+    }
     let pause = Rect::new(pause_x, top + 10., 48., 44.);
     widgets::plate(&mut p.frame, pause, 7., [12, 12, 35, 225]);
     for x in [16., 26.] {
@@ -113,58 +134,6 @@ pub(super) fn live(p: &mut Page, m: &Model) {
         p.frame.label("V", knob, 18. * s, NIGHT);
         p.node("plunger", "Plunger: pull down and release", "plunger", rod);
     }
-    if m.monitor {
-        let value = |k: &str| m.stats[k].as_f64().unwrap_or_default();
-        let timing = |field: &str| {
-            m.stats[field]
-                .as_f64()
-                .map_or_else(|| "--".to_owned(), |v| format!("{v:.2}"))
-        };
-        let rows = [
-            format!(
-                "{:.0} FPS  /  {:.0} Hz physics {}",
-                value("fps"),
-                value("tps"),
-                m.stats["physicsProfile"].as_str().unwrap_or("")
-            ),
-            format!(
-                "CPU {:.2} ms   GPU {} ms",
-                value("stepMs") + value("syncMs"),
-                timing("gpuMs")
-            ),
-            format!(
-                "Submit {:.2} ms   {}x{}  x{}",
-                value("renderMs"),
-                value("sceneWidth"),
-                value("sceneHeight"),
-                value("msaa")
-            ),
-            format!(
-                "Scene {}   Mirror {}   Post {}",
-                timing("gpuSceneMs"),
-                timing("gpuReflectionMs"),
-                timing("gpuPostMs")
-            ),
-            format!(
-                "Lights {}   Mirror reuse {}",
-                value("lightsReused"),
-                value("reflectionReused")
-            ),
-        ];
-        let width = (width - 24.).min(322.);
-        let bounds = Rect::new(12., top + 96., width, 118.);
-        widgets::plate(&mut p.frame, bounds, 8., [6, 10, 28, 228]);
-        for (i, line) in rows.iter().enumerate() {
-            p.frame.line(
-                line,
-                Rect::new(23., bounds.origin.y + 5. + i as f32 * 21., width - 20., 21.),
-                12.,
-                if i == 0 { ICE } else { PAPER },
-            );
-        }
-        p.node("stats", "Performance monitor", "monitor", bounds)
-            .value = Some(rows.join(" "));
-    }
     let message = if m.stats["tilt"] == true {
         "TILT"
     } else if m.stats["romRunning"] == false && m.stats["needsRom"] == true {
@@ -172,6 +141,7 @@ pub(super) fn live(p: &mut Page, m: &Model) {
     } else {
         &m.notice
     };
+    super::monitor::draw(p, m, top, bottom, pause, !message.is_empty());
     if !message.is_empty() {
         let b = Rect::new(68., top + 61., width - 136., 29.);
         widgets::plate(&mut p.frame, b, 5., NIGHT);
@@ -185,6 +155,30 @@ pub(super) fn live(p: &mut Page, m: &Model) {
             false,
         );
     }
+}
+
+pub(super) fn overlaps(a: Rect, b: Rect) -> bool {
+    a.origin.cmplt(b.origin + b.size).all() && b.origin.cmplt(a.origin + a.size).all()
+}
+
+pub(super) fn score_bounds(p: &Page, m: &Model) -> Option<Rect> {
+    if let Some([x, y, w, h]) = p.score {
+        return Some(Rect::new(x, y, w, h));
+    }
+    let rect = &m.stats["backboxRect"];
+    let size = p.frame.size;
+    let w = rect[2].as_f64()? as f32;
+    // A projected 3D head includes the entire cabinet. Only reserve
+    // individual score windows here.
+    if w > 0.6 {
+        return None;
+    }
+    Some(Rect::new(
+        rect[0].as_f64()? as f32 * size.x,
+        rect[1].as_f64()? as f32 * size.y,
+        w * size.x,
+        rect[3].as_f64()? as f32 * size.y,
+    ))
 }
 
 pub(super) fn loading(p: &mut Page, m: &Model) {

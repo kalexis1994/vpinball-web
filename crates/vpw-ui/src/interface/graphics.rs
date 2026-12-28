@@ -32,7 +32,7 @@ pub(super) fn draw(p: &mut Page, m: &Model, page: usize, paused: bool) {
         }
     }
     let note = if flat {
-        "CUSTOM  /  Flat mode locks the camera"
+        "CUSTOM  /  View changes rebuild flat mode"
     } else if custom && graphics.adaptive && graphics.reflections {
         "CUSTOM  /  Auto resolution and reflections"
     } else if custom && graphics.adaptive {

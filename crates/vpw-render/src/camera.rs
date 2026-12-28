@@ -395,6 +395,19 @@ impl Camera {
         occupied: &[Vec3],
         authored: vpw_table::geometry::AuthoredView,
     ) -> Self {
+        Self::for_game(view, playfield, aspect, occupied, authored, None)
+    }
+
+    /// On a tall front viewport the glass can share the vertical space with
+    /// the playfield. Fit the four head corners without including the room.
+    pub fn for_game(
+        view: View,
+        playfield: (Vec3, Vec3),
+        aspect: f32,
+        occupied: &[Vec3],
+        authored: vpw_table::geometry::AuthoredView,
+        head: Option<vpw_table::backbox::Backbox>,
+    ) -> Self {
         let (min, max) = playfield;
         // VP's legacy rotation starts facing straight down (ViewSetup.cpp).
         // Camera::eye measures elevation from the plane. Keep the presets
@@ -416,6 +429,12 @@ impl Camera {
             }
         };
         let mut points = box_corners(min, max).to_vec();
+        if view == View::Front
+            && aspect <= 0.6
+            && let Some(head) = head
+        {
+            points.extend(head.corners());
+        }
         // Include ramps at their real positions. Distant walls, room ceilings
         // and parts below the floor must never drive the zoom.
         points.extend(occupied.iter().copied().filter(|p| {

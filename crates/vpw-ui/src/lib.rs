@@ -4,6 +4,7 @@ mod input;
 pub mod interface;
 mod paint;
 mod pause;
+pub mod telemetry;
 pub mod theme;
 pub mod widgets;
 

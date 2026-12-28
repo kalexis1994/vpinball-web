@@ -107,15 +107,33 @@ pub fn interface_thumbnail(key: &str, bytes: &[u8]) {
 
 #[wasm_bindgen(js_name=interfaceEvent)]
 pub fn interface_event(kind: &str, json: &str) -> Result<String, JsValue> {
-    let data = serde_json::from_str(json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let mut data: serde_json::Value =
+        serde_json::from_str(json).map_err(|e| JsValue::from_str(&e.to_string()))?;
     with_player(|player| {
         let previous = player.interface.state.screen;
+        if kind == "stats"
+            && player.interface.state.model.monitor == vpw_ui::telemetry::MonitorMode::Full
+        {
+            // Linear memory capacity of the player instance, excluding other workers and VRAM.
+            data["wasmMiB"] = serde_json::json!(core::arch::wasm32::memory_size(0) as f64 / 16.);
+        }
         if kind == "init" {
             player.interface.state.model.occlusion_unavailable =
                 !player.renderer.supports_ambient_occlusion();
         }
         let previous_flat = player.interface.state.model.settings["flat"].as_bool();
+        let previous_camera = player.interface.state.model.settings["camera"]
+            .as_str()
+            .and_then(super::view_from_name);
         let response = player.interface.dispatch(kind, data)?;
+        if let Some(view) = player.interface.state.model.settings["camera"]
+            .as_str()
+            .and_then(super::view_from_name)
+            && (kind == "game" || Some(view) != previous_camera)
+        {
+            player.renderer.set_view(view);
+            player.interface.rebuild = true;
+        }
         let flat = player.interface.state.model.settings["flat"].as_bool();
         let flat_changed = flat != previous_flat && matches!(previous, Screen::Graphics { .. });
         if flat_changed {
@@ -147,6 +165,8 @@ pub fn interface_event(kind: &str, json: &str) -> Result<String, JsValue> {
         }
         let paused = player.interface.state.screen != Screen::Game;
         if player.paused && !paused {
+            player.stats.interrupt();
+            player.renderer.take_reflection_stats();
             player.last_ms = clock_ms();
             player.finished_ms = player.last_ms;
         }

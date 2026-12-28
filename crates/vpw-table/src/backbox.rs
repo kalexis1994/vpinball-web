@@ -213,7 +213,7 @@ impl Backbox {
     /// The same head shaped to a picture: as wide as before, as tall as the
     /// picture's proportions make it, standing on the same rise.
     pub fn with_aspect(mut self, width_over_height: f32) -> Self {
-        if width_over_height > 0.1 {
+        if width_over_height.is_finite() && width_over_height > 0.1 {
             let height = self.width / width_over_height;
             let rise = self.center.z - self.height * 0.5;
             self.center.z = rise + height * 0.5;
@@ -229,7 +229,12 @@ impl Backbox {
     /// into it. Keeping them apart also means the head can carry artwork later
     /// without the display having to share a texture with it.
     pub fn display_mesh(&self) -> Mesh {
-        self.window_mesh(DISPLAY_AREA, DISPLAY_IMAGE)
+        let rect = crate::backdrop::contain(
+            DISPLAY_AREA,
+            self.width / self.height,
+            DISPLAY_PIXELS.0 as f32 / DISPLAY_PIXELS.1 as f32,
+        );
+        self.window_mesh(rect, DISPLAY_IMAGE)
     }
 
     /// A window on the face of the head, at `area` — `[left, top, width,
@@ -393,6 +398,17 @@ mod tests {
         });
         assert!(wide.width > standard.width);
         assert!(wide.height > standard.height);
+    }
+
+    #[test]
+    fn the_score_panel_keeps_square_pixels_on_tall_and_wide_glass() {
+        for ratio in [0.75, 1.25, 16. / 9., 2.4] {
+            let head = Backbox::for_playfield(playfield()).with_aspect(ratio);
+            let mesh = head.display_mesh();
+            let at = |i: usize| Vec3::from(mesh.vertices[i].pos);
+            let aspect = at(0).distance(at(1)) / at(1).distance(at(2));
+            assert!((aspect - 4.).abs() < 0.001);
+        }
     }
 
     #[test]

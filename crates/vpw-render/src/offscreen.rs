@@ -32,7 +32,7 @@ pub struct Offscreen {
     pub dynamic: Option<DynamicParts>,
     /// The table's own backdrop picture, if it named one. See
     /// `crate::pass::draw_full`.
-    pub backdrop: Option<wgpu::BindGroup>,
+    pub backdrop: Option<crate::overlay::Backdrop>,
     /// The score on the backdrop. See [`crate::overlay`].
     pub overlay: Option<crate::overlay::ScoreOverlay>,
     /// The playfield's corners, for working out where it lands on screen.
@@ -478,9 +478,11 @@ impl Offscreen {
         let aspect = self.width as f32 / self.height as f32;
         // Which of the backdrop's windows the score can use, from where the
         // playfield lands with this camera.
-        if let (Some(o), Some((lo, hi))) = (&mut self.overlay, self.playfield) {
+        if let (Some(glass), Some(o), Some((lo, hi))) =
+            (&mut self.backdrop, &mut self.overlay, self.playfield)
+        {
             let table = crate::camera::screen_quad(camera.view_projection(aspect), lo, hi);
-            o.choose(&self.queue, table);
+            glass.layout(&self.queue, aspect, o, table);
         }
         let gi = self.lights.gi_sources(crate::scene::MAX_GI_BULBS);
         self.post.set_occlusion(
@@ -554,7 +556,7 @@ impl Offscreen {
                 self.dynamic.as_ref(),
                 Some(&self.lights),
                 Some(&self.flashers),
-                self.backdrop.as_ref(),
+                self.backdrop.as_ref().map(|glass| &glass.binding),
                 self.overlay.as_ref(),
                 &filter,
             );

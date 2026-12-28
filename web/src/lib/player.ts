@@ -631,12 +631,6 @@ export async function stopTable(): Promise<void> {
   runningSet = null;
 }
 
-/** The next view round, for a key that cycles rather than choosing. */
-export function nextCameraView(from: CameraView): CameraView {
-  const i = CAMERA_VIEWS.indexOf(from);
-  return CAMERA_VIEWS[(i + 1) % CAMERA_VIEWS.length];
-}
-
 
 /** Where the playfield is on screen: `[left, top, width, height]`, in
  * fractions of the canvas, or `null` when there is no table. What the score

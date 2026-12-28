@@ -40,7 +40,7 @@ pub struct TableRenderer {
     /// named none, or named one that would not decode — and then the frame is
     /// cleared to a colour instead, the way the original falls back
     /// (`Renderer.cpp:921`).
-    backdrop: Option<wgpu::BindGroup>,
+    backdrop: Option<crate::overlay::Backdrop>,
     /// The environment the table asked for, kept aside while a room of the
     /// player's choosing stands in for it. See [`Self::set_environment`].
     table_env: Option<crate::env::EnvMap>,
@@ -196,7 +196,6 @@ impl TableRenderer {
     }
 
     /// Whether the flat engine is asked for at all — baking or drawing.
-    /// The camera answers to this: a photograph has no camera to move.
     pub fn flat_enabled(&self) -> bool {
         self.flat_on
     }
@@ -317,6 +316,11 @@ impl TableRenderer {
                 .as_ref()
                 .and_then(|o| o.rects().into_iter().flatten().next());
         }
+        // An authored cabinet can have speakers and a blank panel but no
+        // surface receiving the ROM's score. Keep the HUD in that case.
+        if !self.built_head && !self.flashers.draws_dmd() {
+            return None;
+        }
         let (_, head) = self.framing?;
         let (w, h) = self.gpu.size();
         let vp = self.camera.view_projection(w as f32 / h as f32);
@@ -337,6 +341,9 @@ impl TableRenderer {
             max_x = max_x.max(x);
             min_y = min_y.min(y);
             max_y = max_y.max(y);
+        }
+        if max_x <= 0. || max_y <= 0. || min_x >= 1. || min_y >= 1. {
+            return None;
         }
         Some([min_x, min_y, max_x - min_x, max_y - min_y])
     }
@@ -422,12 +429,7 @@ impl TableRenderer {
         if self.view == view {
             return;
         }
-        // The flat world is a photograph taken from one place; there is no
-        // other camera to move to, so the switch waits until the mode is off.
-        if self.flat_on {
-            log::trace!("the flat engine holds the camera; view change ignored");
-            return;
-        }
+        // Reframing invalidates the flat bake so the saved view always wins.
         self.view = view;
         self.reframe();
     }
@@ -440,33 +442,33 @@ impl TableRenderer {
     fn reframe(&mut self) {
         // A camera that moved makes every photograph a lie.
         self.invalidate_flat();
-        if let Some((table, _)) = self.framing {
+        if let Some((table, head)) = self.framing {
             let (width, height) = self.gpu.size();
             let authored = match self.view {
                 crate::camera::View::Cabinet => self.cabinet,
                 _ => self.authored,
             };
-            self.camera = Camera::for_playfield(
+            self.camera = Camera::for_game(
                 self.view,
                 (table.min, table.max),
                 width as f32 / height.max(1) as f32,
                 &self.occupied,
                 authored.unwrap_or_default(),
+                // A custom 3D cabinet needs room for its glass too. Its
+                // nominal head bounds exclude unrelated room geometry.
+                (!self.backdrop_hides_head(self.view)).then_some(head),
             );
         }
-        // And moves the table on the screen, which is what decides which of
-        // the backdrop's windows the score can use. See
-        // [`crate::overlay::ScoreOverlay::choose`].
+        let (w, h) = self.gpu.size();
+        self.layout_backdrop(w as f32 / h.max(1) as f32);
+    }
+
+    fn layout_backdrop(&mut self, aspect: f32) {
         let table = self.framing.and_then(|(table, _)| {
-            let (w, h) = self.gpu.size();
-            crate::camera::screen_quad(
-                self.camera.view_projection(w as f32 / h as f32),
-                table.min,
-                table.max,
-            )
+            crate::camera::screen_quad(self.camera.view_projection(aspect), table.min, table.max)
         });
-        if let Some(o) = &mut self.overlay {
-            o.choose(&self.gpu.queue, table);
+        if let (Some(glass), Some(o)) = (&mut self.backdrop, &mut self.overlay) {
+            glass.layout(&self.gpu.queue, aspect, o, table);
         }
     }
 
@@ -632,6 +634,10 @@ impl TableRenderer {
         }
 
         let pf = scene.playfield;
+        let mut head = vpw_table::backbox::Backbox::for_playfield(pf);
+        if let Some(art) = scene.image(vpw_table::backglass::BACKGLASS_IMAGE) {
+            head = head.with_aspect(art.width as f32 / art.height.max(1) as f32);
+        }
         // The sheet itself, flat, and separately the corners of everything
         // standing on it.
         //
@@ -647,7 +653,7 @@ impl TableRenderer {
                 min: Vec3::new(pf.min.x, pf.min.y, 0.0),
                 max: Vec3::new(pf.max.x, pf.max.y, 0.0),
             },
-            vpw_table::backbox::Backbox::for_playfield(pf),
+            head,
         ));
         self.backdrop = crate::backdrop_with_images(
             &self.gpu.device,
@@ -1148,6 +1154,13 @@ impl TableRenderer {
         let (sw, sh) = self.gpu.size();
         let viewport = self.scene_viewport(ui);
         let aspect = sw as f32 / viewport.map_or(sh as f32, |v| v[3]);
+        if self
+            .backdrop
+            .as_ref()
+            .is_some_and(|b| b.viewport_aspect != aspect)
+        {
+            self.layout_backdrop(aspect);
+        }
         let (w, h) = self.post.scene_size();
 
         let Some(scene) = &self.scene else {
@@ -1274,6 +1287,10 @@ impl TableRenderer {
             self.reflection_cache.stats.light_passes_reused += 1;
         }
         let mut reflected = false;
+        // Overhead uses the dedicated score dock. Drawing the desktop windows
+        // as well would leave a second score underneath the pause button.
+        let desktop = self.view == crate::camera::View::Front;
+        let overlay = self.overlay.as_ref().filter(|_| desktop);
         if let Some(flat) = self.flat.as_ref().filter(|f| self.flat_on && f.ready()) {
             flat.draw(
                 &self.gpu.queue,
@@ -1285,7 +1302,7 @@ impl TableRenderer {
                 &self.lights,
                 Some(&self.flashers),
                 head,
-                if room { None } else { self.overlay.as_ref() },
+                overlay,
             );
         } else {
             // The probe is a whole extra pass over the scene, so it is not drawn
@@ -1319,12 +1336,11 @@ impl TableRenderer {
                 self.dynamic.as_ref(),
                 Some(&self.lights),
                 Some(&self.flashers),
-                // The table's picture only where a flat one belongs: looking at
-                // the playfield. In the cabinet view you are standing in a room,
-                // and this port models one — a photograph pasted across the back
-                // of it would be a wall with no floor.
-                if room { None } else { self.backdrop.as_ref() },
-                if room { None } else { self.overlay.as_ref() },
+                self.backdrop
+                    .as_ref()
+                    .filter(|_| desktop)
+                    .map(|glass| &glass.binding),
+                overlay,
                 move |b| (head || !b.backbox) && (room || !b.scenery),
             );
         }

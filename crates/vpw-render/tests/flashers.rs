@@ -414,6 +414,24 @@ fn the_script_can_move_a_flasher() {
 }
 
 #[test]
+fn a_hidden_cabinet_display_does_not_suppress_the_score_overlay() {
+    let Some(mut held) = gpu() else { return };
+    let gpu = &mut *held;
+    let mut panel = rectangle(-300.0, -75.0, 300.0, 75.0);
+    panel.render_mode = Some(RenderMode::DMD);
+    panel.modulate_vs_add = 1.0;
+    let scene = with_flasher(&panel);
+    gpu.upload_flashers(&scene);
+    assert!(gpu.flashers.draws_dmd());
+    let mut state = scene.flashers[0].state.clone();
+    state.visible = false;
+    gpu.flashers
+        .set_state(&gpu.device, &gpu.queue, 0, &state, 1.0);
+    assert!(gpu.flashers.shows_dmd());
+    assert!(!gpu.flashers.draws_dmd());
+}
+
+#[test]
 fn a_display_flasher_shows_the_dots_it_was_given() {
     let Some(mut held) = gpu() else { return };
     let gpu = &mut *held;

@@ -8,6 +8,7 @@ mod home;
 mod hud;
 mod library;
 mod model;
+mod monitor;
 mod motion;
 mod page;
 mod runtime;
@@ -216,9 +217,11 @@ impl Interface {
             }
             "pause" => self.show(Pause),
             "resume" => self.show(Game),
+            "fullscreen" if self.screen == Pause => return json!(["fullscreen"]),
             "monitor" => {
-                self.model.monitor = !self.model.monitor;
-                return json!(["monitor", self.model.monitor]);
+                self.model.monitor = self.model.monitor.next();
+                self.model.settings["monitorMode"] = json!(self.model.monitor);
+                return json!(["settings", self.model.settings]);
             }
             "quit" => {
                 self.show(Loading);
