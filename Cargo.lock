@@ -2038,6 +2038,7 @@ dependencies = [
  "pollster",
  "serde_json",
  "vpin",
+ "vpw-at91",
  "vpw-audio",
  "vpw-gts80",
  "vpw-math",

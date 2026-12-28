@@ -93,6 +93,9 @@ const REGISTERS: usize = 0x50;
 pub const SWITCH_COLUMNS: usize = 8;
 
 pub struct Asic {
+    wpc95: bool,
+    controller: Option<crate::switch_controller::SwitchController>,
+    dcs_second_reply: bool,
     /// The registers exactly as they were written.
     data: [u8; REGISTERS],
 
@@ -143,6 +146,9 @@ impl Asic {
         data[r::FLIPPERS] = 0xff; // active-low coils
         Self {
             data,
+            wpc95: false,
+            controller: None,
+            dcs_second_reply: false,
             switches: [0; SWITCH_COLUMNS],
             coin_door: 0,
             inverted: [0; 8],
@@ -164,11 +170,36 @@ impl Asic {
         }
     }
 
+    pub fn configure(&mut self, game: &crate::games::Game) {
+        self.wpc95 = game.board == crate::games::Board::Wpc95;
+        self.controller = game
+            .serial
+            .map(crate::switch_controller::SwitchController::new);
+    }
+
+    pub fn is_wpc95(&self) -> bool {
+        self.wpc95
+    }
+    pub(crate) fn nvram_size(&self) -> usize {
+        if self.controller.is_some() {
+            0x3000
+        } else {
+            0x2000
+        }
+    }
+
     pub fn reset(&mut self) {
         let (switches, coin_door, dips) = (self.switches, self.coin_door, self.dip_switches);
         let wiring = (self.inverted, self.flipper_matrix);
         let flippers = self.flipper_switches;
+        let controller = self.controller.take();
+        let wpc95 = self.wpc95;
         *self = Self::new();
+        self.controller = controller;
+        self.wpc95 = wpc95;
+        if let Some(controller) = self.controller.as_mut() {
+            controller.reset();
+        }
         self.flipper_switches = flippers;
         (self.inverted, self.flipper_matrix) = wiring;
         self.switches = switches;
@@ -184,15 +215,24 @@ impl Asic {
         }
         match reg {
             // The flipper switches arrive inverted: a zero means pressed.
-            r::FLIPPERS | r::FLIPPERSW95 => !self.flipper_switches,
+            r::FLIPPERS if !self.wpc95 => !self.flipper_switches,
+            r::FLIPPERSW95 if self.wpc95 => !self.flipper_switches,
             r::SWCOINDOOR => self.coin_door,
-            r::SWROWREAD => self.switch_rows(self.data[r::SWCOLSELECT]),
+            r::SWROWREAD => match self.controller.as_mut() {
+                Some(controller) => controller.read(&self.switches, &self.inverted),
+                None => self.switch_rows(self.data[r::SWCOLSELECT]),
+            },
             r::DIPSWITCH => self.dip_switches,
             // WPCS without an audio CPU (PinMAME wmssnd.c, wpcsoff_*).
             // The reply latch and the command latch are independent.
+            r::SND_CTRL if self.controller.is_some() => u8::from(self.sound_ready) << 7,
             r::SND_CTRL => u8::from(self.sound_ready),
             r::SND_DATA => {
                 self.sound_ready = false;
+                if self.dcs_second_reply {
+                    self.dcs_second_reply = false;
+                    self.sound_cycles_left = crate::CPU_CLOCK_HZ / 125;
+                }
                 self.sound_reply
             }
 
@@ -246,11 +286,20 @@ impl Asic {
             r::SOLENOID2 => self.set_solenoid_group(0, value),
             r::SOLENOID3 => self.set_solenoid_group(16, value),
             r::SOLENOID4 => self.set_solenoid_group(8, value),
+            r::SWCOLSELECT => {
+                if let Some(controller) = self.controller.as_mut() {
+                    controller.write(value);
+                }
+            }
             r::SND_CTRL => {
                 self.sound_ready = false;
+                self.sound_reply = 0;
+                self.dcs_second_reply = false;
                 self.sound_cycles_left = crate::CPU_CLOCK_HZ;
             }
-            r::SND_DATA if value == 0x5f => self.sound_cycles_left = crate::CPU_CLOCK_HZ / 100,
+            r::SND_DATA if self.controller.is_none() && value == 0x5f => {
+                self.sound_cycles_left = crate::CPU_CLOCK_HZ / 100
+            }
 
             r::ZC_IRQ_ACK => {
                 // Bit 7 acknowledges the periodic interrupt.
@@ -299,7 +348,9 @@ impl Asic {
         if self.sound_cycles_left != 0 {
             self.sound_cycles_left = self.sound_cycles_left.saturating_sub(cycles);
             if self.sound_cycles_left == 0 {
-                self.sound_reply = 1;
+                // The silent DCS board sends two boot bytes (wmssnd.c).
+                self.dcs_second_reply = self.controller.is_some() && self.sound_reply == 0;
+                self.sound_reply = if self.dcs_second_reply { 0x79 } else { 1 };
                 self.sound_ready = true;
             }
         }
@@ -350,11 +401,19 @@ impl Asic {
             45..=48 if self.flipper_matrix.is_some() => {
                 self.solenoid_fired(31) && self.switch_closed(if number < 47 { 112 } else { 114 })
             }
-            45..=48 => !self.data[r::FLIPPERS] & (1 << (number - 45)) != 0,
+            45..=48 => self.flipper_coils() & (1 << (number - 45)) != 0,
             33..=36 if self.flipper_matrix.is_none() => {
-                !self.data[r::FLIPPERS] & (1 << (number - 29)) != 0
+                self.flipper_coils() & (1 << (number - 29)) != 0
             }
             _ => false,
+        }
+    }
+
+    fn flipper_coils(&self) -> u8 {
+        if self.wpc95 {
+            self.data[r::FLIPPERCOIL95]
+        } else {
+            !self.data[r::FLIPPERS]
         }
     }
 

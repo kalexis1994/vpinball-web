@@ -1,7 +1,7 @@
 """Run independent seeded VPX/ROM sessions at full CPU speed, without a display.
 
-On x64 Windows, set VPW_PINMAME_DLL to the absolute path of a trusted
-libpinmame build for WPC-S, WPC-95 and SAM. See tools/autoplay.md.
+All supported sets use Rust by default. On x64 Windows VPW_PINMAME_DLL
+selects the optional PinMAME reference for comparisons. See tools/autoplay.md.
 """
 
 import argparse

@@ -391,6 +391,72 @@ fn simulated_time_advances_at_2_mhz() {
 }
 
 #[test]
+fn later_boards_route_the_matrix_through_the_switch_controller() {
+    for set in ["tom_14hb", "afm_113b", "mm_109b"] {
+        let game = vpw_wpc::games::find(set).unwrap();
+        let mut wpc = Wpc::new();
+        wpc.bus.asic.configure(&game);
+        wpc.bus.asic.set_normally_closed(32);
+        wpc.reset();
+        assert_eq!(wpc.bus.nvram().len(), 0x3000);
+        let asic = &mut wpc.bus.asic;
+        asic.write(r::SWCOLSELECT, 0x18);
+        assert_eq!(asic.read(r::SWROWREAD), 2);
+        asic.set_switch(32, true);
+        assert_eq!(asic.read(r::SWROWREAD), 0);
+        asic.set_switch(13, true);
+        asic.write(r::SWCOLSELECT, 0x16);
+        assert_eq!(asic.read(r::SWROWREAD), 4);
+        asic.write(r::SWCOLSELECT, 0x0d);
+        assert_eq!(asic.read(r::SWROWREAD), 31);
+        asic.write(r::SWCOLSELECT, 0x20);
+        asic.reset();
+        asic.write(r::SWCOLSELECT, 0x16);
+        assert_eq!(asic.read(r::SWROWREAD), 4);
+    }
+}
+
+#[test]
+fn wpc95_windows_share_dmd_pages_and_leave_legacy_ram_alone() {
+    let mut bus = WpcBus::new();
+    bus.write(0x3001, 99);
+    bus.asic
+        .configure(&vpw_wpc::games::find("mm_109b").unwrap());
+    for (index, register) in [0x3fb9, 0x3fb8, 0x3fbb, 0x3fba].into_iter().enumerate() {
+        let slot = 0x3001 + index as u16 * 512;
+        bus.write(register, 0x10 + index as u8);
+        bus.write(slot, index as u8 + 17);
+        bus.write(0x3fbe, index as u8);
+        assert_eq!(bus.read(0x3801), index as u8 + 17);
+        bus.write(0x3801, index as u8 + 30);
+        assert_eq!(bus.read(slot), index as u8 + 30);
+    }
+    bus.asic.write(r::FLIPPERCOIL95, 0x81);
+    assert!(bus.asic.solenoid_fired(45));
+    assert!(bus.asic.solenoid_fired(36));
+    assert!(!bus.asic.solenoid_fired(46));
+    bus.asic.configure(&vpw_wpc::games::find("t2_l8").unwrap());
+    assert_eq!(bus.read(0x3001), 99);
+    assert_eq!(bus.nvram().len(), 0x2000);
+}
+
+#[test]
+fn dcs_boot_replies_wait_for_the_first_byte_to_be_read() {
+    let mut board = machine(0x8_0000);
+    board
+        .bus
+        .asic
+        .configure(&vpw_wpc::games::find("tom_14hb").unwrap());
+    board.reset();
+    board.run_cycles(2_100_000);
+    assert_eq!(board.bus.asic.read(r::SND_CTRL), 0x80);
+    assert_eq!(board.bus.asic.read(r::SND_DATA), 0x79);
+    assert_eq!(board.bus.asic.read(r::SND_CTRL), 0);
+    board.run_cycles(16_100);
+    assert_eq!(board.bus.asic.read(r::SND_DATA), 1);
+}
+
+#[test]
 fn fliptronics_uses_active_low_switches_and_output_coils() {
     let mut board = Wpc::new();
     board.set_switch(112, true);
@@ -404,6 +470,21 @@ fn fliptronics_uses_active_low_switches_and_output_coils() {
     assert!(!a.solenoid_fired(46));
     assert!(a.switch_closed(112));
     assert!(!a.switch_closed(11));
+}
+
+#[test]
+fn wpc95_reports_the_firmware_flipper_enable_flag_as_game_on() {
+    for (set, address) in [("afm_113b", 0x80), ("mm_109b", 0x81)] {
+        let game = vpw_wpc::games::find(set).unwrap();
+        let mut board = game.boot(&vec![0; 0x100000], Some(&[0; 0x3000])).unwrap();
+        board.bus.asic.write(r::GILAMPS, 0xe0);
+        assert!(!board.bus.solenoid_fired(31));
+        assert_eq!(board.bus.solenoids() >> 28, 3);
+        board.bus.nvram_mut()[address] = 2;
+        board.bus.asic.write(r::GILAMPS, 0);
+        assert!(board.bus.solenoid_fired(31));
+        assert_eq!(board.bus.solenoids() >> 28, 4);
+    }
 }
 
 #[test]

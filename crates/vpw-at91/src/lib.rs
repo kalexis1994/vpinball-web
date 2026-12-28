@@ -1,9 +1,11 @@
-//! An Atmel AT91, which is what makes the noise in a pinball machine from 2003.
+//! Atmel AT91 hardware for Whitestar sound boards and Stern SAM main boards.
 //!
-//! The processor is in [`vpw_arm7`]; this is everything around it. See
-//! [`soc`] for the peripherals and [`board`] for the sound board they sit on.
+//! [`vpw_arm7`] provides the CPU. The two memory maps in [`board`] and [`sam`]
+//! use the same [`peripherals`] register decoder.
 
 pub mod board;
+pub mod peripherals;
+pub mod sam;
 pub mod soc;
 
 pub use board::Sound;

@@ -180,6 +180,7 @@ fn lamp_number(i: usize) -> u8 {
 const GTS80_SELF_TEST: i32 = 7;
 
 enum Hardware {
+    Sam(Box<vpw_at91::sam::Sam>),
     #[cfg(all(windows, target_arch = "x86_64"))]
     Pinmame(Box<pinmame::Board>),
     Wpc(Box<vpw_wpc::Wpc>),
@@ -194,6 +195,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(b) => b.advance(seconds),
+            Self::Sam(b) => b.run_seconds(seconds),
             Self::Wpc(b) => {
                 b.run_seconds(seconds);
             }
@@ -211,6 +213,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(_) => Vec::new(),
+            Self::Sam(_) => Vec::new(),
             Self::Wpc(_) => Vec::new(),
             Self::S11(b) => b.drain_audio(),
             // The Whitestar's sound board is a processor of its own, running
@@ -225,6 +228,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(_) => (false, 0),
+            Self::Sam(_) => (false, 0),
             Self::Wpc(_) => (false, 0),
             // A System 11 makes its own sound on the same board, so there is
             // never a separate one to be missing.
@@ -238,6 +242,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(_) => Vec::new(),
+            Self::Sam(b) => b.nvram().to_vec(),
             Self::Wpc(b) => b.bus.nvram().to_vec(),
             Self::S11(b) => b.cmos().to_vec(),
             Self::Whitestar(b) => b.board.ram().to_vec(),
@@ -249,6 +254,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(b) => b.lamp(number),
+            Self::Sam(b) => b.outputs().lamp(number),
             Self::Wpc(b) => b.lamp_lit(number),
             Self::S11(b) => b.lamp_lit(number),
             Self::Whitestar(b) => b.board.lamps.is_lit(number),
@@ -260,6 +266,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(b) => u8::from(b.lamp(number)) as f32,
+            Self::Sam(b) => u8::from(b.outputs().lamp(number)) as f32,
             Self::Wpc(b) => u8::from(b.lamp_lit(number)) as f32,
             Self::S11(b) => b.board.lamps.level(number),
             // No filament model here yet. System 11's is worth bringing over —
@@ -281,6 +288,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(b) => b.switch(number),
+            Self::Sam(b) => b.switches().closed(number),
             Self::Wpc(b) => u8::try_from(number).is_ok_and(|n| b.bus.asic.switch_closed(n)),
             Self::S11(b) => u8::try_from(number).is_ok_and(|n| b.switch_closed(n)),
             Self::Whitestar(b) => b.board.switches.is_closed(number),
@@ -292,6 +300,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(b) => b.set(number, closed),
+            Self::Sam(b) => b.set_switch(number, closed),
             Self::Wpc(b) => u8::try_from(number).is_ok_and(|n| b.set_switch(n, closed)),
             Self::S11(b) => u8::try_from(number).is_ok_and(|n| b.set_switch(n, closed)),
             Self::Whitestar(b) => b.board.switches.set(number, closed),
@@ -320,6 +329,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(_) => None,
+            Self::Sam(_) => None,
             Self::Wpc(_) => None,
             Self::S11(_) => Door::of(number),
             Self::Whitestar(_) => None,
@@ -334,7 +344,8 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(b) => (1..=32).fold(0, |s, n| s | ((b.coil(n) as u32) << (n - 1))),
-            Self::Wpc(b) => b.bus.asic.solenoids(),
+            Self::Sam(b) => b.outputs().coils,
+            Self::Wpc(b) => b.bus.solenoids(),
             Self::S11(b) => b.solenoids_active(),
             Self::Whitestar(b) => b.board.solenoids.live(),
             Self::Gts80(b) => u32::from(b.mem.io.live),
@@ -345,7 +356,8 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(b) => b.coil(number),
-            Self::Wpc(b) => b.bus.asic.solenoid_fired(number),
+            Self::Sam(b) => b.coil(number),
+            Self::Wpc(b) => b.bus.solenoid_fired(number),
             Self::S11(b) => b.solenoid_fired(number),
             Self::Whitestar(b) => b.board.solenoids.is_on(number),
             Self::Gts80(b) => b.mem.io.solenoid_on(number),
@@ -358,6 +370,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(b) => b.switch(if b.sam { -1 } else { 7 }),
+            Self::Sam(b) => b.switches().closed(-1),
             Self::Wpc(b) => b.bus.asic.switch_closed(7),
             Self::S11(b) => b.board.diagnostic_up,
             // A Whitestar's are switches with numbers, not board inputs of
@@ -372,6 +385,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(b) => b.switch(if b.sam { 0 } else { 8 }),
+            Self::Sam(b) => b.switches().closed(0),
             Self::Wpc(b) => b.bus.asic.switch_closed(8),
             Self::S11(b) => b.board.diagnostic_advance,
             Self::Whitestar(b) => b.board.switches.is_closed(vpw_ws::io::SW_BLACK),
@@ -397,6 +411,9 @@ impl Hardware {
             Self::Pinmame(b) => {
                 b.set(if b.sam { -1 } else { 7 }, closed);
             }
+            Self::Sam(b) => {
+                b.set_switch(-1, closed);
+            }
             Self::Wpc(b) => {
                 b.set_switch(7, closed);
             }
@@ -416,6 +433,9 @@ impl Hardware {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(b) => {
                 b.set(if b.sam { 0 } else { 8 }, closed);
+            }
+            Self::Sam(b) => {
+                b.set_switch(0, closed);
             }
             Self::Wpc(b) => {
                 b.set_switch(8, closed);
@@ -438,6 +458,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(b) => b.gi(),
+            Self::Sam(b) => vec![u8::from(b.outputs().gi) as f32],
             Self::Wpc(b) => (0..5)
                 .map(|i| ((b.bus.asic.register(vpw_wpc::registers::GILAMPS) >> i) & 1) as f32)
                 .collect(),
@@ -454,6 +475,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(b) => Some(b.dmd()),
+            Self::Sam(b) => Some(b.dmd()),
             Self::Wpc(b) => Some(b.bus.dmd.luminance()),
             Self::S11(_) => None,
             // The filtered picture, not the raw pair of bits: a viewer wants
@@ -467,6 +489,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(_) => Vec::new(),
+            Self::Sam(_) => Vec::new(),
             Self::Wpc(_) => Vec::new(),
             Self::S11(b) => b.segments(),
             Self::Gts80(b) => b.segments(),
@@ -554,27 +577,38 @@ impl Machine {
         // error — most Whitestar zips are self-describing, and
         // `vpw_ws::games::detect` reads them by their own shape.
         enum Which {
+            Sam,
             Native(&'static str),
-            Wpc(&'static str, &'static [(u8, u8)]),
+            Wpc(vpw_wpc::games::Game),
             S11(vpw_s11::games::Game),
             Whitestar(vpw_ws::games::Game),
             Detect,
         }
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        let reference = std::env::var_os("VPW_PINMAME_DLL").is_some();
+        #[cfg(not(all(windows, target_arch = "x86_64")))]
+        let reference = false;
         let which = if let Some(game) = vpw_s11::games::find(set) {
             Which::S11(game)
         } else if let Some(game) = vpw_ws::games::find(set) {
             Which::Whitestar(game)
-        } else if set.eq_ignore_ascii_case("t2_l8") {
-            Which::Wpc("t2_l8.rom", &[(3, 0x02)])
-        } else if set.eq_ignore_ascii_case("taf_l7") {
-            Which::Wpc("addam_l7.rom", &[(5, 0x7c), (8, 0x18)])
-        } else if set.eq_ignore_ascii_case("tz_94h") {
-            Which::Wpc("tz_94h.rom", &[(7, 0x3f), (8, 0x7f)])
-        } else if let Some(name) = ["twenty4_150", "tom_14hb", "afm_113b", "mm_109b"]
-            .into_iter()
-            .find(|n| set.eq_ignore_ascii_case(n))
-        {
-            Which::Native(name)
+        } else if let Some(game) = vpw_wpc::games::find(set) {
+            if reference
+                && matches!(
+                    game.board,
+                    vpw_wpc::games::Board::Wpc95 | vpw_wpc::games::Board::Security
+                )
+            {
+                Which::Native(game.set)
+            } else {
+                Which::Wpc(game)
+            }
+        } else if set.eq_ignore_ascii_case("twenty4_150") {
+            if reference {
+                Which::Native("twenty4_150")
+            } else {
+                Which::Sam
+            }
         } else if include_str!("../../vpw-wpc/tests/data/rom_sets.tsv")
             .lines()
             .filter_map(|line| line.split_once('\t'))
@@ -598,6 +632,15 @@ impl Machine {
             (_, Err(e)) => return Err(e),
         };
         match which {
+            Which::Sam => {
+                // Move the 29 MiB flash into the board, including in WASM.
+                let (_, flash) = images
+                    .into_iter()
+                    .find(|(name, _)| name == "24_150a.bin")
+                    .ok_or("24_150a.bin missing from ZIP")?;
+                *self.board.borrow_mut() =
+                    Hardware::Sam(Box::new(vpw_at91::sam::Sam::new(flash, cmos)?));
+            }
             Which::Native(name) => {
                 #[cfg(all(windows, target_arch = "x86_64"))]
                 {
@@ -610,38 +653,10 @@ impl Machine {
                 #[cfg(not(all(windows, target_arch = "x86_64")))]
                 return Err(format!("{name} needs the Windows PinMAME backend"));
             }
-            Which::Wpc(name, inverted) => {
-                let image =
-                    pick(&images, name).ok_or_else(|| format!("{name} missing from ZIP"))?;
-                if image.len() != 0x80000 {
-                    return Err(format!("invalid size for {name}"));
-                }
-                let mut board = vpw_wpc::Wpc::new();
-                board.load_rom(image).map_err(|e| e.to_string())?;
-                if let Some(saved) = cmos {
-                    if saved.len() != board.bus.nvram().len() {
-                        return Err(format!("invalid {set} NVRAM size"));
-                    }
-                    board.bus.nvram_mut().copy_from_slice(saved);
-                } else {
-                    // The first power cycle lets the firmware initialize the battery RAM.
-                    board.bus.nvram_mut().fill(0xff);
-                    board.reset();
-                    board.run_seconds(5.0);
-                }
-                board.reset();
-                // PinMAME core_tGameData uses column 0 for the coin door.
-                for &(col, mask) in inverted {
-                    for bit in 0..8 {
-                        if mask & (1 << bit) != 0 {
-                            board.bus.asic.set_normally_closed(col * 10 + bit + 1);
-                        }
-                    }
-                }
-                if set.eq_ignore_ascii_case("t2_l8") {
-                    board.bus.asic.set_flipper_matrix(12, 11);
-                }
-                *self.board.borrow_mut() = Hardware::Wpc(Box::new(board));
+            Which::Wpc(game) => {
+                let image = pick(&images, game.image)
+                    .ok_or_else(|| format!("{} missing from ZIP", game.image))?;
+                *self.board.borrow_mut() = Hardware::Wpc(game.boot(image, cmos)?);
             }
             Which::S11(game) => {
                 self.load_s11(game, set, &images, cmos)?;
@@ -890,6 +905,7 @@ impl Machine {
             // that reads this cares which board it is talking to.
             #[cfg(all(windows, target_arch = "x86_64"))]
             Hardware::Pinmame(_) => (0, 0),
+            Hardware::Sam(_) => (0, 0),
             Hardware::Wpc(_) | Hardware::Whitestar(_) | Hardware::Gts80(_) => (0, 0),
         }
     }
@@ -924,6 +940,7 @@ impl Machine {
                     })) << r)
                 })
             }),
+            Hardware::Sam(b) => std::array::from_fn(|col| b.outputs().lamps[col]),
             Hardware::Wpc(b) => b.bus.asic.lamp_columns(),
             Hardware::Gts80(b) => {
                 let l = &b.mem.io.lamps;
@@ -939,6 +956,7 @@ impl Machine {
             Hardware::Whitestar(b) => ((b.board.lamps.column() & 0xff) as u8, b.board.lamps.rows()),
             #[cfg(all(windows, target_arch = "x86_64"))]
             Hardware::Pinmame(_) => (0, 0),
+            Hardware::Sam(b) => (b.outputs().lamp_strobe as u8, b.outputs().lamp_rows),
             Hardware::Wpc(b) => (
                 b.bus.asic.register(vpw_wpc::registers::LAMPCOLUMN),
                 b.bus.asic.register(vpw_wpc::registers::LAMPROW),
@@ -1009,6 +1027,7 @@ impl Machine {
             // whose nine coils are two enabled banks and a spare pin.
             #[cfg(all(windows, target_arch = "x86_64"))]
             Hardware::Pinmame(_) => false,
+            Hardware::Sam(_) => false,
             Hardware::Wpc(_) | Hardware::Whitestar(_) | Hardware::Gts80(_) => false,
         }
     }
@@ -1037,7 +1056,8 @@ impl Machine {
             // and on a tilt and takes the flippers with it.
             #[cfg(all(windows, target_arch = "x86_64"))]
             Hardware::Pinmame(b) => b.coil(if b.sam { 33 } else { 31 }),
-            Hardware::Wpc(b) => b.bus.asic.solenoid_fired(31),
+            Hardware::Sam(b) => b.coil(33),
+            Hardware::Wpc(b) => b.bus.solenoid_fired(31),
             Hardware::Gts80(b) => b.mem.io.game_on(),
         }
     }
@@ -1096,6 +1116,7 @@ impl Machine {
             // The dot matrix is a board of its own and is not here yet.
             #[cfg(all(windows, target_arch = "x86_64"))]
             Hardware::Pinmame(_) => (String::new(), String::new()),
+            Hardware::Sam(_) => (String::new(), String::new()),
             Hardware::Wpc(_) | Hardware::Whitestar(_) => (String::new(), String::new()),
             // On a System 80 or 80A, two banks of sixteen: players one and two
             // on top, three and four below, with the ball-and-credit strip a
@@ -1147,6 +1168,7 @@ impl Machine {
             Hardware::Whitestar(b) => b.board.sound_latch,
             #[cfg(all(windows, target_arch = "x86_64"))]
             Hardware::Pinmame(_) => 0,
+            Hardware::Sam(_) => 0,
             Hardware::Wpc(b) => b.bus.asic.register(vpw_wpc::registers::SND_DATA),
             Hardware::Gts80(b) => b.mem.io.sound_command,
         }

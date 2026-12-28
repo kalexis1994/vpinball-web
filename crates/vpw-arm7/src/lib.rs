@@ -114,6 +114,7 @@ mod vectors {
 }
 
 /// An ARM7TDMI.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Cpu {
     /// The sixteen visible registers. `r[15]` is the program counter and holds
     /// the address of the instruction being fetched, **not** what a read of

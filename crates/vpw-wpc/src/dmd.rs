@@ -5,7 +5,7 @@
 //! it were a framebuffer.
 //!
 //! The CPU does not see the display's 8 KB of memory all at once: it sees them
-//! **through two 512-byte windows**, and picks which page shows up in each one.
+//! through two 512-byte windows (six on WPC-95), each with its own page.
 //! With 16 pages that is enough to build one frame while another one is being
 //! shown, which is how the game gets flicker-free animation.
 
@@ -23,6 +23,7 @@ const DMD_RAM: usize = DMD_PAGE_SIZE * DMD_PAGES;
 const WINDOW: usize = 0x200;
 
 pub struct Dmd {
+    extended_pages: [usize; 4],
     ram: Box<[u8; DMD_RAM]>,
     /// Page showing at `$3800`.
     low_page: usize,
@@ -46,6 +47,7 @@ impl Default for Dmd {
 impl Dmd {
     pub fn new() -> Self {
         Self {
+            extended_pages: [0; 4],
             ram: Box::new([0; DMD_RAM]),
             low_page: 0,
             high_page: 0,
@@ -57,6 +59,7 @@ impl Dmd {
     }
 
     pub fn reset(&mut self) {
+        self.extended_pages.fill(0);
         self.ram.fill(0);
         self.low_page = 0;
         self.high_page = 0;
@@ -64,6 +67,24 @@ impl Dmd {
         self.subframes.fill([0; WINDOW]);
         self.next_subframe = 0;
         self.frames = 0;
+    }
+
+    // The WPC-95 custom chip exposes four more windows at $3000..$37ff.
+    pub(crate) fn select_extended(&mut self, window: usize, page: u8) {
+        self.extended_pages[window] = usize::from(page) % DMD_PAGES;
+    }
+
+    fn extended_index(&self, address: u16) -> usize {
+        let offset = usize::from(address - 0x3000);
+        self.extended_pages[offset / WINDOW] * WINDOW + offset % WINDOW
+    }
+
+    pub(crate) fn read_extended(&self, address: u16) -> u8 {
+        self.ram[self.extended_index(address)]
+    }
+    pub(crate) fn write_extended(&mut self, address: u16, value: u8) {
+        let index = self.extended_index(address);
+        self.ram[index] = value;
     }
 
     pub fn select_low(&mut self, page: u8) {

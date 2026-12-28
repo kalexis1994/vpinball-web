@@ -29,6 +29,8 @@
 
 mod asic;
 mod dmd;
+pub mod games;
+mod switch_controller;
 
 pub use asic::{Asic, registers};
 pub use dmd::{DMD_HEIGHT, DMD_PAGE_SIZE, DMD_WIDTH, Dmd};
@@ -74,6 +76,7 @@ impl std::error::Error for RomError {}
 /// The bus the 6809 sees.
 pub struct WpcBus {
     ram: Box<[u8; RAM_SIZE]>,
+    fast_flip_address: Option<usize>,
     rom: Vec<u8>,
     /// The last 32 KB of the image, always visible at `$8000`.
     fixed: Vec<u8>,
@@ -100,6 +103,7 @@ impl WpcBus {
     pub fn new() -> Self {
         Self {
             ram: Box::new([0; RAM_SIZE]),
+            fast_flip_address: None,
             rom: Vec::new(),
             fixed: vec![0xFF; FIXED_SIZE],
             bank: 0,
@@ -110,13 +114,31 @@ impl WpcBus {
         }
     }
 
-    /// Battery-backed region on the original WPC DMD board.
+    /// PinMAME wpc.c reports Game On through the same output in both
+    /// the packed solenoid state and the individual coil callbacks.
+    pub fn solenoids(&self) -> u32 {
+        let outputs = self.asic.solenoids();
+        match self.fast_flip_address {
+            Some(address) => (outputs & !(1 << 30)) | (u32::from(self.ram[address] != 0) << 30),
+            None => outputs,
+        }
+    }
+
+    pub fn solenoid_fired(&self, number: u8) -> bool {
+        if number == 31 {
+            self.solenoids() & (1 << 30) != 0
+        } else {
+            self.asic.solenoid_fired(number)
+        }
+    }
+
+    /// WPC-S and later increased the battery-backed region to 12 KiB.
     pub fn nvram(&self) -> &[u8] {
-        &self.ram[..0x2000]
+        &self.ram[..self.asic.nvram_size()]
     }
 
     pub fn nvram_mut(&mut self) -> &mut [u8] {
-        &mut self.ram[..0x2000]
+        &mut self.ram[..self.asic.nvram_size()]
     }
 
     /// Loads the game's ROM image.
@@ -153,6 +175,7 @@ impl Bus for WpcBus {
     fn read(&mut self, addr: u16) -> u8 {
         match addr {
             // The two DMD windows, each with its own selected page.
+            0x3000..=0x37ff if self.asic.is_wpc95() => self.dmd.read_extended(addr),
             0x3800..=0x39FF => self.dmd.read_low(addr - 0x3800),
             0x3A00..=0x3BFF => self.dmd.read_high(addr - 0x3A00),
             0x3FB0..=0x3FFF => self.asic.read((addr - ASIC_BASE) as usize),
@@ -164,6 +187,7 @@ impl Bus for WpcBus {
 
     fn write(&mut self, addr: u16, value: u8) {
         match addr {
+            0x3000..=0x37ff if self.asic.is_wpc95() => self.dmd.write_extended(addr, value),
             0x3800..=0x39FF => self.dmd.write_low(addr - 0x3800, value),
             0x3A00..=0x3BFF => self.dmd.write_high(addr - 0x3A00, value),
             0x3FB0..=0x3FFF => {
@@ -171,6 +195,9 @@ impl Bus for WpcBus {
                 self.asic.write(reg, value);
                 match reg {
                     registers::ROMBANK => self.select_bank(value),
+                    8..=11 if self.asic.is_wpc95() => {
+                        self.dmd.select_extended((reg - 8) ^ 1, value)
+                    }
                     registers::DMD_PAGE3800 => self.dmd.select_low(value),
                     registers::DMD_PAGE3A00 => self.dmd.select_high(value),
                     _ => {}

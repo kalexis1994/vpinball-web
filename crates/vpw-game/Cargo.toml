@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+vpw-at91 = { path = "../vpw-at91" }
 vpw-audio = { version = "0.1.0", path = "../vpw-audio" }
 vpw-math = { version = "0.1.0", path = "../vpw-math" }
 vpw-physics = { version = "0.1.0", path = "../vpw-physics" }
