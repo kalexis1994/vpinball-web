@@ -10,6 +10,7 @@ repository = "https://github.com/kalexis1994/vpinball-web"
 
 [workspace.dependencies]
 vpw-arm7     = { path = "crates/vpw-arm7" }
+vpw-audio    = { path = "crates/vpw-audio" }
 vpw-at91     = { path = "crates/vpw-at91" }
 vpw-math     = { path = "crates/vpw-math" }
 vpw-physics  = { path = "crates/vpw-physics" }

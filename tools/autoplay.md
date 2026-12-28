@@ -18,7 +18,18 @@ Leave `VPW_PINMAME_DLL` unset for the Rust tests.
 
 Only these profiles have been wired up. A booted CPU does not establish that
 the ROM is ready for play. In particular, check the DMD and the serve trace
-for Theatre of Magic. SAM sound synthesis is not implemented.
+for Theatre of Magic.
+
+## Stern SAM audio
+
+The SAM1 firmware in `twenty4_150` generates PCM on the ARM itself. The
+low halfword latches the right channel and the high halfword commits the
+stereo pair. PIO writes control PCM1755 volume, mute and channel enable.
+Six frames per 4008 Hz fast interrupt slightly exceed the 24 kHz DAC
+clock. The Rust player corrects drift at the DAC so that sound playback
+does not change the simulated clock. The stereo mixer runs at 48 kHz.
+Check both the DAC counters and the signal after Start. Firmware can
+write silence throughout the attract sequence.
 
 ## Williams DCS audio
 
@@ -27,20 +38,39 @@ The Rust player runs the ADSP-2105 firmware from the local sound chips for
 retains the silent startup path. A partial sound set reports the missing chip.
 The original board uses a program-space latch. DCS-95 uses a data-space
 latch and a second ROM bank register. Both feed the mixer at 48 kHz from
-the 31.25 kHz mono serial output.
+the 31.25 kHz mono serial output. SPORT1 snapshots successive quarters
+of the ADSP circular buffer and requests IRQ1 on wrap. During a DSP reset,
+the DAC drains queued transfers and holds its last sample until playback
+resumes. A cold reset clears the held value. Both DCS and SAM
+use a shared windowed-sinc interpolator with separate channel histories.
+
+## Checking board audio
 
 Set `VPW_ROMS` to the ROM directory to include firmware in
 `cargo test --release -p vpw-wpc --lib dcs`. For the browser test, set
-`VPW_TABLE` and `VPW_ROM` to matching files and `VPW_EXPECT_DCS=1` before
+`VPW_TABLE` and `VPW_ROM` to matching files and `VPW_EXPECT_ROM_AUDIO=1` before
 running `npm --prefix web test -- tests/rom-game.spec.ts`.
 
-The autoplay JSON field `rom_audio` counts native DAC samples, nonzero
+For DCS the autoplay JSON field `rom_audio` counts native DAC samples, nonzero
 samples after the first Start input, peak magnitude, command bytes, unread
 command overwrites, replies and reset writes. The last reset and the first
 subsequent nonzero output are timed in milliseconds after Start is pressed,
 relative to the simulation clock. These counters exclude mechanical
 sounds. They detect silence and interrupted streams without storing audio.
 They cannot establish waveform or perceptual equivalence to PinMAME.
+
+For SAM, inspect stereo frames written and played, per-channel levels,
+volume and FIFO drops. The Rust probe also measures `board_activity`
+before mechanical mixing. Times are zero-based 60 Hz blocks. A block
+is active if either channel exceeds 10 in 16-bit PCM units. Each entry
+in `quiet_runs` gives the start and length of a gap of at least seven
+blocks between active blocks. Trailing silence is counted separately.
+A held DC level can exceed this threshold, so check the raw DAC counters
+and reset timings as well when diagnosing a dropout.
+
+Run `cargo test --release -p vpw-game --test rom_boards` with `VPW_ROMS`
+set to include the SAM coin and Start sequence without a VPX. A positive
+browser sound rate alone only confirms that the firmware writes samples.
 
 ## Optional comparison on Windows x64
 

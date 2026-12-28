@@ -5,6 +5,69 @@ fn board() -> Sam {
     Sam::new(vec![0; 0x1ca8e50], None).unwrap()
 }
 
+fn send_dac_word(bus: &mut Memory, word: u16) {
+    bus.write32(0xffff0000, 0x38);
+    bus.write32(0xffff0010, 0x38);
+    bus.write32(0xffff0034, 0x38);
+    for bit in (0..=16).rev() {
+        let pin = if u32::from(word) & (1 << bit) == 0 {
+            0xffff0034
+        } else {
+            0xffff0030
+        };
+        bus.write32(pin, 0x20);
+        bus.write32(0xffff0030, 0x10);
+        bus.write32(0xffff0034, 0x10);
+    }
+    bus.write32(0xffff0030, 8);
+}
+
+#[test]
+fn pcm1755_obeys_lane_order_attenuation_and_independent_mutes() {
+    let mut sam = board();
+    let bus = &mut sam.memory;
+    send_dac_word(bus, 0x10ff);
+    send_dac_word(bus, 0x11c0);
+    let mut measure = |command| {
+        send_dac_word(bus, command);
+        for _ in 0..96 {
+            bus.write16(0x0109f000, 0x8000);
+            bus.write16(0x0109f002, 0x2000);
+        }
+        bus.audio.advance(160_000);
+        let frames = bus.audio.take_stereo();
+        assert_eq!(frames.len(), 192);
+        frames[150].map(|v| (v * 100.).round() as i32)
+    };
+    assert_eq!(measure(0x1200), [25, -50]);
+    assert_eq!(measure(0x1201), [0, -50]);
+    assert_eq!(measure(0x1302), [0, 0]);
+    assert_eq!(measure(0x1200), [25, 0]);
+    assert_eq!(measure(0x1080), [0, 0]);
+    assert_eq!(sam.audio_stats().written, 480);
+}
+
+#[test]
+fn audio_queue_tracks_the_firmware_interrupt_rate_without_losing_bursts() {
+    let mut audio = super::audio::Audio::default();
+    let mut elapsed = 0;
+    for interrupt in 1..=u64::from(FIQ_HZ) * 3 {
+        for _ in 0..6 {
+            audio.write(false, 0x1234);
+            audio.write(true, 0x5678);
+        }
+        let next = interrupt * u64::from(CLOCK) / u64::from(FIQ_HZ);
+        audio.advance(next - elapsed);
+        elapsed = next;
+        if interrupt % 100 == 0 {
+            audio.take_stereo();
+        }
+    }
+    assert_eq!(audio.stats().written, 72144);
+    assert_eq!(audio.stats().played, 72000);
+    assert_eq!(audio.stats().dropped, 0);
+}
+
 #[test]
 fn boot_ram_remaps_without_overwriting_work_ram_or_nvram() {
     let mut sam = board();

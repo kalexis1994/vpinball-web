@@ -23,17 +23,22 @@ pub(super) struct Transmitter {
     start: u16,
     stride: u16,
     length: u16,
-    offset: u16,
+    quadrant: u16,
+    // In quarter-sample units so odd buffer lengths retain their full period.
+    progress: u32,
+    fifo: VecDeque<i16>,
+    last_sample: i16,
     period: u32,
     elapsed: u32,
     samples: VecDeque<i16>,
     pub(super) stats: AudioStats,
-    previous: i16,
+    filter: vpw_audio::interpolator::Interpolator<1>,
     phase: u64,
 }
 impl Transmitter {
     pub fn stop(&mut self) {
         self.length = 0;
+        self.progress = 0;
         self.period = DEFAULT_PERIOD;
         self.elapsed = 0;
     }
@@ -63,29 +68,67 @@ impl Dcs {
         tx.index = index;
         tx.stride = stride as u16;
         tx.length = length;
-        tx.offset = 0;
+        tx.quadrant = 0;
+        tx.progress = 0;
         tx.start = self.cpu.index[index].wrapping_sub(tx.stride) & 0x3fff;
         tx.period = 32 * (1 + u32::from(self.control[17]));
         tx.elapsed = 0;
+        // PinMAME adsp_txCallback primes one quadrant and arms a timer
+        // with zero initial delay, making a second quadrant available.
+        self.transfer_quadrant(true);
+        self.transfer_quadrant(false);
+    }
+    fn transfer_quadrant(&mut self, startup: bool) {
+        let tx = &mut self.transmitter;
+        if tx.quadrant == 4 {
+            tx.quadrant = 0;
+            self.cpu.pending |= 4;
+        }
+        let count = tx.length / tx.stride;
+        let first = count * tx.quadrant / 4;
+        tx.quadrant += 1;
+        let end = count * tx.quadrant / 4;
+        let next = (end * tx.stride) % tx.length;
+        self.cpu.index[tx.index] = (tx.start + next) & 0x3fff;
+        // dcs_txData replaces up to 20 ms in the initial transfer. It
+        // consumes those words so playback is not delayed by extra frames.
+        let silence = if startup {
+            DSP_HZ / tx.period / 50 + 1
+        } else {
+            0
+        };
+        for index in first..end {
+            let address = (tx.start + index * tx.stride) & 0x3fff;
+            let sample = if u32::from(index) < silence {
+                0
+            } else {
+                self.data[address as usize] as i16
+            };
+            if tx.fifo.len() == 8192 {
+                tx.fifo.pop_front();
+            }
+            tx.fifo.push_back(sample);
+        }
     }
     fn clock_sample(&mut self) {
         let tx = &mut self.transmitter;
+        // dcs_dacUpdate drains queued words across DSP resets and holds
+        // the DAC level until the next transfer. A cold reset clears it.
+        let sample = tx.fifo.pop_front().unwrap_or(tx.last_sample);
+        tx.last_sample = sample;
+        tx.sample(sample);
         if tx.length == 0 {
-            tx.sample(0);
             return;
         }
-        let address = (tx.start + tx.offset) & 0x3fff;
-        let sample = self.data[address as usize] as i16;
-        tx.sample(sample);
         tx.stats.samples += 1;
         tx.stats.nonzero += u64::from(sample != 0);
         tx.stats.peak = tx.stats.peak.max(sample.unsigned_abs());
-        tx.offset += tx.stride;
-        if tx.offset >= tx.length {
-            tx.offset = 0;
-            self.cpu.pending |= 4;
+        tx.progress += 4;
+        let count = u32::from(tx.length / tx.stride);
+        while self.transmitter.progress >= count {
+            self.transmitter.progress -= count;
+            self.transfer_quadrant(false);
         }
-        self.cpu.index[tx.index] = (tx.start + tx.offset) & 0x3fff;
     }
     pub fn advance(&mut self, host_cycles: u32) {
         let mut cycles = host_cycles * 5;
@@ -116,13 +159,13 @@ impl Dcs {
         let interval = u64::from(rate) * u64::from(tx.period);
         let mut out = Vec::with_capacity(tx.samples.len() * 2);
         for value in tx.samples.drain(..) {
+            tx.filter.push([f32::from(value) / 32768.]);
             while tx.phase < interval {
                 let mix = tx.phase as f32 / interval as f32;
-                out.push((f32::from(tx.previous) * (1. - mix) + f32::from(value) * mix) / 32768.);
+                out.push(tx.filter.at(mix)[0].clamp(-1., 1.));
                 tx.phase += u64::from(DSP_HZ);
             }
             tx.phase -= interval;
-            tx.previous = value;
         }
         out
     }

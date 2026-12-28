@@ -89,8 +89,8 @@ impl Voice {
 pub struct Mixer {
     rate: u32,
     voices: Vec<Voice>,
-    /// Mono samples from the emulated sound board, waiting their turn.
-    stream: Vec<f32>,
+    /// Left/right frames from the emulated sound board.
+    stream: Vec<[f32; 2]>,
     /// Where in `stream` the next output frame comes from. The buffer is
     /// compacted rather than drained one sample at a time.
     stream_at: usize,
@@ -149,7 +149,7 @@ impl Mixer {
         self.voices.len()
     }
 
-    /// How much board audio is queued, in samples.
+    /// How much board audio is queued, in stereo frames.
     pub fn queued(&self) -> usize {
         self.stream.len() - self.stream_at
     }
@@ -217,9 +217,24 @@ impl Mixer {
         self.voices.clear();
     }
 
+    /// Frames about to be consumed, before volume adjustments or table effects.
+    pub fn board_frames(&self) -> &[[f32; 2]] {
+        &self.stream[self.stream_at..]
+    }
+
     /// Hands over mono samples from the sound board, already at the output rate.
     pub fn push_board(&mut self, samples: &[f32]) {
-        self.stream.extend_from_slice(samples);
+        self.stream
+            .extend(samples.iter().map(|&sample| [sample; 2]));
+        self.limit_stream();
+    }
+
+    pub fn push_stereo_board(&mut self, frames: &[[f32; 2]]) {
+        self.stream.extend_from_slice(frames);
+        self.limit_stream();
+    }
+
+    fn limit_stream(&mut self) {
         let cap = (self.rate as f32 * MAX_STREAM_SECONDS) as usize;
         let queued = self.queued();
         if queued > cap {
@@ -240,9 +255,9 @@ impl Mixer {
         // the compiler knows it is a pair, so indexing it needs no bounds check.
         let (frames, _) = out.as_chunks_mut::<2>();
         for frame in frames {
-            let board = self.next_board() * self.board_gain;
-            frame[0] = board;
-            frame[1] = board;
+            let [left, right] = self.next_board();
+            frame[0] = left * self.board_gain;
+            frame[1] = right * self.board_gain;
         }
 
         for voice in &mut self.voices {
@@ -277,7 +292,7 @@ impl Mixer {
         self.compact();
     }
 
-    fn next_board(&mut self) -> f32 {
+    fn next_board(&mut self) -> [f32; 2] {
         match self.stream.get(self.stream_at) {
             Some(&s) => {
                 self.stream_at += 1;
@@ -286,7 +301,7 @@ impl Mixer {
             // An empty queue means the game did not run far enough to make the
             // sound yet. Silence is the only honest answer; repeating the last
             // sample would buzz.
-            None => 0.0,
+            None => [0.0; 2],
         }
     }
 
@@ -437,6 +452,19 @@ mod tests {
         assert_eq!(m.voices(), 1);
         m.render(&mut out);
         assert_eq!(m.voices(), 0, "at double speed it lasts half as long");
+    }
+
+    #[test]
+    fn board_gain_preserves_stereo_separation_and_mono_position() {
+        let mut mixer = Mixer::new(48000);
+        mixer.board_gain = 0.5;
+        mixer.push_stereo_board(&[[1., 0.], [0., -1.]]);
+        mixer.push_board(&[0.25]);
+        assert_eq!(mixer.queued(), 3);
+        let mut out = [0.; 8];
+        mixer.render(&mut out);
+        assert_eq!(out, [0.5, 0., 0., -0.5, 0.125, 0.125, 0., 0.]);
+        assert_eq!(mixer.queued(), 0);
     }
 
     #[test]

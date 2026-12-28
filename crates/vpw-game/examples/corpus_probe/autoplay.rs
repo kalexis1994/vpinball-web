@@ -4,6 +4,7 @@ use super::{
 };
 use std::time::Instant;
 
+mod audio_activity;
 mod dcs;
 mod serve;
 use serve::Serve;
@@ -148,6 +149,8 @@ pub(super) fn play(
     let mut messages = std::collections::BTreeSet::new();
     let mut ticks = 0;
     let mut dcs = dcs::Monitor::default();
+    let mut sam_at_start = None;
+    let mut audio_activity = audio_activity::Activity::default();
     let mut audio = vec![0.0; (super::AUDIO_RATE / 100 * 2) as usize];
     let mut max_balls = 0;
     let mut recent = std::collections::VecDeque::with_capacity(12);
@@ -174,6 +177,7 @@ pub(super) fn play(
         }
         if t == start_at {
             dcs.start(game.machine().dcs_audio_stats());
+            sam_at_start = sam_at_start.or_else(|| game.machine().sam_audio_stats());
         }
         let mut key = |code: &str, down: bool| {
             game.key(code, down);
@@ -256,6 +260,7 @@ pub(super) fn play(
             }
         }
         if ticks % 10 == 0 {
+            audio_activity.observe(game.audio().mixer.board_frames(), audio.len() / 2);
             game.render_audio(&mut audio);
             if audio.iter().any(|s| !s.is_finite()) {
                 return Err(format!("invalid audio at tick {ticks}"));
@@ -344,7 +349,26 @@ pub(super) fn play(
     let rom_audio = game
         .machine()
         .dcs_audio_stats()
-        .map(|stats| dcs.report(stats));
+        .map(|stats| dcs.report(stats))
+        .or_else(|| {
+            game.machine().sam_audio_stats().map(|stats| {
+                json!({
+                    "board":"SAM",
+                    "frames":stats.played,
+                    "written":stats.written,
+                    "dropped":stats.dropped,
+                    "volume":stats.volume,
+                    "control_words":stats.control_words,
+                    "peak":stats.peak,
+                    "nonzero":stats.nonzero,
+                    "distinct":stats.distinct,
+                    "nonzero_after_start":sam_at_start.map(|initial| [
+                        stats.nonzero[0]-initial.nonzero[0],
+                        stats.nonzero[1]-initial.nonzero[1]
+                    ])
+                })
+            })
+        });
     let trace = log.0.lock().unwrap();
     let status = if !trace.errors.is_empty()
         || (!script_only && (!game.machine().is_running() || changes == 0))
@@ -368,6 +392,7 @@ pub(super) fn play(
         "physics_profile":game.engine.borrow().physics_profile().label(),"file_physics_profile":original.label(),
         "ticks":ticks,"wall_seconds":elapsed,"load_seconds":boot,"max_balls":max_balls,"output_changes":changes,"rom_audio":rom_audio,
         "last_movement":last_movement,"recent":recent,"switch_closures_20ms":edges.as_slice(),"flips":flips,"inputs":input_log,"t2":is_t2.then(||json!({"credit":state.credit,"started":state.started,"served":state.served,"over":state.over,"score":state.score})),
+        "board_activity":audio_activity.report(),
         "display_ms":display_ms,"motion_ticks":motion_ticks,"first_motion":first_motion,"last_motion":last_motion,
         "message_count":message_count,"messages":messages,"handlers":trace.events,"errors":trace.errors,"warnings":trace.warnings}),
     )

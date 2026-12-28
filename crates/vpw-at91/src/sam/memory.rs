@@ -5,6 +5,7 @@ use crate::peripherals::{PAGE_SIZE, Peripherals};
 use vpw_arm7::Bus;
 
 pub(super) struct Memory {
+    pub audio: super::audio::Audio,
     pub side_effect: bool,
     pub peripherals: Peripherals,
     pub outputs: Outputs,
@@ -23,6 +24,7 @@ impl Memory {
         peripherals.pio.input = 0xc00;
         Self {
             side_effect: true,
+            audio: super::audio::Audio::default(),
             peripherals,
             outputs: Outputs::default(),
             switches: Switches::default(),
@@ -31,6 +33,13 @@ impl Memory {
             flash: image,
             usb: [0; 256],
             zero_cross: false,
+        }
+    }
+    fn write_peripheral(&mut self, addr: u32, value: u32) {
+        self.peripherals.write_peripheral(addr, value);
+        let pio = &self.peripherals.pio;
+        if matches!(addr, 0xffff_0030 | 0xffff_0034) && value & pio.enabled & pio.output != 0 {
+            self.audio.pins(pio.data & pio.output);
         }
     }
     fn flash_index(&self, addr: u32) -> usize {
@@ -89,7 +98,10 @@ impl Bus for Memory {
         match addr {
             0..=0xfffff => self.peripherals.page0[offset] = value,
             0x0030_0000..=0x003f_ffff => self.peripherals.reset_ram[offset] = value,
-            0x0100_0000..=0x010f_ffff => self.ram[offset] = value,
+            0x0109_f000..=0x010f_ffff => self
+                .audio
+                .write(addr & 2 != 0, u16::from(value) << (8 * (addr & 1))),
+            0x0100_0000..=0x0109_efff => self.ram[offset] = value,
             0x0110_0008 => {
                 self.switches.strobe = if value.is_power_of_two() {
                     value.trailing_zeros() as u8
@@ -99,17 +111,31 @@ impl Bus for Memory {
             }
             0x0210_0000..=0x0211_ffff => self.nvram[offset] = value,
             0x0300_0000..=0x0300_00ff => self.usb[offset] = value,
-            0xffe0_0000..=u32::MAX => self
-                .peripherals
-                .write_peripheral(addr & !3, u32::from(value) << ((addr & 3) * 8)),
+            0xffe0_0000..=u32::MAX => {
+                self.write_peripheral(addr & !3, u32::from(value) << ((addr & 3) * 8))
+            }
             _ => self.outputs.write(addr, value),
+        }
+    }
+    fn write16(&mut self, addr: u32, value: u16) {
+        if (0x0109_f000..=0x010f_ffff).contains(&addr) {
+            self.side_effect = true;
+            self.audio.write(addr & 2 != 0, value);
+        } else {
+            self.write8(addr, value as u8);
+            self.write8(addr.wrapping_add(1), (value >> 8) as u8);
         }
     }
     fn write32(&mut self, addr: u32, value: u32) {
         self.side_effect = true;
         let addr = addr & !3;
         if addr >= 0xffe0_0000 {
-            self.peripherals.write_peripheral(addr, value);
+            self.write_peripheral(addr, value);
+            return;
+        }
+        if (0x0109_f000..=0x010f_ffff).contains(&addr) {
+            // samxilinx_w prioritizes the upper lane on a full-word store.
+            self.audio.write(true, (value >> 16) as u16);
             return;
         }
         for (i, b) in value.to_le_bytes().into_iter().enumerate() {

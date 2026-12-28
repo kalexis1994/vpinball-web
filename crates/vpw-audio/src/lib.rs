@@ -33,6 +33,7 @@ pub mod bsmt2000;
 mod cvsd;
 mod dac;
 mod dcblock;
+pub mod interpolator;
 pub mod mixer;
 pub mod sp0250;
 mod ym2151;

@@ -4,6 +4,51 @@ use std::path::PathBuf;
 use vpw_game::controller::Machine;
 
 #[test]
+fn sam_firmware_turns_silent_dac_writes_into_audio_after_coin_and_start() {
+    let Some(root) = std::env::var_os("VPW_ROMS").map(PathBuf::from) else {
+        return;
+    };
+    let path = root.join("twenty4_150.zip");
+    if !path.is_file() || std::env::var_os("VPW_PINMAME_DLL").is_some() {
+        return;
+    }
+    let board = Machine::new();
+    board
+        .load("twenty4_150", &std::fs::read(path).unwrap(), None)
+        .unwrap();
+    let mut peak = 0f32;
+    for ms in 0..15000 {
+        // sam.vbs delays the coin switch by 750 ms after the keyboard input.
+        match ms {
+            10798 => board.set_switch(65, true),
+            10848 => board.set_switch(65, false),
+            11848 => board.set_switch(16, true),
+            12198 => board.set_switch(16, false),
+            _ => {}
+        }
+        board.advance(0.001);
+        if ms == 10000 {
+            let stats = board.sam_audio_stats().unwrap();
+            assert!(stats.written > 0);
+            assert_eq!(stats.nonzero, [0; 2]);
+        }
+        if ms % 10 == 9 {
+            let audio = board.take_audio();
+            if ms >= 11850 {
+                for sample in audio {
+                    assert!(sample.is_finite() && sample.abs() <= 1.);
+                    peak = peak.max(sample.abs());
+                }
+            }
+        }
+    }
+    let stats = board.sam_audio_stats().unwrap();
+    assert_eq!(stats.dropped, 0);
+    assert!(stats.nonzero.iter().all(|&count| count > 1000), "{stats:?}");
+    assert!(peak > 0.001, "silent mixer input: {stats:?}");
+}
+
+#[test]
 fn cold_boot_and_persistent_memory() {
     let Some(root) = std::env::var_os("VPW_ROMS").map(PathBuf::from) else {
         return;
@@ -45,7 +90,12 @@ fn cold_boot_and_persistent_memory() {
         }
         println!("{set} visible frames {visible_frames}, audible {audible}");
         assert!(visible_frames >= 2, "{set} display did not show content");
-        if set != "twenty4_150" {
+        if set == "twenty4_150" {
+            let audio = board.sam_audio_stats().unwrap();
+            assert!(board.sound_stats().0 && audio.written > 24000);
+            assert_eq!(audio.volume, [208; 2]);
+            assert_eq!(audio.dropped, 0);
+        } else {
             assert!(board.sound_stats().0 && audible, "{set} DCS was silent");
         }
         if set == "tom_14hb" {

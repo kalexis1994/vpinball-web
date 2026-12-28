@@ -213,7 +213,11 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(_) => Vec::new(),
-            Self::Sam(_) => Vec::new(),
+            Self::Sam(board) => board
+                .take_stereo()
+                .into_iter()
+                .map(|[left, right]| (left + right) * 0.5)
+                .collect(),
             Self::Wpc(b) => b.bus.asic.dcs.as_mut().map_or_else(Vec::new, |board| {
                 board.take_audio_at(vpw_s11::DEFAULT_AUDIO_RATE)
             }),
@@ -230,7 +234,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(_) => (false, 0),
-            Self::Sam(_) => (false, 0),
+            Self::Sam(board) => (true, board.audio_stats().written),
             Self::Wpc(b) => b
                 .bus
                 .asic
@@ -866,6 +870,24 @@ impl Machine {
             return Vec::new();
         }
         self.board.borrow_mut().drain_audio()
+    }
+
+    /// Route stereo hardware directly. Keep the mono API for legacy probes.
+    pub(crate) fn mix_board_audio(&self, mixer: &mut vpw_audio::mixer::Mixer) {
+        if !self.running.get() {
+            return;
+        }
+        match &mut *self.board.borrow_mut() {
+            Hardware::Sam(board) => mixer.push_stereo_board(&board.take_stereo()),
+            board => mixer.push_board(&board.drain_audio()),
+        }
+    }
+
+    pub fn sam_audio_stats(&self) -> Option<vpw_at91::sam::AudioStats> {
+        match &*self.board.borrow() {
+            Hardware::Sam(board) => Some(board.audio_stats()),
+            _ => None,
+        }
     }
 
     /// Whether this machine has a sound board and how much it has produced.

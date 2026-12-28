@@ -31,11 +31,11 @@ test('import a real table and its ROM, start the machine and play', async ({ pag
     return loop?.romRunning && loop.romName.toLowerCase() === set && loop.fps > 0;
   }, { timeout: 90_000 }).toBe(true);
   verifyScripts?.();
-  if (process.env.VPW_EXPECT_DCS === '1') {
+  if (process.env.VPW_EXPECT_DCS === '1' || process.env.VPW_EXPECT_ROM_AUDIO === '1') {
     await expect.poll(async () => {
       const loop = await read();
       return loop.soundBoard && loop.soundRate > 0;
-    }, { timeout: 60_000, message: 'DCS firmware must start serial audio output' }).toBe(true);
+    }, { timeout: 60_000, message: 'The ROM must start its sound board output' }).toBe(true);
   }
   // Exercise the same pause control as a phone, including adapters without
   // GPU timestamps. Avoid mistaking CPU submission time for GPU time.

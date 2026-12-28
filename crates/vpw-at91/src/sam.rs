@@ -1,8 +1,10 @@
 //! Stern SAM generation 1 CPU board (PinMAME src/wpc/sam.c).
+mod audio;
 mod io;
 mod memory;
 #[cfg(test)]
 mod tests;
+pub use audio::AudioStats;
 pub use io::{Outputs, Switches};
 use memory::Memory;
 use vpw_arm7::Cpu;
@@ -52,10 +54,13 @@ impl Sam {
         self.cycles_due += seconds * f64::from(CLOCK);
         let mut cycles = self.cycles_due as i64;
         let budget = cycles;
+        let mut last_audio = budget;
         while cycles > 0 {
             self.cpu.fiq = self.fast_phase >= CLOCK;
             if self.cpu.fiq {
                 self.fast_phase -= CLOCK;
+                self.memory.audio.advance((last_audio - cycles) as u64);
+                last_audio = cycles;
             }
             let pc = self.cpu.r[15];
             let mut step = self.cpu.step(&mut self.memory);
@@ -103,6 +108,14 @@ impl Sam {
             cycles -= i64::from(step);
         }
         self.cycles_due -= (budget - cycles) as f64;
+        self.memory.audio.advance((last_audio - cycles) as u64);
+    }
+    pub fn audio_stats(&self) -> AudioStats {
+        self.memory.audio.stats()
+    }
+    /// Left/right frames at the player's fixed 48 kHz mixer rate.
+    pub fn take_stereo(&mut self) -> Vec<[f32; 2]> {
+        self.memory.audio.take_stereo()
     }
     pub fn nvram(&self) -> &[u8] {
         &self.memory.nvram

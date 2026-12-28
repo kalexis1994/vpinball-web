@@ -2006,6 +2006,7 @@ name = "vpw-at91"
 version = "0.1.0"
 dependencies = [
  "vpw-arm7",
+ "vpw-audio",
  "zip",
 ]
 
@@ -2180,6 +2181,7 @@ dependencies = [
 name = "vpw-wpc"
 version = "0.1.0"
 dependencies = [
+ "vpw-audio",
  "vpw-m6809",
  "zip",
 ]

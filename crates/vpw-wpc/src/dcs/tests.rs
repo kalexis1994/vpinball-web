@@ -117,9 +117,12 @@ fn circular_serial_dma_is_invariant_to_mixer_chunk_size() {
         board.control[17] = 9;
         board.cpu.index[0] = 0x1002;
         board.cpu.modify[0] = 2;
-        board.cpu.length[0] = 4;
-        board.data[0x1000] = 0x4000;
-        board.data[0x1002] = 0xc000;
+        // Use an in-band waveform. A sign change every single sample
+        // would exercise only the resampler's Nyquist stop band.
+        board.cpu.length[0] = 16;
+        for i in 0..8 {
+            board.data[0x1000 + 2 * i] = if i < 4 { 0x4000 } else { 0xc000 };
+        }
         board.start_transmit();
         let mut out = Vec::new();
         for _ in 0..chunks {
@@ -134,6 +137,58 @@ fn circular_serial_dma_is_invariant_to_mixer_chunk_size() {
     let samples = render(1);
     assert_eq!(samples.len(), 308);
     assert_eq!(samples, render(128));
+}
+
+#[test]
+fn sport_snapshots_quarters_and_interrupts_on_the_next_wrap() {
+    let mut board = synthetic_board();
+    board.cpu.idle = true;
+    board.control[31] = 0x800;
+    board.control[15] = 2;
+    board.control[17] = 9;
+    board.cpu.index[0] = 0x1001;
+    board.cpu.modify[0] = 1;
+    board.cpu.length[0] = 8;
+    board.data[0x1000..0x1008].fill(12);
+    board.start_transmit();
+    assert_eq!(board.cpu.index[0], 0x1004);
+    board.data[0x1000..0x1008].fill(34);
+    let quarter = 64 * 2;
+    board.advance(quarter);
+    assert_eq!(board.audio_stats().nonzero, 0);
+    assert_eq!(board.cpu.index[0], 0x1006);
+    board.advance(quarter);
+    assert_eq!(board.audio_stats().peak, 12);
+    assert_eq!(board.cpu.index[0], 0x1000);
+    assert_eq!(board.cpu.pending & 4, 0);
+    board.advance(quarter);
+    assert_eq!(board.audio_stats().peak, 34);
+    assert_eq!(board.cpu.index[0], 0x1002);
+    assert_eq!(board.cpu.pending & 4, 4);
+}
+
+#[test]
+fn host_reset_drains_the_dac_and_holds_its_level_until_cold_reset() {
+    let mut board = synthetic_board();
+    board.cpu.idle = true;
+    board.control[31] = 0x800;
+    board.control[15] = 2;
+    board.control[17] = 9;
+    board.cpu.index[0] = 0x1001;
+    board.cpu.modify[0] = 1;
+    board.cpu.length[0] = 8;
+    board.data[0x1003] = 0x4000;
+    board.start_transmit();
+    board.host_reset();
+    board.cpu.idle = true;
+    board.advance(6400);
+    let audio = board.take_audio_at(48000);
+    assert!((audio.last().unwrap() - 0.5).abs() < 1e-5);
+    assert_eq!(board.audio_stats().samples, 0);
+    board.reset();
+    board.cpu.idle = true;
+    board.advance(6400);
+    assert!(board.take_audio_at(48000).iter().all(|v| *v == 0.));
 }
 
 #[test]

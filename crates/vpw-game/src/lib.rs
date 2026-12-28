@@ -838,10 +838,9 @@ impl Game {
         // it here and not in `render_audio` keeps the two clocks separate: the
         // board's output belongs to table time, and how often a host asks for
         // audio is its own business.
-        let board = self.state.machine.take_audio();
-        if !board.is_empty() {
-            self.state.audio.borrow_mut().mixer.push_board(&board);
-        }
+        self.state
+            .machine
+            .mix_board_audio(&mut self.state.audio.borrow_mut().mixer);
 
         #[cfg(not(target_arch = "wasm32"))]
         {
