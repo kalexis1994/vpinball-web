@@ -69,9 +69,16 @@ The switch comes from the indexed `Switches_Hit` collection event.
 Set `VPW_TOM_TABLE` to the NZ-TT 1.1 VPX file and `VPW_ROMS` to the
 ROM directory. Run `python tools/test_theatre_of_magic.py` to check
 the actual loaded ZIP, serve sequence, switch events and Rust sound
-output for seeds 1, 2 and 5. Seeds 2 and 5 also cover both mirror trigger
+output for seeds 1, 2, 3 and 5. Seeds 2, 3 and 5 also cover both mirror trigger
 events. The reference DLL uses seeds 1 and 2 for startup checks and does
 not provide Rust DAC counters.
+
+On seed 3, the second ball enters VanishHole. The fall-through kicker
+places it five units clear of the underside of the playfield. As in
+VPX `HitPlane::HitTest`, the upper plane ignores a ball that is completely
+behind it. The ball can then roll along Subway2 and trip switches 84 and
+83. The regression checks both switch transitions and a top kickout pulse
+on solenoid 21 between the second and third balls.
 
 Run the browser test with `VPW_ROM` pointing to the arcade set. Optionally
 set `VPW_ALTERNATE_ROM` to the clone to verify selection when both arrive

@@ -956,17 +956,9 @@ impl Kicker {
     // skipping the height/enable checks and the Hit event.
     pub(crate) fn place_ball(&mut self, ball: &mut Ball, index: usize) -> KickerHit {
         if self.fall_through {
-            // `kicker.cpp:1177`. Five units below the bottom of the hole, and
-            // the original explains why it is not merely cosmetic: the height
-            // test in `HitTestBasicRadius` is what stops the same hit being
-            // reported again and again while the ball drops out of sight.
-            //
-            // The ball is **not** locked, and nothing here takes it off the
-            // table: the script's `Hit` handler is what destroys it. The
-            // original calls that handler from inside this function, before
-            // moving the ball; here the event is queued and read a step later,
-            // so a fall-through ball spends one millisecond under the
-            // playfield. Nothing can reach it there and nothing draws it.
+            // Kicker::DoCollide leaves five units of clearance above the
+            // ball. It is outside the hit cylinder and clear of the upper
+            // plane, ready for a lower ramp or a script that removes it.
             ball.vel = Vec3::ZERO;
             ball.angular_momentum = Vec3::ZERO;
             ball.locked = false;

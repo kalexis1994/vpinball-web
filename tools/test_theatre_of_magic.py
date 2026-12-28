@@ -21,9 +21,9 @@ class TheatreOfMagicTests(unittest.TestCase):
         reference = bool(os.getenv("VPW_PINMAME_DLL"))
         args = SimpleNamespace(scripts=corpus.ROOT / "web/src/scripts", seconds=60 if reference else 240,
                                roms=[roms], physics_profile=None, timeout=300)
-        # Keep both original cold starts. With local physics on older VPX
-        # items, seeds 2 and 5 traverse the mirror, while seed 1 bypasses it.
-        for seed in ((1, 2) if reference else (1, 2, 5)):
+        # The DLL reference only checks startup. On the Rust board seed 3
+        # sends the second ball through the Vanish lock and its subway.
+        for seed in ((1, 2) if reference else (1, 2, 3, 5)):
             with self.subTest(seed=seed):
                 result = autoplay.session(probe, table, args, seed)
                 self.assertIn(result["status"], ("completed", "unverified"),
@@ -49,9 +49,22 @@ class TheatreOfMagicTests(unittest.TestCase):
                     self.assertLess(state["started_ms"], state["over_ms"])
                     self.assertLessEqual(state["over_ms"], result["ticks"])
                     self.assertGreater(result["rom_audio"]["nonzero_after_start"], 0)
-                    if seed in (2, 5):
+                    if seed in (2, 3, 5):
                         self.assertIn("mirrortrigger_hit", result["handlers"])
                         self.assertIn("mirrortrigger_unhit", result["handlers"])
+                    if seed == 3:
+                        self.assert_vanish_lock_released(result)
+
+    def assert_vanish_lock_released(self, result):
+        for event in ("vanishhole_hit", "sw84_hit", "sw84_unhit", "sw83_hit", "sw83_unhit"):
+            self.assertIn(event, result["handlers"])
+        # Top kickout is solenoid 21. A ball search alone could pulse it
+        # without a ball ever reaching either of the subway switches.
+        kickout_ms = result["first_pulses"][20]
+        self.assertIsNotNone(kickout_ms)
+        _, second_ms, third_ms = result["game_state"]["first_motion_ms"]
+        self.assertLess(second_ms, kickout_ms)
+        self.assertLess(kickout_ms, third_ms)
 
 
 if __name__ == "__main__":

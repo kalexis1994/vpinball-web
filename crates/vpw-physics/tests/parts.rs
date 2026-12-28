@@ -10,7 +10,7 @@ use vpw_physics::collision::{CollisionEvent, Material};
 use vpw_physics::constants::DEFAULT_BALL_SIZE;
 use vpw_physics::engine::{Engine, Event, Shape};
 use vpw_physics::parts::{Bumper, Gate, Kicker, KickerHit, PivotAxis, Spinner};
-use vpw_physics::shapes::HitCircle;
+use vpw_physics::shapes::{HitCircle, HitPlane};
 
 const R: f32 = DEFAULT_BALL_SIZE;
 
@@ -646,6 +646,36 @@ fn moving_a_gate_turns_its_collision_and_its_natural_swing_off() {
     assert!(!g.enabled, "a moved gate does not collide");
     assert!(g.open, "and gravity does not pull it back");
     assert!(g.angle_speed > 0.0);
+}
+
+#[test]
+fn fall_through_ball_lands_on_the_subway_floor() {
+    use vpw_physics::PhysicsProfile::{V10_8, V10_9};
+
+    for profile in [V10_8, V10_9] {
+        let mut hole = Kicker::new(circle(30.0, 0.3), 0.7, true).with_fall_through(true);
+        let mut ball = Ball::new(Vec3::Z * R, R);
+        assert_eq!(
+            hole.take_ball(&mut ball, 0, Vec3::Z),
+            KickerHit::FellThrough
+        );
+        let floor = |height| {
+            Shape::Plane(HitPlane {
+                normal: Vec3::Z,
+                d: height,
+                material: Material::default(),
+            })
+        };
+        let mut engine =
+            Engine::with_profile(vec![floor(0.0), floor(-70.0)], -Vec3::Z * 1.7, profile);
+        engine.add_ball(ball);
+        for _ in 0..300 {
+            engine.step();
+            assert!(engine.balls[0].pos.z < -R, "{profile:?}");
+        }
+        let resting_height = -70.0 + R;
+        assert!((engine.balls[0].pos.z - resting_height).abs() < 0.1);
+    }
 }
 
 /// A fall-through kicker is a hole, not a saucer.

@@ -424,7 +424,7 @@ pub struct HitPlane {
 }
 
 impl HitPlane {
-    /// `HitPlane::HitTest` (`collide.cpp:1075`).
+    /// `HitPlane::HitTest` in VPX `src/physics/collideex.cpp`.
     pub fn hit_test(&self, ball: &Ball, dtime: f32) -> Option<CollisionEvent> {
         if ball.locked {
             return None;
@@ -436,6 +436,12 @@ impl HitPlane {
         }
 
         let bnd = self.normal.dot(ball.pos) - ball.radius - self.d;
+        // VPX HitPlane::HitTest ignores a sphere entirely behind the plane.
+        // A fall-through kicker places the ball there so it can roll along
+        // a physical subway without the playfield pushing it back up.
+        if bnd < -2.0 * ball.radius {
+            return None;
+        }
 
         let mut is_contact = false;
         let hittime = if bnd < PHYS_TOUCH {

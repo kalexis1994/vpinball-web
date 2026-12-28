@@ -247,6 +247,27 @@ fn the_circles_normal_always_points_outwards() {
 }
 
 #[test]
+fn plane_ignores_only_balls_entirely_behind_its_back_face() {
+    for normal in [Vec3::Z, -Vec3::Z, Vec3::X] {
+        let plane = HitPlane {
+            normal,
+            d: 75.0,
+            material: Material::default(),
+        };
+        for radius in [12.5, 25.0, 40.0] {
+            let mut ball = Ball::new(normal * (plane.d - radius), radius);
+            ball.vel = -normal;
+            // VPX uses a strict comparison at exactly one diameter of overlap.
+            assert_eq!(plane.hit_test(&ball, 0.1).unwrap().hit_time, 0.0);
+            ball.pos -= normal * 0.01;
+            assert!(plane.hit_test(&ball, 0.1).is_none());
+            ball.vel = Vec3::ZERO;
+            assert!(plane.hit_test(&ball, 0.1).is_none());
+        }
+    }
+}
+
+#[test]
 fn the_playfield_plane_stops_the_fall() {
     // The playfield is the plane z=0 with the normal pointing up.
     let p = HitPlane {
