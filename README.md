@@ -621,9 +621,11 @@ same files, profile, simulation limit and `--runs 1 --seed 3`. Choose a
 different report path to keep the original. The default limits are 240
 simulated seconds (`--seconds`) and 300 wall-clock seconds (`--timeout`).
 
-Only `t2_l8` currently has a game-over check. A completed game requires a
-credit, a one-player start, balls 1 through 3 in play, a positive BCD score
-and the ROM's game-over flag. It can retry credit and start during boot.
+The [22 mapped ROMs](tools/autoplay.md) report score, ball number,
+remaining regular balls and Game Over in `game_state`. Completion requires
+a one-player start, motion on every numbered ball in order, upper playfield
+travel, a positive score and the ROM's Game Over signal. The `t2_l8` profile
+also requires credit and three balls. It can retry credit and start during boot.
 For other firmware the bot polls the display every 100 ms. It allows 10 s
 for diagnostics and 2 s after the first lit display, capped at 15 s plus
 seeded jitter. This is a heuristic. A lit display cannot confirm credit.
@@ -633,10 +635,12 @@ boot time, so allow at least 30 s for a useful run.
 The report tracks the first lit display during the wait (`display_ms`)
 and counts milliseconds with an unlocked ball moving faster than one
 simulation unit after Start (`motion_ticks`). No such motion by the limit
-is a `timeout` for sets without a game-over check. A script error takes
-precedence over motion or game over. Other moving sessions are marked
-`unverified`. Timeouts and failures cause a nonzero exit. Throughput includes
-all workers and table loading, excluding the Cargo build.
+is a `timeout`. A missing shooter switch on a profiled serve also times out.
+A script error takes precedence over motion or Game Over. Moving sessions
+without a verified finish are `unverified`, except that T2 retains its
+strict timeout and final score checks. Timeouts and failures cause a nonzero
+exit. Add `--require-completed` to reject unverified sessions as well.
+Throughput includes all workers and table loading, excluding the Cargo build.
 
 For focused physical shots use `tools/table_corpus.py` with the same profile
 option. Known revisions of F-14, LOTR and T2 get a separate cold boot for

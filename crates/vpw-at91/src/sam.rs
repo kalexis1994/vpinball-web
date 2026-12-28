@@ -117,6 +117,15 @@ impl Sam {
     pub fn take_stereo(&mut self) -> Vec<[f32; 2]> {
         self.memory.audio.take_stereo()
     }
+    /// Side-effect-free reads for host diagnostics. Never touch I/O registers.
+    pub fn ram_byte(&self, address: usize) -> Option<u8> {
+        match address {
+            0..=0xfffff => self.memory.peripherals.page0.get(address).copied(),
+            0x0210_0000..=0x0211_ffff => self.memory.nvram.get(address - 0x0210_0000).copied(),
+            _ => None,
+        }
+    }
+
     pub fn nvram(&self) -> &[u8] {
         &self.memory.nvram
     }

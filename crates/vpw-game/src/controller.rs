@@ -927,6 +927,26 @@ impl Machine {
         self.board.borrow().cmos().to_vec()
     }
 
+    /// Inspect live game state by CPU address without polling switches, firing
+    /// bus side effects or allocating a copy of the entire saved memory.
+    pub fn ram_byte(&self, address: usize) -> Option<u8> {
+        match &*self.board.borrow() {
+            Hardware::Wpc(board) => board.bus.nvram().get(address).copied(),
+            Hardware::S11(board) => board.cmos().get(address).copied(),
+            Hardware::Whitestar(board) => board.board.ram().get(address).copied(),
+            Hardware::Gts80(board) => board
+                .mem
+                .riot
+                .get(address / 128)?
+                .ram
+                .get(address % 128)
+                .copied(),
+            Hardware::Sam(board) => board.ram_byte(address),
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            Hardware::Pinmame(_) => None,
+        }
+    }
+
     /// Runs the board for a slice of table time.
     ///
     /// The board's clock and the table's are the same clock: one millisecond of

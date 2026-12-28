@@ -48,6 +48,8 @@ def main():
     parser.add_argument("--workers", type=int, default=1, help="simultaneous game processes")
     parser.add_argument("--seconds", type=int, default=240, help="simulation limit per game")
     parser.add_argument("--timeout", type=int, default=300, help="wall-clock seconds per process")
+    parser.add_argument("--require-completed", action="store_true",
+                        help="fail the batch if any game lacks a confirmed Game Over")
     parser.add_argument("--physics-profile", choices=("10.8", "10.9"))
     parser.add_argument("--report", type=Path, default=corpus.ROOT / "target/autoplay.jsonl")
     args = parser.parse_args()
@@ -75,9 +77,17 @@ def main():
             simulated += row.get("ticks", 0) / 1000
             counts[row["status"]] += 1
             print(json.dumps(row, ensure_ascii=False), file=out, flush=True)
+            state = row.get("game_state") or {}
+            progress = []
+            if state.get("started_ms") is not None:
+                progress = ["score", state["score"],
+                            "ball", f"{state['current_ball']}/{state['balls_per_game']}",
+                            "remaining", state["remaining"]]
+                if state["extra_balls"] is not None:
+                    progress.extend(["extra", state["extra_balls"]])
             print(row["status"], row.get("loaded_set") or row["source"],
                   "seed", row.get("seed"), "ticks", row.get("ticks"),
-                  row.get("error", ""), flush=True)
+                  *progress, row.get("error", ""), flush=True)
 
         def test(path, source, error=None):
             if error:
@@ -101,6 +111,8 @@ def main():
     elapsed = time.monotonic() - start
     print(f"{dict(counts)} | {simulated:.1f}s simulated in {elapsed:.1f}s "
           f"({simulated / elapsed:.2f}x aggregate) -> {args.report}")
+    if args.require_completed and counts["unverified"]:
+        return 1
     return 0 if seen and not counts["failed"] and not counts["timeout"] else 1
 
 

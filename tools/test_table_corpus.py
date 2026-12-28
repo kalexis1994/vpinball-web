@@ -64,6 +64,25 @@ class CorpusTests(unittest.TestCase):
             self.assertEqual([(r["seed"], r["status"]) for r in rows],
                              [(3, "completed"), (4, "timeout")])
 
+    def test_optional_strict_mode_keeps_unverified_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            table = Path(tmp) / "game.vpx"
+            table.write_bytes(b"table")
+            report = Path(tmp) / "session.jsonl"
+            argv = ["autoplay", str(table), "--roms", tmp, "--report", str(report)]
+            for strict, expected in [(False, 0), (True, 1)]:
+                result = {"status": "unverified", "ticks": 1000, "game_state": {
+                    "started_ms": 50, "score": 100, "current_ball": 1,
+                    "balls_per_game": 3, "remaining": 2, "extra_balls": None,
+                }}
+                with patch("sys.argv", argv + (["--require-completed"] if strict else [])), \
+                        patch.object(corpus, "build_probe"), \
+                        patch.object(autoplay, "session", return_value=result):
+                    self.assertEqual(autoplay.main(), expected)
+                row = json.loads(report.read_text(encoding="utf-8"))
+                self.assertEqual(row["game_state"]["remaining"], 2)
+                self.assertEqual(row["status"], "unverified")
+
     def test_directed_shot_requires_events_and_switch_together(self):
         handlers = ["leftslingshot_slingshot", "leftslingshot_timer"]
         check = {"handlers": [], "outputs": [],

@@ -4,20 +4,28 @@ Run from the workspace root. Each process owns a table, a seed, and a cold
 machine. Use the local VPX and ROM directories directly.
 
 ```powershell
-python tools/autoplay.py "$HOME/vpinball/tables" --roms "$HOME/vpinball/roms" --runs 2 --seconds 60 --workers 4
+python tools/autoplay.py "$HOME/vpinball/tables" --roms "$HOME/vpinball/roms" --runs 2 --seconds 240 --workers 4
 ```
 
 The default player uses the same Rust boards on desktop and WebAssembly.
 Leave `VPW_PINMAME_DLL` unset for the Rust tests.
+For a batch of supported ROM games, add `--require-completed` to exit
+with an error on any unverified session. This includes short runs and
+script-only tables. The default still allows partial startup checks.
 
 | Board | Sets | Execution |
 | --- | --- | --- |
 | WPC DMD and Fliptronics | `t2_l8`, `taf_l7`, `tz_94h` | Rust, including WASM |
-| WPC-S and WPC-95 | `tom_13`, `tom_14hb`, `afm_113b`, `mm_109b` | Rust, including WASM |
+| WPC-S and WPC-95 | `tom_13`, `afm_113b`, `mm_109b` | Rust, including WASM |
 | Stern SAM generation 1 | `twenty4_150` | Rust, including WASM |
+| System 11 | `diner_l4`, `esha_la3`, `f14_l1`, `pb_l5`, `taxi_l4`, `whirl_l3` | Rust, including WASM |
+| Gottlieb System 80 | `circus7`, `hh`, `spiderm7` | Rust, including WASM |
+| Data East | `jupk_600` | Rust, including WASM |
+| Whitestar | `apollo13`, `lotr`, `monopoly`, `simpprty`, `sprk_103` | Rust, including WASM |
 
-Only these profiles have been wired up. A booted CPU does not establish that
-the ROM is ready for play.
+The table lists the 22 firmware profiles with game state maps in the native
+autoplay probe. The map is selected by the actual loaded ROM. The optional
+DLL has no live RAM reader here. A booted CPU alone cannot establish readiness.
 
 ## Theatre of Magic
 
@@ -117,6 +125,37 @@ Results are JSON Lines. For the six additional sets, `serve` records the first
 release coil edge after Start, the following shooter switch closure, and the
 first subsequent upper-playfield movement in milliseconds. A missing contact
 produces a timeout even when a captive ball moves. These events establish
-progress during startup. Only the T2 decoder can currently confirm Game Over.
+progress during startup.
 Inspect warnings and errors separately and compare the same VPX hash, ROM hash,
 seed, and duration across revisions.
+
+### Confirming a game
+
+Every 20 ms the probe reads individual bytes of board RAM without touching I/O.
+A completed run requires idle firmware, a Start input, one player on ball one,
+motion on every numbered ball in order, upper playfield travel, a positive
+final score and an explicit Game Over signal. The signal must last 200 ms.
+T2 L-8 retains its original credit check and exact Game Over tick. The legacy
+`t2` object remains available. A short run with motion can be `unverified`
+even when the ball is still in play. An empty playfield or a stopped score
+cannot confirm Game Over. Check the final `status` for errors and timeouts.
+
+The `game_state` object is null for unmapped sets and script-only games.
+Its fields use the first player's score and the ROM's configured ball count.
+
+- `started_ms` and `over_ms` are simulation times. Both start as null.
+- `current_ball` retains the last valid number. `remaining` excludes the
+  current ball and extra balls. Zero can mean the last ball is in play.
+- `extra_balls` is null where the ROM has no mapped counter.
+- `served` and `first_motion_ms` pair numbered balls with their first
+  observed motion. Replays and multiball do not advance the number.
+- `score` is the latest readable score, or null for unavailable digits.
+  `inconsistent` flags changes in ball count, out-of-order numbers or
+  sustained multiplayer state.
+
+The extracted database in [game_state_maps.json](game_state_maps.json)
+is adapted from [Pinball Memory Maps](https://github.com/tomlogic/pinball-memory-maps)
+under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+It records the source revision and attribution. Addresses are ordered
+most significant byte first, including split scores. Only System 80 permits
+blank leading BCD digits. Use a separate verified entry for each ROM revision.

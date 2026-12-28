@@ -6,6 +6,7 @@ use std::time::Instant;
 
 mod audio_activity;
 mod dcs;
+mod game_state;
 mod serve;
 use serve::Serve;
 
@@ -17,47 +18,6 @@ impl Inputs {
             .wrapping_mul(6364136223846793005)
             .wrapping_add(1442695040888963407);
         (self.0 >> 32) as u32 % bound
-    }
-}
-
-// Same T2 L-8 memory map as web/tests/rom-game.spec.ts. Never infer game
-// over from the absence of balls: a lock or a bonus count can look identical.
-#[derive(Default)]
-struct T2 {
-    credit: bool,
-    started: bool,
-    served: Vec<u8>,
-    score: Option<u64>,
-    over: bool,
-}
-impl T2 {
-    fn sample(&mut self, ram: &[u8], in_scene: bool) -> Result<(), String> {
-        if ram.len() != 8192 {
-            return Err("unexpected T2 CMOS length".into());
-        }
-        let over = ram[135] != 0;
-        let ball = ram[1040];
-        self.credit |= over && (1..=10).contains(&ram[7315]);
-        self.started |= self.credit && !over && ball == 1 && ram[6036] == 1;
-        if self.started && !over && in_scene && !self.served.contains(&ball) {
-            self.served.push(ball);
-        }
-        if self.started && over {
-            self.over = true;
-            let mut score = 0u64;
-            for b in &ram[5936..5941] {
-                if b >> 4 > 9 || b & 15 > 9 {
-                    return Err("invalid T2 BCD score".into());
-                }
-                score = score * 100 + u64::from(b >> 4) * 10 + u64::from(b & 15);
-            }
-            self.score = Some(score);
-        }
-        Ok(())
-    }
-
-    fn complete(&self) -> bool {
-        self.over && self.served == [1, 2, 3] && self.score.is_some_and(|v| v > 0)
     }
 }
 
@@ -119,8 +79,8 @@ pub(super) fn play(
             "messages":game.take_messages(),"errors":trace.errors,"warnings":trace.warnings
         }));
     }
-    let is_t2 = set.as_deref() == Some("t2_l8");
-    let mut state = T2::default();
+    let mut progress = game_state::Monitor::new(set.as_deref());
+    let is_t2 = progress.is_t2;
     let mut rng = Inputs(seed);
     let mut buttons = [
         ("KeyZ", false, 0u32),
@@ -186,7 +146,13 @@ pub(super) fn play(
         // Some games take multiple coins per credit. An EM can also be
         // powering up during the first coin. Only try again if no ball was
         // served, and release held controls before the next coin/start pair.
-        if retry_start(t, start_at, attempts, first_motion.is_some(), is_t2) {
+        if retry_start(
+            t,
+            start_at,
+            attempts,
+            first_motion.is_some() || progress.started(),
+            is_t2,
+        ) {
             for (code, down, next) in &mut buttons {
                 if *down {
                     key(code, false);
@@ -198,25 +164,26 @@ pub(super) fn play(
             start_at = coin + 1800;
             attempts += 1;
         }
-        if t == coin && (!is_t2 || !state.credit) {
+        if t == coin && (!is_t2 || !progress.credit) {
             key("Digit5", true);
         }
         if t == coin + 120 {
             key("Digit5", false);
-            if is_t2 && !state.credit {
+            if is_t2 && !progress.credit {
                 coin += 1800;
             }
         }
-        if t == start_at && (!is_t2 || state.credit && !state.started) {
+        if t == start_at && (!is_t2 || progress.credit && !progress.started()) {
             key("Digit1", true);
+            progress.press_start();
         }
         if t == start_at + 350 {
             key("Digit1", false);
-            if is_t2 && !state.started {
+            if is_t2 && !progress.started() {
                 start_at += 1800;
             }
         }
-        if state.started || (!is_t2 && t >= start_at + 1900) {
+        if (is_t2 && progress.started()) || (!is_t2 && t >= start_at + 1900) {
             for (code, down, next) in &mut buttons {
                 if t < *next {
                     continue;
@@ -337,11 +304,9 @@ pub(super) fn play(
             }
             last_switches = switches;
             changes += u32::from(previous.replace(out).is_some_and(|p| p != out));
-            if is_t2 {
-                state.sample(&m.cmos(), !engine.balls.is_empty())?;
-                if state.over {
-                    break;
-                }
+            progress.observe(&m, ticks, moving);
+            if progress.finished() {
+                break;
             }
         }
     }
@@ -378,11 +343,11 @@ pub(super) fn play(
         && (motion_ticks == 0 || serve.as_ref().is_some_and(|s| s.shooter_ms.is_none()))
     {
         "timeout"
+    } else if progress.complete() && first_upper_half.is_some() {
+        "completed"
     } else if !is_t2 {
         "unverified"
-    } else if state.complete() {
-        "completed"
-    } else if state.over {
+    } else if progress.finished() {
         "failed"
     } else {
         "timeout"
@@ -391,8 +356,9 @@ pub(super) fn play(
         json!({"serve":serve.map(|s|s.report()),"first_upper_half":first_upper_half,"first_pulses":first_pulses,"status":status,"seed":seed,"loaded_set":set,"rom_requests":*dirs.requests.borrow(),
         "physics_profile":game.engine.borrow().physics_profile().label(),"file_physics_profile":original.label(),
         "ticks":ticks,"wall_seconds":elapsed,"load_seconds":boot,"max_balls":max_balls,"output_changes":changes,"rom_audio":rom_audio,
-        "last_movement":last_movement,"recent":recent,"switch_closures_20ms":edges.as_slice(),"flips":flips,"inputs":input_log,"t2":is_t2.then(||json!({"credit":state.credit,"started":state.started,"served":state.served,"over":state.over,"score":state.score})),
+        "last_movement":last_movement,"recent":recent,"switch_closures_20ms":edges.as_slice(),"flips":flips,"inputs":input_log,"t2":progress.t2_report(),
         "board_activity":audio_activity.report(),
+        "game_state":progress.report(),
         "display_ms":display_ms,"motion_ticks":motion_ticks,"first_motion":first_motion,"last_motion":last_motion,
         "message_count":message_count,"messages":messages,"handlers":trace.events,"errors":trace.errors,"warnings":trace.warnings}),
     )
@@ -400,7 +366,7 @@ pub(super) fn play(
 
 #[cfg(test)]
 mod tests {
-    use super::{T2, coin_base, retry_start};
+    use super::{coin_base, retry_start};
 
     #[test]
     fn retry_is_bounded_and_never_adds_a_player_after_motion() {
@@ -418,47 +384,5 @@ mod tests {
         assert_eq!(coin_base(Some(9_500)), 11_500);
         assert_eq!(coin_base(Some(14_900)), 15_000);
         assert_eq!(coin_base(None), 15_000);
-    }
-
-    #[test]
-    fn completion_requires_credit_start_and_three_live_balls() {
-        let mut ram = [0_u8; 8192];
-        let mut game = T2::default();
-        ram[135] = 1;
-        ram[7315] = 1;
-        game.sample(&ram, false).unwrap();
-        assert!(!game.over);
-        ram[135] = 0;
-        ram[6036] = 1;
-        for n in 1..=3 {
-            ram[1040] = n;
-            game.sample(&ram, false).unwrap();
-            assert_eq!(game.served.len(), usize::from(n - 1));
-            game.sample(&ram, true).unwrap();
-            game.sample(&ram, true).unwrap();
-        }
-        ram[5936..5941].copy_from_slice(&[0, 0x01, 0x81, 0x61, 0x30]);
-        assert!(!game.complete());
-        ram[135] = 1;
-        game.sample(&ram, false).unwrap();
-        assert!(game.complete());
-        assert_eq!(game.score, Some(1_816_130));
-    }
-
-    #[test]
-    fn missed_ball_or_bad_memory_never_counts_as_completed() {
-        let mut game = T2 {
-            started: true,
-            served: vec![1, 3],
-            ..Default::default()
-        };
-        let mut ram = [0_u8; 8192];
-        ram[135] = 1;
-        ram[5940] = 0x10;
-        game.sample(&ram, false).unwrap();
-        assert!(!game.complete());
-        ram[5940] = 0xfa;
-        assert!(game.sample(&ram, false).is_err());
-        assert!(game.sample(&ram[..1024], false).is_err());
     }
 }

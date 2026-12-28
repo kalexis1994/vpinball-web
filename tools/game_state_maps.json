@@ -1,0 +1,209 @@
+{
+  "metadata": {
+    "source": "https://github.com/tomlogic/pinball-memory-maps/tree/5d0cd80b1ec753e06e53402ad397f79b827e4db6",
+    "license": "https://opendatacommons.org/licenses/odbl/1-0/",
+    "contents": "https://opendatacommons.org/licenses/dbcl/1-0/",
+    "copyright": [
+      "Copyright (C) 2016 by Tom Collins <tom@tomlogic.com>",
+      "Copyright (C) 2017 by Dave Horse <horse@horsesoft.uk>",
+      "Copyright (C) 2017 by Mike Metzger <mike@flexiblecreations.com>",
+      "Copyright (C) 2022 https://github.com/horseyhorsey",
+      "Copyright (C) 2024 by Francis De Brabandere <francisdb@gmail.com>",
+      "Copyright (C) 2025 by Tom Collins <tom@scorbit.io>",
+      "Copyright (C) 2025 by Tom Collins <tom@tomlogic.com>",
+      "Copyright (C) 2026 by Tom Collins <tom@scorbit.io>",
+      "Copyright (C) 2026 by Wes Smith <evilwraith@gmail.com>"
+    ],
+    "changes": "Selected single-player fields for the local ROM profiles. Byte addresses are ordered most significant first."
+  },
+  "sets": {
+    "afm_113b": {
+      "platform": "williams-wpc-12K",
+      "current_ball": {"bytes": [950], "encoding": "int"},
+      "ball_count": {"bytes": [7064], "encoding": "int"},
+      "player_count": {"bytes": [5905], "encoding": "int"},
+      "game_over": {"bytes": [135], "encoding": "bool"},
+      "extra_balls": {"bytes": [951], "encoding": "int"},
+      "score": {"bytes": [5792,5793,5794,5795,5796,5797], "encoding": "bcd"}
+    },
+    "apollo13": {
+      "platform": "whitestar",
+      "current_ball": {"bytes": [468], "encoding": "int"},
+      "ball_count": {"bytes": [7693], "encoding": "bcd"},
+      "player_count": {"bytes": [470], "encoding": "int"},
+      "game_over": {"bytes": [467], "encoding": "bool", "invert": true},
+      "score": {"bytes": [5330,5331,5332,5333,5334], "encoding": "bcd"}
+    },
+    "circus7": {
+      "platform": "gottlieb-system80-2prom",
+      "current_ball": {"bytes": [228], "encoding": "bcd", "mask": 15},
+      "ball_count": {"bytes": [67], "encoding": "bcd", "mask": 15},
+      "player_count": {"bytes": [25], "encoding": "int"},
+      "game_over": {"bytes": [25], "encoding": "bool", "invert": true},
+      "score": {"bytes": [212,211,210], "encoding": "display_bcd", "scale": 10}
+    },
+    "diner_l4": {
+      "platform": "williams-system11-48K",
+      "current_ball": {"bytes": [56], "encoding": "bcd", "mask": 15},
+      "ball_count": {"bytes": [1928], "encoding": "bcd"},
+      "player_count": {"bytes": [169], "encoding": "int", "offset": 1},
+      "game_over": {"bytes": [166], "encoding": "bool"},
+      "extra_balls": {"bytes": [173], "encoding": "int"},
+      "score": {"bytes": [512,513,514,515], "encoding": "bcd"}
+    },
+    "esha_la3": {
+      "platform": "williams-system11-48K",
+      "current_ball": {"bytes": [56], "encoding": "bcd", "mask": 15},
+      "ball_count": {"bytes": [1928], "encoding": "bcd"},
+      "player_count": {"bytes": [178], "encoding": "int", "offset": 1},
+      "game_over": {"bytes": [175], "encoding": "bool"},
+      "extra_balls": {"bytes": [182], "encoding": "int"},
+      "score": {"bytes": [512,513,514,515], "encoding": "bcd"}
+    },
+    "f14_l1": {
+      "platform": "williams-system11-48K",
+      "current_ball": {"bytes": [56], "encoding": "bcd", "mask": 15},
+      "ball_count": {"bytes": [1928], "encoding": "bcd"},
+      "player_count": {"bytes": [168], "encoding": "int", "offset": 1},
+      "game_over": {"bytes": [165], "encoding": "bool"},
+      "extra_balls": {"bytes": [172], "encoding": "int"},
+      "score": {"bytes": [512,513,514,515], "encoding": "bcd"}
+    },
+    "hh": {
+      "platform": "gottlieb-system80-1prom",
+      "current_ball": {"bytes": [228], "encoding": "bcd", "mask": 15},
+      "ball_count": {"bytes": [67], "encoding": "bcd", "mask": 15},
+      "player_count": {"bytes": [25], "encoding": "int"},
+      "game_over": {"bytes": [25], "encoding": "bool", "invert": true},
+      "score": {"bytes": [212,211,210], "encoding": "display_bcd"}
+    },
+    "jupk_600": {
+      "platform": "dataeast",
+      "current_ball": {"bytes": [426], "encoding": "int"},
+      "ball_count": {"bytes": [7692], "encoding": "bcd"},
+      "player_count": {"bytes": [428], "encoding": "int"},
+      "game_over": {"bytes": [425], "encoding": "bool", "invert": true},
+      "score": {"bytes": [5860,5844,5845,5846,5847], "encoding": "bcd"}
+    },
+    "lotr": {
+      "platform": "whitestar",
+      "current_ball": {"bytes": [875], "encoding": "bcd"},
+      "ball_count": {"bytes": [7693], "encoding": "bcd"},
+      "player_count": {"bytes": [876], "encoding": "bcd"},
+      "game_over": {"bytes": [874], "encoding": "bool", "invert": true},
+      "score": {"bytes": [5723,5724,5725,5726,5727], "encoding": "bcd"}
+    },
+    "mm_109b": {
+      "platform": "williams-wpc-12K",
+      "current_ball": {"bytes": [947], "encoding": "int"},
+      "ball_count": {"bytes": [7058], "encoding": "int"},
+      "player_count": {"bytes": [5901], "encoding": "int"},
+      "game_over": {"bytes": [135], "encoding": "bool"},
+      "extra_balls": {"bytes": [948], "encoding": "int"},
+      "score": {"bytes": [5792,5793,5794,5795,5796], "encoding": "bcd"}
+    },
+    "monopoly": {
+      "platform": "whitestar",
+      "current_ball": {"bytes": [693], "encoding": "bcd"},
+      "ball_count": {"bytes": [7696], "encoding": "bcd"},
+      "player_count": {"bytes": [694], "encoding": "bcd"},
+      "game_over": {"bytes": [692], "encoding": "bool", "invert": true},
+      "score": {"bytes": [5460,5461,5462,5463,5464], "encoding": "bcd"}
+    },
+    "pb_l5": {
+      "platform": "williams-system11-48K",
+      "current_ball": {"bytes": [56], "encoding": "bcd", "mask": 15},
+      "ball_count": {"bytes": [1928], "encoding": "bcd"},
+      "player_count": {"bytes": [172], "encoding": "int", "offset": 1},
+      "game_over": {"bytes": [169], "encoding": "bool"},
+      "extra_balls": {"bytes": [176], "encoding": "int"},
+      "score": {"bytes": [512,513,514,515], "encoding": "bcd"}
+    },
+    "simpprty": {
+      "platform": "whitestar",
+      "current_ball": {"bytes": [778], "encoding": "bcd"},
+      "ball_count": {"bytes": [7693], "encoding": "bcd"},
+      "player_count": {"bytes": [779], "encoding": "bcd"},
+      "game_over": {"bytes": [777], "encoding": "bool", "invert": true},
+      "score": {"bytes": [5718,5719,5720,5721,5722], "encoding": "bcd"}
+    },
+    "spiderm7": {
+      "platform": "gottlieb-system80-2prom",
+      "current_ball": {"bytes": [228], "encoding": "bcd", "mask": 15},
+      "ball_count": {"bytes": [67], "encoding": "bcd", "mask": 15},
+      "player_count": {"bytes": [25], "encoding": "int"},
+      "game_over": {"bytes": [25], "encoding": "bool", "invert": true},
+      "score": {"bytes": [212,211,210], "encoding": "display_bcd", "scale": 10}
+    },
+    "sprk_103": {
+      "platform": "whitestar",
+      "current_ball": {"bytes": [500], "encoding": "bcd"},
+      "ball_count": {"bytes": [7697], "encoding": "bcd"},
+      "player_count": {"bytes": [502], "encoding": "bcd"},
+      "game_over": {"bytes": [499], "encoding": "bool", "invert": true},
+      "score": {"bytes": [5452,5453,5454,5455,5456], "encoding": "bcd"}
+    },
+    "t2_l8": {
+      "platform": "williams-wpc-8K",
+      "current_ball": {"bytes": [1040], "encoding": "int"},
+      "ball_count": {"bytes": [6944], "encoding": "int"},
+      "player_count": {"bytes": [6036], "encoding": "int"},
+      "game_over": {"bytes": [135], "encoding": "bool"},
+      "extra_balls": {"bytes": [1041], "encoding": "int"},
+      "score": {"bytes": [5936,5937,5938,5939,5940], "encoding": "bcd"}
+    },
+    "taf_l7": {
+      "platform": "williams-wpc-8K",
+      "current_ball": {"bytes": [1040], "encoding": "int"},
+      "ball_count": {"bytes": [6944], "encoding": "int"},
+      "player_count": {"bytes": [6053], "encoding": "int"},
+      "game_over": {"bytes": [141], "encoding": "bool"},
+      "extra_balls": {"bytes": [1041], "encoding": "int"},
+      "score": {"bytes": [5936,5937,5938,5939,5940], "encoding": "bcd"}
+    },
+    "taxi_l4": {
+      "platform": "williams-system11-48K",
+      "current_ball": {"bytes": [56], "encoding": "bcd", "mask": 15},
+      "ball_count": {"bytes": [1928], "encoding": "bcd"},
+      "player_count": {"bytes": [178], "encoding": "int", "offset": 1},
+      "game_over": {"bytes": [175], "encoding": "bool"},
+      "extra_balls": {"bytes": [182], "encoding": "int"},
+      "score": {"bytes": [512,513,514,515], "encoding": "bcd"}
+    },
+    "tom_13": {
+      "platform": "williams-wpc-12K",
+      "current_ball": {"bytes": [944], "encoding": "int"},
+      "ball_count": {"bytes": [6944], "encoding": "int"},
+      "player_count": {"bytes": [5909], "encoding": "int"},
+      "game_over": {"bytes": [141], "encoding": "bool"},
+      "extra_balls": {"bytes": [945], "encoding": "int"},
+      "score": {"bytes": [5792,5793,5794,5795,5796], "encoding": "bcd"}
+    },
+    "twenty4_150": {
+      "platform": "stern-sam",
+      "current_ball": {"bytes": [34675624], "encoding": "int"},
+      "ball_count": {"bytes": [34611448], "encoding": "int"},
+      "player_count": {"bytes": [34670848], "encoding": "int"},
+      "game_over": {"bytes": [206452], "encoding": "bool", "mask": 16},
+      "score": {"bytes": [34671079,34671078,34671077,34671076], "encoding": "int"}
+    },
+    "tz_94h": {
+      "platform": "williams-wpc-8K",
+      "current_ball": {"bytes": [947], "encoding": "int"},
+      "ball_count": {"bytes": [7136], "encoding": "int"},
+      "player_count": {"bytes": [5913], "encoding": "int"},
+      "game_over": {"bytes": [141], "encoding": "bool"},
+      "extra_balls": {"bytes": [948], "encoding": "int"},
+      "score": {"bytes": [5792,5793,5794,5795,5796,5797], "encoding": "bcd"}
+    },
+    "whirl_l3": {
+      "platform": "williams-system11-48K",
+      "current_ball": {"bytes": [56], "encoding": "bcd", "mask": 15},
+      "ball_count": {"bytes": [1928], "encoding": "bcd"},
+      "player_count": {"bytes": [166], "encoding": "int", "offset": 1},
+      "game_over": {"bytes": [163], "encoding": "bool"},
+      "extra_balls": {"bytes": [170], "encoding": "int"},
+      "score": {"bytes": [512,513,514,515], "encoding": "bcd"}
+    }
+  }
+}
