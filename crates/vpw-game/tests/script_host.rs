@@ -9,6 +9,54 @@ fn game(script: &str) -> Game {
 }
 
 #[test]
+fn primitive_placement_aliases_share_the_same_live_transform() {
+    use vpin::vpx::gameitem::{GameItemEnum, primitive::Primitive};
+    let mut table = vpin::vpx::VPX::default();
+    table.gameitems.push(GameItemEnum::Primitive(Primitive {
+        name: "Bat".into(),
+        ..Default::default()
+    }));
+    let mut script = String::from("Sub Table1_Init()\n");
+    for (index, property) in [
+        "RotX", "RotY", "RotZ", "TransX", "TransY", "TransZ", "ObjRotX", "ObjRotY", "ObjRotZ",
+    ]
+    .iter()
+    .enumerate()
+    {
+        script.push_str(&format!("Bat.RotAndTra{index} = {}\nBat.{property} = Bat.{property} + 10\nBat.{property} = Bat.RotAndTra{index} + 100\n",index+1));
+    }
+    script.push_str("End Sub\n");
+    table.gamedata.code = script.as_bytes().into();
+    let mut scene = vpw_table::geometry::extract(&table);
+    let mut game = Game::load(&table, &mut scene, Resources::new(Rc::new(NoLibraries))).unwrap();
+    game.start().unwrap();
+    assert_eq!(
+        game.items().get("Bat").unwrap().placement(),
+        std::array::from_fn(|i| 111.0 + i as f32)
+    );
+}
+
+#[test]
+fn primitive_appearance_reads_authored_values_and_accepts_live_changes() {
+    use vpin::vpx::gameitem::{GameItemEnum, primitive::Primitive};
+    let mut table = vpin::vpx::VPX::default();
+    table.gameitems.push(GameItemEnum::Primitive(Primitive {
+        name: "Panel".into(),
+        alpha: Some(65.0),
+        disable_lighting_top: Some(0.25),
+        ..Default::default()
+    }));
+    table.gamedata.code = b"Sub Table1_Init()\nPanel.Opacity = Panel.Opacity - 40\nPanel.BlendDisableLighting = Panel.BlendDisableLighting * 2\nEnd Sub\n".as_slice().into();
+    let mut scene = vpw_table::geometry::extract(&table);
+    let mut game = Game::load(&table, &mut scene, Resources::new(Rc::new(NoLibraries))).unwrap();
+    game.start().unwrap();
+    assert_eq!(
+        game.items().get("Panel").unwrap().primitive_appearance(),
+        (0.25, 0.5)
+    );
+}
+
+#[test]
 fn modern_primitive_can_be_enabled_by_the_table_after_load() {
     use vpin::vpx::gameitem::{GameItemEnum, primitive::Primitive};
     use vpw_math::Vec3;

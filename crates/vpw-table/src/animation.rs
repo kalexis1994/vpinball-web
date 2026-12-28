@@ -299,14 +299,16 @@ fn moving_primitives(vpx: &VPX, out: &mut Vec<AnimatedPart>) {
         let GameItemEnum::Primitive(p) = item else {
             continue;
         };
-        if p.static_rendering {
+        // Part opacity is independent of the shared material. A faded
+        // primitive needs its own uniform even if its vertices never move.
+        if p.static_rendering && p.alpha.unwrap_or(100.0) == 100.0 {
             continue;
         }
         // Being hidden at load time is not a reason to leave it out. Whether a
         // part is drawn is asked every frame, of the live object, and the
         // script is free to answer differently a moment later — that is the
         // whole point of a part the table marked dynamic.
-        let Some(mesh) = crate::geometry::primitive_part(p) else {
+        let Some(mesh) = crate::geometry::table_primitive(vpx, p) else {
             continue;
         };
         // The whole placement is rebuilt from the numbers each frame, so

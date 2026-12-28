@@ -639,6 +639,14 @@ impl Game {
         }
     }
 
+    /// Primitive opacity and lighting override, including changes from VBScript.
+    pub fn part_appearance(&self, i: usize) -> Option<(f32, f32)> {
+        let vpw_table::animation::Animation::Primitive { index } = self.parts.get(i)?.anim else {
+            return None;
+        };
+        Some(self.state.items.by_index(index)?.primitive_appearance())
+    }
+
     /// Whether the `i`th moving part should be drawn at all.
     ///
     /// The script hides and shows parts as it likes, and on a table with

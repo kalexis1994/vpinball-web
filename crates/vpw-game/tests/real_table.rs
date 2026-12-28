@@ -241,29 +241,26 @@ fn the_primitive_the_script_turns_is_drawn_where_the_script_puts_it() {
         return;
     };
 
-    // The built-in flipper is hidden and the bat is shown. Both are moving
-    // parts; the difference is which one the script wants drawn.
+    // Some versions hide the stock bat in the file, so it has no draw mesh.
     for _ in 0..200 {
         l.game.step();
     }
     let flipper = l
         .game
-        .parts()
-        .iter()
-        .position(|p| p.mesh.name.eq_ignore_ascii_case("LeftFlipper"))
+        .items()
+        .get("LeftFlipper")
         .expect("the table has a LeftFlipper");
-    assert!(
-        !l.game.part_visible(flipper),
-        "the script hides the built-in flipper"
-    );
+    assert!(!flipper.visible(), "the script hides the built-in flipper");
     assert!(l.game.part_visible(bat), "and shows the primitive bat");
 
+    l.game.new_frame();
     let at_rest = l.game.part_transform(bat);
 
     l.game.key("KeyZ", true);
     for _ in 0..200 {
         l.game.step();
     }
+    l.game.new_frame();
     let raised = l.game.part_transform(bat);
 
     assert_ne!(
@@ -274,6 +271,15 @@ fn the_primitive_the_script_turns_is_drawn_where_the_script_puts_it() {
     assert_eq!(
         at_rest.w_axis, raised.w_axis,
         "a flipper turns about its pivot; it does not travel"
+    );
+    l.game.key("KeyZ", false);
+    for _ in 0..200 {
+        l.game.step();
+    }
+    l.game.new_frame();
+    assert!(
+        at_rest.abs_diff_eq(l.game.part_transform(bat), 0.001),
+        "the bat should return to its resting angle after release"
     );
 }
 

@@ -402,6 +402,33 @@ fn light_layer(name: &str, lamp: Option<&str>) -> AnimatedPart {
 }
 
 #[test]
+fn primitive_opacity_fades_the_mesh_and_restores_opaque_depth_writes() {
+    let Some(mut held) = gpu() else { return };
+    let gpu = &mut *held;
+    let scene = floor_scene();
+    let uploaded = gpu.upload(&scene);
+    let camera = top_down();
+    gpu.upload_dynamic(&scene, &[]);
+    let floor = gpu.render(&uploaded, &camera);
+    let mut panel = light_layer("Panel", None);
+    panel.mesh.additive = None;
+    gpu.upload_dynamic(&scene, &[panel]);
+    let mut draw = |alpha| {
+        let parts = gpu.dynamic.as_mut().unwrap();
+        parts.set_part_appearance(&gpu.queue, 0, alpha, 1.0);
+        assert_eq!(parts.any(true), alpha < 1.0);
+        gpu.render(&uploaded, &camera)
+    };
+    let hidden = draw(0.0);
+    let faded = draw(0.35);
+    let opaque = draw(1.0);
+    assert!(changed(&floor, &hidden).is_empty());
+    assert!(changed(&hidden, &faded).len() > 200);
+    assert!(changed(&faded, &opaque).len() > 200);
+    assert_eq!(opaque, draw(1.0));
+}
+
+#[test]
 fn a_layer_of_light_adds_to_the_table_rather_than_covering_it() {
     let Some(mut held) = gpu() else { return };
     let gpu = &mut *held;

@@ -891,14 +891,17 @@ fn sync(table: &mut Game, renderer: &mut TableRenderer, dt_ms: f32) {
             (i, level)
         })
         .collect();
-    for (i, level) in levels {
-        dynamic.set_layer_level(&queue, i, level);
-    }
     for i in 0..table.parts().len() {
+        if let Some((opacity, lighting)) = table.part_appearance(i) {
+            dynamic.set_part_appearance(&queue, i, opacity, lighting);
+        }
         // Through the table rather than off the part: a primitive is placed by
         // the script, and only the table knows what the script has written.
         dynamic.set_part_transform(&queue, i, table.part_transform(i));
         dynamic.set_part_visible(i, table.part_visible(i));
+    }
+    for (i, level) in levels {
+        dynamic.set_layer_level(&queue, i, level);
     }
 
     let engine = table.engine.borrow();

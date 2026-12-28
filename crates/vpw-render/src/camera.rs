@@ -343,7 +343,7 @@ impl Camera {
         }
         let camera = Self {
             target: (min + max) * 0.5,
-            inclination: authored.map_or_else(|| view.inclination(), |a| a.inclination),
+            inclination: authored.map_or_else(|| view.inclination(), |a| 90.0 - a.inclination),
             lens: match authored {
                 Some(a) => Lens::Perspective { fov: a.fov },
                 None => view.lens(),
@@ -383,6 +383,60 @@ impl Camera {
         if matches!(view, View::Overhead) {
             camera.clip_above(playfield.0.z + GLASS_CEILING_VPU);
         }
+        camera
+    }
+
+    /// Frame playable geometry independently of the room, apron below the
+    /// player and backbox. The gallery still takes a whole-machine photo.
+    pub fn for_playfield(
+        view: View,
+        playfield: (Vec3, Vec3),
+        aspect: f32,
+        occupied: &[Vec3],
+        authored: vpw_table::geometry::AuthoredView,
+    ) -> Self {
+        let (min, max) = playfield;
+        // VP's legacy rotation starts facing straight down (ViewSetup.cpp).
+        // Camera::eye measures elevation from the plane. Keep the presets
+        // distinct even on tables that use the same setup for both screens.
+        let elevation = 90.0 - authored.inclination;
+        let (inclination, fov, layback) = match view {
+            View::Front => (
+                elevation.clamp(38.0, 56.0),
+                authored.fov.clamp(24.0, 48.0),
+                0.0,
+            ),
+            View::Cabinet => (
+                elevation.clamp(62.0, 82.0),
+                authored.fov.clamp(12.0, 30.0),
+                authored.layback,
+            ),
+            View::Overhead => {
+                return Self::for_view_of(view, playfield, playfield, aspect, occupied);
+            }
+        };
+        let mut points = box_corners(min, max).to_vec();
+        // Include ramps at their real positions. Distant walls, room ceilings
+        // and parts below the floor must never drive the zoom.
+        points.extend(occupied.iter().copied().filter(|p| {
+            p.is_finite()
+                && p.x >= min.x
+                && p.x <= max.x
+                && p.y >= min.y
+                && p.y <= max.y
+                && p.z >= min.z
+                && p.z <= min.z + GLASS_CEILING_VPU
+        }));
+        let mut camera = Self {
+            target: (min + max) * 0.5,
+            inclination,
+            lens: Lens::Perspective { fov },
+            layback,
+            ..Default::default()
+        };
+        camera = Self::fit_legacy(camera, &points, aspect);
+        camera.distance *= 1.018;
+        camera.bracket_depth(&points);
         camera
     }
 
@@ -697,7 +751,8 @@ impl Camera {
         //
         // A tenth past the nearest corner, so there is a machine in front of
         // you rather than around you.
-        camera.distance = up_dist.max(right_dist).max(nearest * 1.1).max(1.0);
+        // Leave a small tolerance for projection rounding at the frustum edges.
+        camera.distance = up_dist.max(right_dist).max(nearest * 1.1).max(1.0) * 1.0001;
         camera
     }
 

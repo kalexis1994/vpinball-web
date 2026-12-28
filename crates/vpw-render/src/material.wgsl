@@ -686,5 +686,7 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
         color = mix(color, diffuse, material.blend.x);
     }
 
-    return vec4<f32>(color, alpha);
+    // Primitive opacity is applied after the material's angle-dependent
+    // opacity, as in BasicShader's final staticColor_Alpha multiplication.
+    return vec4<f32>(color, alpha * (1.0 - material.blend.y));
 }

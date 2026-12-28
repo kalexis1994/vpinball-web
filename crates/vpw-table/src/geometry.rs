@@ -483,7 +483,7 @@ pub struct Lighting {
 /// Angles are degrees, offsets are VPU.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AuthoredView {
-    /// How far above the playfield the eye sits. `BG_INCLINATION`.
+    /// VP legacy tilt in degrees from a straight-down view. `BG_INCLINATION`.
     pub inclination: f32,
     /// Vertical field of view. `BG_FOV`.
     pub fov: f32,
@@ -960,18 +960,8 @@ pub(crate) fn extract_with_gate_depths(
         }
 
         if let GameItemEnum::Primitive(p) = item
-            && let Some(mut mesh) = primitive_mesh(p)
+            && let Some(mesh) = table_primitive(vpx, p)
         {
-            // For that primitive the original **overrides** material and image
-            // with the table's before drawing it (`primitive.cpp:1048-1053`).
-            // Without this the table is drawn with whatever material the
-            // primitive carries — often none — and the playfield comes out flat
-            // and gray.
-            if is_playfield(&p.name) {
-                mesh.material = g.playfield_material.clone();
-                mesh.image = g.image.clone();
-                mesh.kind = MeshKind::Playfield;
-            }
             meshes.push(mesh);
         }
     }
@@ -1120,12 +1110,7 @@ pub(crate) fn extract_with_gate_depths(
     Scene {
         gate_depths,
         view: AuthoredView {
-            // A file that never wrote a field leaves a zero there, and zero is
-            // not a camera: an inclination of zero looks along the playfield
-            // edge-on and a field of view of zero has no width at all. So a
-            // number that cannot be meant is replaced by the one Visual
-            // Pinball would have used.
-            inclination: sane(g.bg_inclination_desktop, 5.0..=85.0, 45.0),
+            inclination: sane(g.bg_inclination_desktop, 0.0..=85.0, 45.0),
             fov: sane(g.bg_fov_desktop, 5.0..=120.0, 45.0),
             layback: g.bg_layback_desktop,
             offset: Vec3::new(
@@ -1135,7 +1120,7 @@ pub(crate) fn extract_with_gate_depths(
             ),
         },
         cabinet: AuthoredView {
-            inclination: sane(g.bg_inclination_fullscreen, 1.0..=85.0, 22.0),
+            inclination: sane(g.bg_inclination_fullscreen, 0.0..=85.0, 22.0),
             fov: sane(g.bg_fov_fullscreen, 5.0..=120.0, 20.0),
             layback: sane(g.bg_layback_fullscreen, 0.0..=89.0, 0.0),
             offset: Vec3::new(
@@ -1280,6 +1265,18 @@ fn playfield_quad(b: Bounds, image: &str, material: &str) -> Mesh {
 /// resting pose.
 pub fn primitive_part(p: &Primitive) -> Option<Mesh> {
     primitive_mesh(p)
+}
+
+/// Primitive::Render applies the table's art to playfield_mesh on both the
+/// static and the animated paths. The primitive's own image is often empty.
+pub(crate) fn table_primitive(vpx: &VPX, p: &Primitive) -> Option<Mesh> {
+    let mut mesh = primitive_mesh(p)?;
+    if is_playfield(&p.name) {
+        mesh.material.clone_from(&vpx.gamedata.playfield_material);
+        mesh.image.clone_from(&vpx.gamedata.image);
+        mesh.kind = MeshKind::Playfield;
+    }
+    Some(mesh)
 }
 
 /// What the primitive says about being added rather than lit.

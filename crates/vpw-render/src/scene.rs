@@ -65,7 +65,7 @@ pub struct GpuMaterial {
     /// w = emissive: the texel is the light itself, skip the light loop
     pub extra: [f32; 4],
     /// x = how much of the scene's light the part refuses, 0..1. See
-    /// [`vpw_table::geometry::Mesh::disable_lighting`]. The rest is spare.
+    /// [`vpw_table::geometry::Mesh::disable_lighting`]. y = primitive transparency.
     pub blend: [f32; 4],
 }
 

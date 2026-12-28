@@ -436,8 +436,19 @@ impl TableRenderer {
     fn reframe(&mut self) {
         // A camera that moved makes every photograph a lie.
         self.invalidate_flat();
-        if let Some(camera) = self.camera_for(self.view) {
-            self.camera = camera;
+        if let Some((table, _)) = self.framing {
+            let (width, height) = self.gpu.size();
+            let authored = match self.view {
+                crate::camera::View::Cabinet => self.cabinet,
+                _ => self.authored,
+            };
+            self.camera = Camera::for_playfield(
+                self.view,
+                (table.min, table.max),
+                width as f32 / height.max(1) as f32,
+                &self.occupied,
+                authored.unwrap_or_default(),
+            );
         }
         // And moves the table on the screen, which is what decides which of
         // the backdrop's windows the score can use. See

@@ -512,6 +512,41 @@ fn the_front_view_keeps_everything_above_the_glass() {
 }
 
 #[test]
+fn playable_presets_fit_the_field_with_distant_room_geometry_and_offsets() {
+    use vpw_render::camera::View;
+    let (field, _) = machine();
+    let room = [
+        Vec3::new(-2000.0, 5000.0, 0.0),
+        Vec3::new(420.0, 890.0, 1200.0),
+    ];
+    for aspect in [9.0 / 16.0, 16.0 / 9.0, 1.0, 9.0 / 20.0] {
+        for view in [View::Front, View::Cabinet] {
+            let authored = vpw_table::geometry::AuthoredView {
+                inclination: 22.0,
+                fov: 25.0,
+                layback: 60.0,
+                offset: Vec3::splat(4000.0),
+            };
+            let camera = Camera::for_playfield(view, field, aspect, &room, authored);
+            if view == View::Cabinet {
+                assert_eq!(camera.inclination, 68.0);
+            }
+            for corner in vpw_render::camera::box_corners(field.0, field.1) {
+                assert!(
+                    on_screen(&camera, corner, aspect),
+                    "{view:?} {aspect} {corner:?}"
+                );
+            }
+            let (width, height) = playfield_fill(&camera, field, aspect);
+            assert!(
+                width.max(height) > 0.94,
+                "{view:?} {aspect} {width} {height}"
+            );
+        }
+    }
+}
+
+#[test]
 fn the_cabinet_view_leans_the_table_back() {
     // Layback is the trick that makes this view possible: it shears the world
     // so everything standing on the playfield leans away from the player,

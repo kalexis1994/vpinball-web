@@ -99,6 +99,9 @@ struct Part {
     first_index: u32,
     index_count: u32,
     material: wgpu::BindGroup,
+    material_uniform: wgpu::Buffer,
+    material_transparent: bool,
+    appearance: [f32; 2],
     model_buffer: wgpu::Buffer,
     model: wgpu::BindGroup,
     transparent: bool,
@@ -236,7 +239,7 @@ impl DynamicParts {
                 &white,
                 material,
                 image,
-                false,
+                matches!(mesh.kind, vpw_table::geometry::MeshKind::Playfield),
                 disable_lighting,
                 &mut images.textures,
             );
@@ -269,6 +272,9 @@ impl DynamicParts {
                     index_count,
                     written: transform,
                     material: slot.bind_group,
+                    material_uniform: slot.uniform.clone(),
+                    material_transparent: transparent,
+                    appearance: [disable_lighting, 0.0],
                     model,
                     model_buffer,
                     transparent,
@@ -439,12 +445,35 @@ impl DynamicParts {
         self.write(queue, index, Some(m));
     }
 
-    /// Shows or hides one piece.
-    ///
-    /// A script does this constantly, and on a table with primitive flippers it
-    /// is not decoration: the built-in flipper is hidden and a primitive bat is
-    /// shown in its place, so drawing both gives one flipper that swings and
-    /// another that does not.
+    /// The original multiplies the final shaded alpha by the primitive's
+    /// percentage. This stays independent of the texture cutout threshold.
+    pub fn set_part_appearance(
+        &mut self,
+        queue: &wgpu::Queue,
+        index: usize,
+        opacity: f32,
+        lighting: f32,
+    ) {
+        let Some(part) = self.parts.get_mut(index) else {
+            return;
+        };
+        if let Some(layer) = &mut part.layer {
+            layer.alpha = opacity;
+            return;
+        }
+        let appearance = [lighting.clamp(0.0, 1.0), 1.0 - opacity.clamp(0.0, 1.0)];
+        if part.appearance == appearance {
+            return;
+        }
+        part.appearance = appearance;
+        part.transparent = part.material_transparent || appearance[1] > 0.0;
+        queue.write_buffer(
+            &part.material_uniform,
+            std::mem::offset_of!(crate::scene::GpuMaterial, blend) as u64,
+            bytemuck::bytes_of(&appearance),
+        );
+    }
+
     pub fn set_part_visible(&mut self, index: usize, visible: bool) {
         if let Some(part) = self.parts.get_mut(index) {
             part.visible = visible;
@@ -536,9 +565,6 @@ impl DynamicParts {
             0,
             bytemuck::bytes_of(&crate::scene::additive_material(layer.color, alpha)),
         );
-        // A layer with nothing left to add is not drawn at all
-        // (`primitive.cpp:1088`).
-        part.visible = alpha > 0.0;
     }
 
     /// Whether anything is light rather than a thing.
@@ -563,7 +589,13 @@ impl DynamicParts {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
         for (i, p) in self.parts.iter().enumerate() {
-            if !visible(i) || !p.visible || p.layer.is_none() || p.index_count == 0 {
+            // A layer with nothing left to add is skipped without changing
+            // the script's visibility flag (primitive.cpp:1088).
+            if !visible(i)
+                || !p.visible
+                || p.layer.as_ref().is_none_or(|layer| layer.written == 0.0)
+                || p.index_count == 0
+            {
                 continue;
             }
             pass.set_bind_group(1, &p.material, &[]);

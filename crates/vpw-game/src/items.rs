@@ -129,6 +129,7 @@ struct Visual {
     /// different stages** — folding them together turns a flipper bat that
     /// swings into one that sits still at a wrong angle.
     rot_and_tra: Cell<[f32; 9]>,
+    opacity_percent: Cell<f64>,
     disable_lighting: Cell<f64>,
     /// Whether the part collides at all. A script turns this off to let a ball
     /// through a wall it has just opened.
@@ -268,6 +269,7 @@ impl Default for Visual {
             image: RefCell::new(Rc::from("")),
             text: RefCell::new(Rc::from("")),
             rot_and_tra: Cell::new([0.0; 9]),
+            opacity_percent: Cell::new(100.0),
             disable_lighting: Cell::new(0.0),
             collidable: Cell::new(true),
             dropped: Cell::new(false),
@@ -378,6 +380,13 @@ pub struct Item {
 }
 
 impl Item {
+    pub fn primitive_appearance(&self) -> (f32, f32) {
+        (
+            (self.visual.opacity_percent.get() * 0.01) as f32,
+            self.visual.disable_lighting.get() as f32,
+        )
+    }
+
     /// Whether the script changed anything the renderer has to notice.
     pub fn visible(&self) -> bool {
         self.visual.visible.get()
@@ -665,7 +674,28 @@ impl Item {
 
     // -- members every part has -------------------------------------------
 
+    // Primitive.cpp exposes the same nine fields under numbered and named
+    // properties. Scripts can move the bat with one and read it via the other.
+    fn placement_property<'a>(&self, name: &'a str) -> &'a str {
+        if self.kind != Kind::Primitive {
+            return name;
+        }
+        match name {
+            "rotandtra0" => "rotx",
+            "rotandtra1" => "roty",
+            "rotandtra2" => "rotz",
+            "rotandtra3" => "transx",
+            "rotandtra4" => "transy",
+            "rotandtra5" => "transz",
+            "rotandtra6" => "objrotx",
+            "rotandtra7" => "objroty",
+            "rotandtra8" => "objrotz",
+            _ => name,
+        }
+    }
+
     fn common_get(&self, name: &str) -> Result<Option<Value>> {
+        let name = self.placement_property(name);
         let v = &self.visual;
         if let Some(lamp) = self.lamp() {
             match name {
@@ -683,7 +713,13 @@ impl Item {
             "text" => Value::Str(v.text.borrow().clone()),
             "state" => Value::Long(v.state.get()),
             "intensityscale" => Value::Double(v.intensity_scale.get()),
-            "disablelighting" | "disablelightingtop" => Value::Double(v.disable_lighting.get()),
+            "opacity" if self.kind == Kind::Primitive => Value::Double(v.opacity_percent.get()),
+            "disablelighting" if self.kind == Kind::Primitive => {
+                Value::Bool(v.disable_lighting.get() != 0.0)
+            }
+            "disablelighting" | "disablelightingtop" | "blenddisablelighting" => {
+                Value::Double(v.disable_lighting.get())
+            }
             "collidable" | "iscollidable" if matches!(self.kind, Kind::Gate) => {
                 let enabled = self.gate_leaf().and_then(|index| {
                     match self.engine.borrow().shapes().get(index) {
@@ -721,6 +757,7 @@ impl Item {
 
     /// Returns whether the member was handled.
     fn common_set(&self, name: &str, value: &Value) -> Result<bool> {
+        let name = self.placement_property(name);
         let v = &self.visual;
         match name {
             "visible" => v.visible.set(value.to_bool()?),
@@ -745,7 +782,14 @@ impl Item {
             }
             "state" => v.state.set(value.to_int()?),
             "intensityscale" => v.intensity_scale.set(value.to_number()?),
-            "disablelighting" | "disablelightingtop" => {
+            "opacity" if self.kind == Kind::Primitive => {
+                v.opacity_percent.set(value.to_number()?.max(0.0));
+            }
+            "disablelighting" if self.kind == Kind::Primitive => {
+                v.disable_lighting
+                    .set(if value.to_bool()? { 1.0 } else { 0.0 });
+            }
+            "disablelighting" | "disablelightingtop" | "blenddisablelighting" => {
                 v.disable_lighting.set(value.to_number()?);
             }
             "collidable" | "iscollidable" => {
@@ -1716,6 +1760,12 @@ impl Items {
 
             if let vpin::vpx::gameitem::GameItemEnum::Primitive(p) = item {
                 visual.collidable.set(p.is_collidable);
+                visual
+                    .opacity_percent
+                    .set(f64::from(p.alpha.unwrap_or(100.0).max(0.0)));
+                visual
+                    .disable_lighting
+                    .set(f64::from(p.disable_lighting_top.unwrap_or_default()));
             }
             let (hit_event, threshold) = hit_rules(item);
             let entry = Rc::new(Item {

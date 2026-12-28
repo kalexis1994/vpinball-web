@@ -3,8 +3,8 @@
 fn main() {
     let path = std::env::args()
         .nth(1)
-        .expect("usage: dump_script <table.vpx>");
-    let bytes = std::fs::read(&path).expect("could not read the table");
-    let vpx = vpin::vpx::from_bytes(&bytes).expect("could not parse the .vpx");
+        .expect("usage: dump_script <table.vpx|table.vpw>");
+    let bytes = std::fs::read(path).expect("could not read the table");
+    let vpx = vpw_table::parse_for_play(&bytes).expect("could not parse the table");
     print!("{}", vpx.gamedata.code.string);
 }

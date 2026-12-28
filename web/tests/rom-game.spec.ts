@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, readdirSync, readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import { startF14Game } from './f14-game';
 
 test('import a real table and its ROM, start the machine and play', async ({ page }) => {
   const table = process.env.VPW_TABLE;
@@ -141,23 +142,8 @@ async function isF14Fixture(path: string) {
 // Check the ROM's own display and the ball's flight after a full pull.
 // A running CPU and active timers alone can also mean attract mode.
 async function launchF14(page: Page) {
-  const read = () => page.evaluate(async () => {
-    const { displays, loopStats, plungerPull } = await import('/src/lib/player.ts');
-    const [top, bottom] = await displays();
-    return { top, bottom, balls: (await loopStats()).balls, pull: plungerPull() };
-  });
-  await expect.poll(async () => {
-    const { top } = await read();
-    // The display spells CREDITS as CREDIT5 even at zero credits.
-    if (/CREDIT[5S]\s+[1-9]/.test(top)) return true;
-    await page.keyboard.press('5', { delay: 150 });
-    return false;
-  }, { intervals: [2000], timeout: 45_000 }).toBe(true);
-  await page.keyboard.press('1', { delay: 350 });
-  await expect.poll(async () => {
-    const s = await read();
-    return s.bottom.includes('bALL') && s.balls === 1;
-  }, { timeout: 30_000 }).toBe(true);
+  const read = await startF14Game(page);
+  await expect.poll(async () => (await read()).balls, { timeout: 30_000 }).toBe(1);
 
   // Let the ball roll from the trough to the rod before drawing it back.
   const samples = () => page.evaluate(async () => {
