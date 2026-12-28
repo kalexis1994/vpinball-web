@@ -600,6 +600,50 @@ Edge can be selected with `VPW_BROWSER_CHANNEL=msedge`. The browser-only
 regressions run with `npm --prefix web test`. For one real pair, set
 `VPW_TABLE` and `VPW_ROM` to their absolute file paths before running them.
 
+### Replay seeded games without a display
+
+Use the native player with a VPX or a ZIP and its local ROM directory.
+For a 100-game run on Terminator 2 with `t2_l8.zip`, run
+
+```sh
+python tools/autoplay.py /path/to/T2.vpx --roms /path/to/roms --physics-profile 10.9 --runs 100 --workers 4 --report target/t2.jsonl
+```
+
+Each seed runs in a fresh process. The player advances physics and firmware
+in 1 ms steps, services frame timers every 17 ms and mixes audio without
+waiting for playback. The seed controls the timing of key presses. The bot
+uses coin, start, plunger and flippers. It never inserts balls or forces a
+release. Leave out `--physics-profile` to use the table's own profile.
+
+The report contains one JSON object per run, including input times, table
+and ROM hashes, events and recent ball positions. Replay a case with the
+same files, profile, simulation limit and `--runs 1 --seed 3`. Choose a
+different report path to keep the original. The default limits are 240
+simulated seconds (`--seconds`) and 300 wall-clock seconds (`--timeout`).
+
+Only `t2_l8` currently has a game-over check. A completed game requires a
+credit, a one-player start, balls 1 through 3 in play, a positive BCD score
+and the ROM's game-over flag. It can retry credit and start during boot.
+For other firmware the bot polls the display every 100 ms. It allows 10 s
+for diagnostics and 2 s after the first lit display, capped at 15 s plus
+seeded jitter. This is a heuristic. A lit display cannot confirm credit.
+Script-only tables skip the firmware wait. The simulation limit includes
+boot time, so allow at least 30 s for a useful run.
+
+The report tracks the first lit display during the wait (`display_ms`)
+and counts milliseconds with an unlocked ball moving faster than one
+simulation unit after Start (`motion_ticks`). No such motion by the limit
+is a `timeout` for sets without a game-over check. A script error takes
+precedence over motion or game over. Other moving sessions are marked
+`unverified`. Timeouts and failures cause a nonzero exit. Throughput includes
+all workers and table loading, excluding the Cargo build.
+
+For focused physical shots use `tools/table_corpus.py` with the same profile
+option. Known revisions of F-14, LOTR and T2 get a separate cold boot for
+these shots. The `directed` field records the approach, handlers and newly
+closed switches for each attempt. All required observations must come from
+the same shot.
+
 ### Workspace tests
 
 ```bash

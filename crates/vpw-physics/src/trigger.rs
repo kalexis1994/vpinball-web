@@ -158,9 +158,17 @@ impl Trigger {
     /// `lateral = false` (`collideex.cpp:TriggerLineSeg::HitTest`): a trigger
     /// fires when the ball passes over it, not when it grazes it.
     pub fn contains(&self, ball: &Ball) -> bool {
+        // VPX TriggerLineSeg::HitTest uses LineSeg::HitTestBasic with
+        // half a ball radius of vertical tolerance on either side. The
+        // horizontal test still uses the rolling point. Circles use a
+        // different hit test in VPX and do not inherit this margin.
+        let margin = match self.area {
+            Zone::Polygon { .. } => ball.radius * 0.5,
+            Zone::Circle { .. } => 0.0,
+        };
         self.enabled
-            && ball.pos.z >= self.z_low
-            && ball.pos.z <= self.z_high
+            && ball.pos.z + margin >= self.z_low
+            && ball.pos.z - margin <= self.z_high
             && self.area.contains(Vec2::new(ball.pos.x, ball.pos.y))
     }
 

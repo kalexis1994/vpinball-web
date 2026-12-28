@@ -1,4 +1,6 @@
 //! One isolated table run for tools/table_corpus.py. Stdout is the JSON result.
+#[path = "corpus_probe/autoplay.rs"]
+mod autoplay;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -353,13 +355,110 @@ fn circus_rotor(
     Ok(json!({"position":position, "pulsed_switch":expected}))
 }
 
+// Aim at the working face of the part. The first shape in a wall is
+// often a passive edge. A saucer's effective radius can be smaller than
+// its artwork, and a ramp trigger sits above the playfield.
+fn approaches(game: &Game, name: &str) -> Result<Vec<(usize, Vec3, Vec3)>, String> {
+    use vpw_physics::engine::Shape;
+    let item = game
+        .items()
+        .iter()
+        .find(|p| p.name.eq_ignore_ascii_case(name))
+        .ok_or_else(|| format!("missing part {name}"))?;
+    let engine = game.engine.borrow();
+    let mut shots = Vec::new();
+    let mut cross = |center: Vec3, extent: Vec3| {
+        for axis in [Vec3::Y, -Vec3::Y, Vec3::X, -Vec3::X] {
+            let distance = axis.dot(extent).abs() + 4.0;
+            shots.push((item.index, center - axis * distance, axis * 24.0));
+        }
+    };
+    if let Some(i) = item.trigger {
+        let b = engine.triggers()[i].bbox();
+        let mut center = b.center();
+        center.z = b.min.z + 25.0;
+        cross(center, (b.max - b.min) * 0.5);
+    } else {
+        for &i in &item.shapes {
+            match &engine.shapes()[i] {
+                Shape::Kicker(k) => cross(
+                    k.circle.center.extend(k.circle.z_low + 25.0),
+                    Vec3::splat(k.circle.radius),
+                ),
+                Shape::Slingshot(s) => {
+                    let midpoint = (s.seg.v1 + s.seg.v2) * 0.5;
+                    let entry = midpoint + s.seg.normal * 35.0;
+                    return Ok(vec![(
+                        item.index,
+                        entry.extend(s.seg.z_low + 25.0),
+                        (-s.seg.normal * (s.threshold + 24.0)).extend(0.0),
+                    )]);
+                }
+                _ => {}
+            }
+        }
+    }
+    if shots.is_empty() {
+        return Err(format!("no physical approach for {name}"));
+    }
+    Ok(shots)
+}
+
+fn exercise(
+    game: &mut Game,
+    name: &str,
+    log: &Recorder,
+    obs: &mut Observation,
+    tick: &mut u32,
+    rest: &[vpw_math::Mat4],
+) -> Result<Value, String> {
+    let prefix = format!("{}_", name.to_ascii_lowercase());
+    let mut attempts = Vec::new();
+    for shot in approaches(game, name)? {
+        // Keep the full ledger, but only credit events in this shot's window.
+        let prior = std::mem::take(&mut log.0.lock().unwrap().events);
+        let initial = game.machine().switch_matrix();
+        let mut switches = shoot(game, shot, obs, tick, rest)?;
+        for _ in 0..240 {
+            obs.tick(game, *tick, rest)?;
+            *tick += 1;
+            switches |= game.machine().switch_matrix();
+        }
+        let mut trace = log.0.lock().unwrap();
+        let observed: Vec<_> = trace
+            .events
+            .iter()
+            .filter(|h| h.starts_with(&prefix))
+            .cloned()
+            .collect();
+        trace.events.extend(prior);
+        let closed: Vec<_> = (1..=64)
+            .filter(|n| switches & !initial & (1u64 << (n - 1)) != 0)
+            .collect();
+        attempts.push(json!({"entry":shot.1.to_array(),"velocity":shot.2.to_array(),"handlers":observed,"closed":closed}));
+        if observed
+            .iter()
+            .any(|h| h.ends_with("_hit") || h.ends_with("_slingshot"))
+        {
+            break;
+        }
+    }
+    Ok(json!(attempts))
+}
+
+#[derive(Default)]
+struct Scenarios {
+    circus_rotor: bool,
+    directed: Vec<String>,
+}
+
 fn probe(
     path: &Path,
     scripts: PathBuf,
     dirs: Rc<RomDirs>,
     seconds: u32,
     log: &Recorder,
-    circus: bool,
+    scenarios: &Scenarios,
     override_profile: Option<PhysicsProfile>,
 ) -> Result<Value, String> {
     eprintln!("parse");
@@ -377,8 +476,8 @@ fn probe(
         check_mesh(mesh)?;
     }
     eprintln!("load");
-    let resources = Resources::new(Rc::new(LibraryDir(scripts))).with_roms(dirs.clone());
-    let mut game = Game::load(&vpx, &mut scene, resources).map_err(|e| e.to_string())?;
+    let resources = || Resources::new(Rc::new(LibraryDir(scripts.clone()))).with_roms(dirs.clone());
+    let mut game = Game::load(&vpx, &mut scene, resources()).map_err(|e| e.to_string())?;
     for part in game.parts() {
         check_mesh(&part.mesh)?;
     }
@@ -413,7 +512,7 @@ fn probe(
     let mut tick = 0;
     let mut checkpoints = BTreeMap::new();
     let play_ticks = seconds.checked_mul(1000).ok_or("duration overflow")?;
-    let circus = circus && game.machine().is_running();
+    let circus = scenarios.circus_rotor && game.machine().is_running();
     // A cold circus7 takes several seconds to reach attract mode.
     if circus {
         while !obs.display_lit && tick < 10000 {
@@ -548,6 +647,47 @@ fn probe(
             extra_shots += 1;
         }
     }
+    let retry_handlers: Vec<_> = log
+        .0
+        .lock()
+        .unwrap()
+        .events
+        .difference(&first_pass)
+        .cloned()
+        .collect();
+    let mut directed = BTreeMap::new();
+    if game.machine().is_running() && !scenarios.directed.is_empty() {
+        // The sweep may leave a shared switch closed (LOTR 41 has four
+        // entrances). Boot a clean board so each closure is a new edge.
+        let mut fresh = Game::load(&vpx, &mut scene, resources()).map_err(|e| e.to_string())?;
+        fresh.start().map_err(|e| e.to_string())?;
+        let mut samples = Observation::default();
+        let mut t = 0;
+        while t < 6000 {
+            match t {
+                2000 | 2060 => {
+                    fresh.key("Digit5", t == 2000);
+                }
+                4000 | 4060 => {
+                    fresh.key("Digit1", t == 4000);
+                }
+                _ => {}
+            }
+            samples.tick(&mut fresh, t, &rest)?;
+            t += 1;
+        }
+        if !fresh.machine().is_running()
+            || fresh.machine().game_name() != game.machine().game_name()
+        {
+            return Err("directed shots require the same running ROM".into());
+        }
+        for name in &scenarios.directed {
+            directed.insert(
+                name,
+                exercise(&mut fresh, name, log, &mut samples, &mut t, &rest)?,
+            );
+        }
+    }
     let trace = log.0.lock().unwrap();
     let mut parts = Vec::new();
     let mut bound = BTreeSet::new();
@@ -590,10 +730,10 @@ fn probe(
     Ok(
         json!({"status": status, "title": vpx.info.table_name, "rom_file": rom_file,
         "rom_required": board_required, "rom_requests": *requested, "loaded_set": loaded, "firmware_live": firmware_live,
-        "circus_rotor": rotor, "gameplay_errors": gameplay_errors, "new_errors_during_shots": trace.errors.difference(&gameplay_errors).collect::<Vec<_>>(),
+        "directed":directed, "circus_rotor": rotor, "gameplay_errors": gameplay_errors, "new_errors_during_shots": trace.errors.difference(&gameplay_errors).collect::<Vec<_>>(),
         "output_changes": obs.output_changes, "checkpoints": checkpoints,
         "rom_present": present, "machine_running": board.is_running(), "ticks": tick,
-        "probe_release_items": obs.probe_releases, "trigger_retries":extra_shots, "retry_handlers": trace.events.difference(&first_pass).collect::<Vec<_>>(),
+        "probe_release_items": obs.probe_releases, "trigger_retries":extra_shots, "retry_handlers":retry_handlers,
         "file_physics_profile": file_profile.label(),
         "physics_profile": active_profile.label(), "source_items": vpx.gameitems.len(), "static_meshes": scene.meshes.len(), "animated_meshes": rest.len(),
         "moved_meshes": obs.moving_parts.len(), "parts": parts, "unbound_items":unbound, "completed_part_handlers": trace.events,
@@ -618,9 +758,21 @@ fn main() {
         .parse()
         .unwrap();
     let mut dirs = RomDirs::default();
-    let mut circus = false;
+    let mut seed = None;
+    let mut scenarios = Scenarios::default();
     let mut profile = None;
     while let Some(dir) = args.next() {
+        if dir == "--autoplay" {
+            seed = Some(
+                args.next()
+                    .expect("seed")
+                    .to_str()
+                    .unwrap()
+                    .parse()
+                    .expect("integer seed"),
+            );
+            continue;
+        }
         if dir == "--physics-profile" {
             profile = Some(match args.next().as_deref().and_then(|s| s.to_str()) {
                 Some("10.8") => PhysicsProfile::V10_8,
@@ -630,7 +782,13 @@ fn main() {
             continue;
         }
         if dir == "--circus-rotor" {
-            circus = true;
+            scenarios.circus_rotor = true;
+            continue;
+        }
+        if dir == "--exercise" {
+            scenarios
+                .directed
+                .push(args.next().expect("part name").into_string().unwrap());
             continue;
         }
         dirs.index(Path::new(&dir)).expect("ROM directory");
@@ -638,18 +796,33 @@ fn main() {
     let recorder = Box::leak(Box::new(Recorder(Mutex::default())));
     log::set_logger(recorder).unwrap();
     log::set_max_level(log::LevelFilter::Trace);
-    let result = probe(
-        &path,
-        scripts,
-        Rc::new(dirs),
-        seconds,
-        recorder,
-        circus,
-        profile,
-    )
+    let result = if let Some(seed) = seed {
+        autoplay::play(
+            &path,
+            scripts,
+            Rc::new(dirs),
+            seconds,
+            recorder,
+            seed,
+            profile,
+        )
+    } else {
+        probe(
+            &path,
+            scripts,
+            Rc::new(dirs),
+            seconds,
+            recorder,
+            &scenarios,
+            profile,
+        )
+    }
     .unwrap_or_else(|e| json!({"status":"failed", "error": e}));
     println!("{result}");
-    if result["status"] != "passed" {
+    if !matches!(
+        result["status"].as_str(),
+        Some("passed" | "completed" | "unverified")
+    ) {
         std::process::exit(1);
     }
 }

@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
+import autoplay
 import table_corpus as corpus
 
 
@@ -25,6 +26,55 @@ class CorpusTests(unittest.TestCase):
             result = corpus.run_probe("probe", "table.vpx", args, {})
             self.assertEqual(result["status"], "passed")
             self.assertNotIn("--physics-profile", run.call_args.args[0])
+
+    def test_autoplay_rejects_a_mismatched_seed_and_an_interrupted_process(self):
+        from types import SimpleNamespace
+
+        args = SimpleNamespace(scripts="scripts", seconds=240, roms=["roms"],
+                               timeout=120, physics_profile="10.9")
+        with patch.object(autoplay.subprocess, "run") as run:
+            run.return_value = SimpleNamespace(
+                stdout=json.dumps({"status": "completed", "physics_profile": "10.9", "seed": 4}),
+                stderr="", returncode=0)
+            self.assertEqual(autoplay.session("probe", "table.vpx", args, 3)["status"], "failed")
+            run.return_value.returncode = 1
+            self.assertEqual(autoplay.session("probe", "table.vpx", args, 4)["status"], "failed")
+            run.side_effect = autoplay.subprocess.TimeoutExpired("probe", 120)
+            self.assertEqual(autoplay.session("probe", "table.vpx", args, 4)["error"],
+                             "wall-clock timeout")
+
+    def test_autoplay_runs_unique_tables_and_preserves_incomplete_results(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with ZipFile(root / "tables.zip", "w") as archive:
+                archive.writestr("table.vpx", b"VPX")
+                archive.writestr("copy.vpx", b"VPX")
+            report = root / "games.jsonl"
+
+            def play(_, path, args, seed):
+                self.assertEqual(path.read_bytes(), b"VPX")
+                return {"status": "completed" if seed == 3 else "timeout", "ticks": 1000}
+
+            with patch("sys.argv", ["autoplay", str(root), "--roms", str(root),
+                                    "--runs", "2", "--seed", "3", "--workers", "2",
+                                    "--report", str(report)]), \
+                    patch.object(corpus, "build_probe"), patch.object(autoplay, "session", play):
+                self.assertEqual(autoplay.main(), 1)
+            rows = [json.loads(line) for line in report.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual([(r["seed"], r["status"]) for r in rows],
+                             [(3, "completed"), (4, "timeout")])
+
+    def test_directed_shot_requires_events_and_switch_together(self):
+        handlers = ["leftslingshot_slingshot", "leftslingshot_timer"]
+        check = {"handlers": [], "outputs": [],
+                 "directed": {"LeftSlingshot": {"handlers": handlers, "switch": 44}}}
+        shots = [{"handlers": handlers, "closed": []}, {"handlers": [], "closed": [44]}]
+        row = {"completed_part_handlers": handlers, "directed": {"LeftSlingshot": shots}}
+        self.assertTrue(corpus.unmet_expectations(check, row))
+        shots[0]["closed"].append(44)
+        self.assertEqual(corpus.unmet_expectations(check, row), [])
+        shots[0]["handlers"] = handlers[:1]
+        self.assertTrue(corpus.unmet_expectations(check, row))
 
     def test_nested_paths_zip_alias_and_corruption(self):
         with tempfile.TemporaryDirectory() as tmp:

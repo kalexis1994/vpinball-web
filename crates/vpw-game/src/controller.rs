@@ -437,6 +437,7 @@ impl Hardware {
 }
 
 pub struct Machine {
+    mechanisms: RefCell<mech::Mechanisms>,
     board: RefCell<Hardware>,
     /// The set that is loaded, once one is.
     /// The set that is loaded. Only its name is ever wanted, and the two
@@ -446,17 +447,19 @@ pub struct Machine {
     running: Cell<bool>,
     /// What the lamps and solenoids looked like when the script last asked.
     /// The difference against the board is what `ChangedLamps` reports.
-    seen_lamps: RefCell<[bool; LAMPS]>,
+    seen_lamps: RefCell<[u8; LAMPS]>,
     /// The segments each display digit had the last time the script asked. See
     /// [`Machine::changed_leds`].
     seen_segments: RefCell<[u16; SEGMENTS]>,
-    seen_solenoids: RefCell<[bool; SOLENOIDS + 7]>,
+    seen_solenoids: RefCell<[u8; SOLENOIDS + 7]>,
     /// What the general illumination looked like when the script last asked.
-    seen_gi: RefCell<Vec<bool>>,
+    seen_gi: RefCell<Vec<u8>>,
     /// Board time owed, in seconds. The board runs at 1 MHz and the game loop
     /// hands it a millisecond at a time.
     owed: Cell<f64>,
 }
+
+mod mech;
 
 impl Machine {
     pub fn new() -> Self {
@@ -464,10 +467,11 @@ impl Machine {
             board: RefCell::new(Hardware::S11(Box::new(System11::new()))),
             game: RefCell::new(None),
             running: Cell::new(false),
-            seen_lamps: RefCell::new([false; LAMPS]),
+            seen_lamps: RefCell::new([0; LAMPS]),
             seen_segments: RefCell::new([0; SEGMENTS]),
-            seen_solenoids: RefCell::new([false; SOLENOIDS + 7]),
+            seen_solenoids: RefCell::new([0; SOLENOIDS + 7]),
             seen_gi: RefCell::new(Vec::new()),
+            mechanisms: RefCell::default(),
             owed: Cell::new(0.0),
         }
     }
@@ -579,10 +583,11 @@ impl Machine {
         }
 
         *self.game.borrow_mut() = Some(set.to_string());
+        self.mechanisms.replace(mech::Mechanisms::default());
         self.running.set(true);
         self.owed.set(0.0);
-        *self.seen_lamps.borrow_mut() = [false; LAMPS];
-        *self.seen_solenoids.borrow_mut() = [false; SOLENOIDS + 7];
+        *self.seen_lamps.borrow_mut() = [0; LAMPS];
+        *self.seen_solenoids.borrow_mut() = [0; SOLENOIDS + 7];
         *self.seen_segments.borrow_mut() = [0; SEGMENTS];
         self.seen_gi.borrow_mut().clear();
         Ok(())
@@ -784,7 +789,9 @@ impl Machine {
             return;
         }
         self.owed.set(0.0);
-        self.board.borrow_mut().run_seconds(owed);
+        self.mechanisms
+            .borrow_mut()
+            .advance(&mut self.board.borrow_mut(), owed);
     }
 
     /// PIA 1's port A direction register, and the raw output register.
@@ -1048,12 +1055,23 @@ impl Machine {
     /// solenoid callbacks that serve a ball — silently does not happen. The
     /// machine lights up, knocks a few times and never gives you a ball.
     pub fn changed_gis(&self) -> Vec<(u8, bool)> {
+        self.poll_gis(false)
+            .into_iter()
+            .map(|(n, state)| (n, state != 0))
+            .collect()
+    }
+
+    fn poll_gis(&self, scaled: bool) -> Vec<(u8, u8)> {
         let now = self.board.borrow().gi();
         let mut seen = self.seen_gi.borrow_mut();
-        seen.resize(now.len(), false);
+        seen.resize(now.len(), 0);
         let mut rows = Vec::new();
         for (i, level) in now.iter().enumerate() {
-            let on = *level >= 0.5;
+            let on = if scaled {
+                output_byte(*level)
+            } else {
+                u8::from(*level >= 0.5)
+            };
             if on != seen[i] {
                 seen[i] = on;
                 rows.push((i as u8, on));
@@ -1063,6 +1081,13 @@ impl Machine {
     }
 
     pub fn changed_lamps(&self) -> Vec<(u8, bool)> {
+        self.poll_lamps(false)
+            .into_iter()
+            .map(|(n, state)| (n, state != 0))
+            .collect()
+    }
+
+    fn poll_lamps(&self, scaled: bool) -> Vec<(u8, u8)> {
         let board = self.board.borrow();
         let mut seen = self.seen_lamps.borrow_mut();
         let mut rows = Vec::new();
@@ -1072,7 +1097,11 @@ impl Machine {
         // machine it is reporting on.
         for i in 0..LAMPS {
             let number = lamp_number(i);
-            let now = board.lamp_lit(number);
+            let now = if scaled {
+                output_byte(board.lamp_level(number))
+            } else {
+                u8::from(board.lamp_lit(number))
+            };
             if now != seen[i] {
                 seen[i] = now;
                 rows.push((number, now));
@@ -1093,11 +1122,28 @@ impl Machine {
     /// somewhere of their own because to a script they are solenoids like any
     /// other: `SolCallback(sLLFlipper) = "SolLFlipper"`.
     pub fn changed_solenoids(&self) -> Vec<(u8, bool)> {
+        self.poll_solenoids(false)
+            .into_iter()
+            .map(|(n, state)| (n, state != 0))
+            .collect()
+    }
+
+    fn poll_solenoids(&self, scaled: bool) -> Vec<(u8, u8)> {
         let board = self.board.borrow();
         let mut seen = self.seen_solenoids.borrow_mut();
         let mut rows = Vec::new();
         for (i, number) in solenoid_numbers().enumerate() {
-            let now = board.solenoid_fired(number);
+            // Only System 11 flashers currently have a continuous filament model.
+            // Digital coils still need full-scale endpoints in both PWM modes.
+            let now = if scaled {
+                let level = match &*board {
+                    Hardware::S11(b) => b.board.solenoids.level(number),
+                    _ => None,
+                };
+                level.map_or_else(|| u8::from(board.solenoid_fired(number)) * 255, output_byte)
+            } else {
+                u8::from(board.solenoid_fired(number))
+            };
             if now != seen[i] {
                 seen[i] = now;
                 rows.push((number, now));
@@ -1137,12 +1183,27 @@ impl Default for Machine {
     }
 }
 
+// PinMAME vpintf.c::saturatedByte truncates after clamping.
+fn output_byte(level: f32) -> u8 {
+    (level.clamp(0.0, 1.0) * 255.0) as u8
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DeviceMode {
+    Binary = 0,
+    ModulatedSolenoids = 1,
+    Physical = 2,
+}
+
 /// `Controller`: VPinMAME, as the script sees it.
 pub struct Controller {
     pub machine: Rc<Machine>,
     pub roms: Rc<dyn RomSource>,
     /// What the script set `GameName` to, before it said `Run`.
     pending: RefCell<String>,
+    // VPX Controller::SetSolMask uses indices 0/1 for filtering and 2 for units.
+    sol_mask: Cell<u64>,
+    mode: Cell<DeviceMode>,
     /// Why the ROM could not be started, if it could not.
     pub failure: RefCell<Option<String>>,
 }
@@ -1153,6 +1214,8 @@ impl Controller {
             machine,
             roms,
             pending: RefCell::new(String::new()),
+            sol_mask: Cell::new(u64::MAX),
+            mode: Cell::new(DeviceMode::Binary),
             failure: RefCell::new(None),
         }
     }
@@ -1216,6 +1279,9 @@ impl Object for Controller {
     fn get(&self, name: &str, args: &[Value]) -> VbResult<Value> {
         match &*name.to_ascii_lowercase() {
             "gamename" => Ok(Value::str(self.pending.borrow().as_str())),
+            "getmech" => Ok(Value::Long(
+                self.machine.mechanisms.borrow().read(Self::number(args)?),
+            )),
             "run" => self.run(),
             "stop" => Ok(Value::Empty),
             "pause" => Ok(Value::Bool(false)),
@@ -1234,14 +1300,37 @@ impl Object for Controller {
             }
 
             // What the board has done since the script last looked.
-            "changedlamps" => Ok(two_column_array(&self.machine.changed_lamps())),
-            "changedsolenoids" => Ok(two_column_array(&self.machine.changed_solenoids())),
+            "solmask" => Ok(Value::Long(match Self::number(args)? {
+                0 => self.sol_mask.get() as i32,
+                1 => (self.sol_mask.get() >> 32) as i32,
+                2 => self.mode.get() as i32,
+                _ => -1,
+            })),
+            "changedlamps" => Ok(two_column_array(
+                &self
+                    .machine
+                    .poll_lamps(self.mode.get() == DeviceMode::Physical),
+            )),
+            "changedsolenoids" => {
+                // Consume masked edges too. Unmasking a live coil must not
+                // replay a startup pulse into the trough.
+                let mut rows = self
+                    .machine
+                    .poll_solenoids(self.mode.get() != DeviceMode::Binary);
+                let mask = self.sol_mask.get();
+                rows.retain(|&(n, _)| !(1..=64).contains(&n) || mask & (1u64 << (n - 1)) != 0);
+                Ok(two_column_array(&rows))
+            }
             // Both spellings. `core.vbs:2436` asks for `ChangedGIStrings`;
             // older tables ask for `ChangedGIs`. Answering only one of them
             // leaves the other falling through to the chainable stand-in,
             // which is an object rather than an array and blows up on
             // `UBound` — see [`Machine::changed_gis`] for what that costs.
-            "changedgis" | "changedgistrings" => Ok(two_column_array(&self.machine.changed_gis())),
+            "changedgis" | "changedgistrings" => Ok(two_column_array(
+                &self
+                    .machine
+                    .poll_gis(self.mode.get() == DeviceMode::Physical),
+            )),
             "changedleds" => {
                 // `ChangedLEDs(nHigh, nLow, [nnHigh], [nnLow])`, two 32-bit
                 // halves per mask and the second mask defaulting to zero
@@ -1279,6 +1368,31 @@ impl Object for Controller {
 
     fn set(&self, name: &str, args: &[Value], value: Value, _by_ref: bool) -> VbResult<()> {
         match &*name.to_ascii_lowercase() {
+            "solmask" => {
+                let index = Self::number(args)?;
+                let word = value.to_int()?;
+                match index {
+                    0 | 1 => {
+                        let shift = index * 32;
+                        let other = self.sol_mask.get() & !(u64::from(u32::MAX) << shift);
+                        self.sol_mask.set(other | (u64::from(word as u32) << shift));
+                    }
+                    2 => match word {
+                        0 => self.mode.set(DeviceMode::Binary),
+                        1 => self.mode.set(DeviceMode::ModulatedSolenoids),
+                        2 => self.mode.set(DeviceMode::Physical),
+                        _ => (),
+                    },
+                    _ => (),
+                }
+                Ok(())
+            }
+            "mech" => {
+                let index = Self::number(args)?;
+                let n = value.to_int()?;
+                self.machine.mechanisms.borrow_mut().write(index, n);
+                Ok(())
+            }
             "gamename" => {
                 *self.pending.borrow_mut() = value.to_str()?.to_string();
                 Ok(())
@@ -1388,7 +1502,7 @@ fn empty_array() -> Value {
 /// one-dimensional array, which raises "subscript out of range" — every time,
 /// on every poll, swallowed by the `On Error Resume Next` around it. The table
 /// keeps running and not one lamp ever lights.
-fn two_column_array(rows: &[(u8, bool)]) -> Value {
+fn two_column_array(rows: &[(u8, u8)]) -> Value {
     // An empty change list still has to be an array a table can take `UBound`
     // of: the loop is guarded by `If Not IsEmpty(...)`, not by the count.
     let mut array = Array::new(vec![rows.len() as i32 - 1, 1]).unwrap_or_else(|_| {
@@ -1606,6 +1720,80 @@ pub fn s11_score_groups() -> Vec<ScoreGroup> {
 mod tests {
     use super::*;
 
+    fn pulse(controller: &Controller, bits: u8) {
+        let mut board = controller.machine.board.borrow_mut();
+        let Hardware::S11(b) = &mut *board else {
+            unreachable!()
+        };
+        b.board.solenoids.set_low(0.0, bits);
+        for _ in 0..8 {
+            b.board.solenoids.refresh();
+        }
+    }
+
+    fn changes(controller: &Controller) -> Vec<(i32, i32)> {
+        let array = controller
+            .get("ChangedSolenoids", &[])
+            .unwrap()
+            .to_array()
+            .unwrap();
+        let a = array.borrow();
+        (0..=a.bounds[0])
+            .map(|i| {
+                let field = |j| a.get(&[i, j]).unwrap().to_int().unwrap();
+                (field(0), field(1))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn solmask_modes_present_full_coil_pulses_and_releases() {
+        let controller = Controller::new(Rc::new(Machine::new()), Rc::new(NoRoms));
+        for (mode, full) in [(0, 1), (1, 255), (2, 255)] {
+            controller
+                .set("SolMask", &[Value::Long(2)], Value::Long(mode), false)
+                .unwrap();
+            pulse(&controller, 8);
+            assert_eq!(changes(&controller), [(4, full)]);
+            assert!(changes(&controller).is_empty());
+            pulse(&controller, 0);
+            assert_eq!(changes(&controller), [(4, 0)]);
+        }
+        assert_eq!(
+            [output_byte(-0.1), output_byte(0.5), output_byte(1.5)],
+            [0, 127, 255]
+        );
+    }
+
+    #[test]
+    fn solmask_preserves_signed_halves_and_consumes_hidden_edges() {
+        let controller = Controller::new(Rc::new(Machine::new()), Rc::new(NoRoms));
+        let set = |index, value| {
+            controller
+                .set("SolMask", &[Value::Long(index)], Value::Long(value), false)
+                .unwrap()
+        };
+        let get = |index| {
+            controller
+                .get("SolMask", &[Value::Long(index)])
+                .unwrap()
+                .to_int()
+                .unwrap()
+        };
+        assert_eq!((get(0), get(1), get(2)), (-1, -1, 0));
+        set(1, 0x1234);
+        set(0, -2);
+        set(2, 2);
+        set(2, 3);
+        assert_eq!((get(0), get(1), get(2)), (-2, 0x1234, 2));
+        pulse(&controller, 3);
+        assert_eq!(changes(&controller), [(2, 255)]);
+        set(0, -1);
+        assert!(changes(&controller).is_empty());
+        pulse(&controller, 0);
+        assert_eq!(changes(&controller), [(1, 0), (2, 0)]);
+    }
+
     #[test]
     fn four_players_fit_two_banks_of_sixteen() {
         let g = gts80_score_groups();
@@ -1675,7 +1863,7 @@ mod tests {
     fn a_row_is_a_pair_the_script_can_index() {
         // The shape a table's lamp loop reads: `chgLamp(ii, 0)` is the number
         // and `chgLamp(ii, 1)` the state, on **one** two-dimensional array.
-        let v = two_column_array(&[(16, true), (17, false)]);
+        let v = two_column_array(&[(16, 1), (17, 0)]);
         let array = v.to_array().unwrap();
         let array = array.borrow();
         assert_eq!(array.dimensions(), 2, "it has to be two-dimensional");

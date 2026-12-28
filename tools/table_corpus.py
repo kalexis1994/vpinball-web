@@ -61,6 +61,8 @@ def run_probe(executable, path, args, contract):
     command = [executable, path, args.scripts, str(args.seconds), *args.roms]
     if args.physics_profile:
         command.extend(["--physics-profile", args.physics_profile])
+    for name in contract.get("directed", {}):
+        command.extend(["--exercise", name])
     if contract.get("scenario") == "circus_rotor":
         command.append("--circus-rotor")
     try:
@@ -105,6 +107,12 @@ def unmet_expectations(contract, row):
     missing.extend(key for key in contract["outputs"] if not row[key])
     if contract.get("set") != row.get("loaded_set"):
         missing.append("expected ROM set")
+    for part, check in contract.get("directed", {}).items():
+        attempts = row.get("directed", {}).get(part, [])
+        if not any(set(check["handlers"]) <= set(shot["handlers"])
+                   and ("switch" not in check or check["switch"] in shot["closed"])
+                   for shot in attempts):
+            missing.append(f"{part} did not produce expected events and switches in one shot")
     switch = contract.get("start_switch")
     if switch is not None and switch not in row.get("start_switches", []):
         missing.append(f"Start did not close switch {switch}")

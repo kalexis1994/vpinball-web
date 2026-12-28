@@ -9,6 +9,57 @@ fn game(script: &str) -> Game {
 }
 
 #[test]
+fn kicker_handlers_generated_during_init_receive_physical_hits() {
+    use vpin::vpx::gameitem::{GameItemEnum, kicker::Kicker};
+    use vpw_math::Vec3;
+    use vpw_physics::ball::Ball;
+    let mut table = vpin::vpx::VPX::default();
+    let mut saucer = Kicker {
+        name: "Saucer".into(),
+        radius: 35.0,
+        is_enabled: true,
+        legacy_mode: true,
+        hit_height: Some(40.0),
+        ..Default::default()
+    };
+    saucer.center.x = 300.0;
+    saucer.center.y = 400.0;
+    table.gameitems.push(GameItemEnum::Kicker(saucer));
+    for source in ["Table1", "Saucer"] {
+        let script = format!(
+            r#"
+            Dim captures : captures = 0
+            Sub {source}_Init
+                ExecuteGlobal "Sub Saucer_Hit : captures = captures + 1 : End Sub"
+            End Sub
+        "#
+        );
+        table.gamedata.code = script.as_bytes().into();
+        let mut scene = vpw_table::geometry::extract(&table);
+        let mut game =
+            Game::load(&table, &mut scene, Resources::new(Rc::new(NoLibraries))).unwrap();
+        assert!(!game.script().has_proc("Saucer_Hit"));
+        game.start().unwrap();
+        assert!(game.script().has_proc("Saucer_Hit"));
+        let mut ball = Ball::new(Vec3::new(300.0, 370.0, 25.0), 25.0);
+        ball.vel = Vec3::Y * 20.0;
+        game.engine.borrow_mut().add_ball(ball);
+        for _ in 0..30 {
+            game.step();
+        }
+        assert!(game.engine.borrow().balls[0].locked);
+        assert_eq!(
+            game.script()
+                .get_global("captures")
+                .unwrap()
+                .to_int()
+                .unwrap(),
+            1
+        );
+    }
+}
+
+#[test]
 fn flipper_script_mass_uses_the_selected_inertia_model() {
     use vpin::vpx::gameitem::{GameItemEnum, flipper::Flipper};
     use vpw_physics::PhysicsProfile::{V10_8, V10_9};

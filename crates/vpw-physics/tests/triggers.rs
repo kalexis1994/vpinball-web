@@ -76,6 +76,31 @@ fn a_ball_up_above_does_not_fire_the_trigger() {
 }
 
 #[test]
+fn raised_wire_checks_half_the_actual_radius_on_each_side() {
+    // F-14 Trigger3 spans 17 units above a ramp at about z=59.
+    let mut t = square();
+    t.z_low = 59.0;
+    t.z_high = 76.0;
+    for radius in [10.0, 25.0, 32.0] {
+        let ball = |x, z| Ball::new(Vec3::new(x, 0.0, z), radius);
+        let high = t.z_high + radius * 0.5;
+        let low = t.z_low - radius * 0.5;
+        assert!(t.contains(&ball(0.0, high)));
+        assert!(t.contains(&ball(0.0, low)));
+        assert!(!t.contains(&ball(0.0, high + 0.01)));
+        assert!(!t.contains(&ball(0.0, low - 0.01)));
+        assert!(!t.contains(&ball(101.0, high)));
+    }
+    let rolling = ball_at(0.0, 0.0, 84.0);
+    assert_eq!(t.update(0, &rolling), Some(Crossing::Entered));
+    assert_eq!(t.update(0, &rolling), None);
+    assert_eq!(
+        t.update(0, &ball_at(101.0, 0.0, 84.0)),
+        Some(Crossing::Exited)
+    );
+}
+
+#[test]
 fn a_disabled_trigger_contains_nobody() {
     let mut t = circle(100.0);
     t.enabled = false;

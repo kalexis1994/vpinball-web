@@ -795,6 +795,9 @@ impl Game {
                 log::warn!("{name}: {e}");
             }
         }
+        // core.vbs CreateEvents calls ExecuteGlobal from table and part
+        // initialisers. The load-time scan cannot see those handlers yet.
+        self.arm_hit_reporting();
         Ok(())
     }
 

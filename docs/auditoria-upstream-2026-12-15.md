@@ -61,6 +61,29 @@ Con 10.8 se mantuvieron los 357 manejadores de la referencia previa y los puntos
 
 En ambos lotes cortos se asistió la salida de la bola de prueba en `sw19` de LOTR y se insertó una bola de prueba en T2. En Edge, por separado, F-14 superó el lanzamiento con el archivo original y una copia temporal con `PHPR=1`. En T2 la ROM sirvió las tres bolas sin ayuda y terminó la partida con 1.284.030 puntos.
 
+### Cuarta etapa de física · Eventos y partidas aceleradas
+
+Se cotejaron los fuentes de Visual Pinball `ccd2a43a` y PinMAME `a979b50b` con el port. El ensayo ejecuta el jugador Rust y sus placas emuladas. No compara dos binarios en paralelo.
+
+* [TriggerLineSeg](https://github.com/vpinball/vpinball/blob/ccd2a43ac65f409d777fcd34e94ba3f7e902dec4/src/physics/collideex.cpp#L1906-L1914) usa la [tolerancia vertical de LineSeg](https://github.com/vpinball/vpinball/blob/ccd2a43ac65f409d777fcd34e94ba3f7e902dec4/src/physics/collide.cpp#L169-L174). Ahora un sensor poligonal admite medio radio de la bola a cada lado de su intervalo vertical. En F-14, la bola sobre la rampa cruza `Trigger3` con el centro a 84,11 unidades. El borde superior está a 76,11. El manejador reproduce un sonido sin cambiar interruptores.
+* En LOTR se apuntó a la circunferencia efectiva de los [capturadores](https://github.com/vpinball/vpinball/blob/ccd2a43ac65f409d777fcd34e94ba3f7e902dec4/src/parts/kicker.cpp#L94-L119). Para los [slingshots](https://github.com/vpinball/vpinball/blob/ccd2a43ac65f409d777fcd34e94ba3f7e902dec4/src/physics/collideex.cpp#L59-L107) el tiro va al centro del segmento activo, en sentido contrario a su normal y por encima del umbral. El ejecutor usa una segunda instancia de la placa para evitar que los tiros del barrido dejen ocupado un interruptor compartido. El informe exige el evento y el cierre esperado durante el mismo tiro.
+* `core.vbs` genera manejadores con `CreateEvents` y `ExecuteGlobal` durante la inicialización. Se repite el registro de colisiones una vez después de los `_Init`. Los dos capturadores de T2 vuelven a comunicar las entradas a la ROM. Una prueba sin archivos externos verifica tanto el inicializador de la mesa como el de una pieza.
+* Para el mecanismo móvil de T2 se implementaron [Mech y GetMech](https://github.com/vpinball/pinmame/blob/a979b50bba88f04df97d0d314cb398347d61080a/src/wpc/vpintf.c#L355-L379) con el [movimiento de PinMAME](https://github.com/vpinball/pinmame/blob/a979b50bba88f04df97d0d314cb398347d61080a/src/wpc/mech.c#L152-L197). El soporte se limita al modo lineal de ida y vuelta con una bobina, velocidad predeterminada, frecuencia de 60 Hz e interruptores por intervalo de pasos. La mesa configura la bobina 11 y los sensores 32 y 33.
+
+El ejecutor [autoplay.py](../tools/autoplay.py) usa controles normales, sin insertar ni liberar bolas por la fuerza. Cada semilla tiene un proceso independiente y una memoria de placa nueva. Solo `t2_l8` tiene una comprobación de final de partida basada en RAM. Las demás ROM se clasifican como `unverified`. El muestreo de interruptores del simulador es de 20 ms y puede omitir pulsos breves. Las pruebas dirigidas muestrean cada milisegundo.
+
+En T2 Bigus MOD 3.0 con `t2_l8` se usaron las semillas 1 a 100 y el perfil 10.9, con un límite de 240 segundos simulados. Las tres corridas usaron los mismos archivos de mesa y ROM.
+
+| Versión del ensayo | Partidas completas | Alcanzaron el límite |
+|---|---:|---:|
+| Antes de registrar los eventos generados en los inicializadores | 71 | 29 |
+| Con los eventos de los capturadores | 98 | 2 |
+| Con los eventos y el mecanismo móvil | 100 | 0 |
+
+En la última corrida se verificaron 300 bolas, 100 puntajes distintos y el final de partida indicado por la ROM. Las semillas 34 y 97 alcanzaron `GunLock0_Hit` y cada una registró cuatro cierres del sensor 32. Con cuatro procesos, 8.308,22 segundos simulados se ejecutaron en 96 segundos reales. Es una medida de rendimiento agregado en esta computadora que excluye la compilación. Las semillas 3, 4, 34 y 97 también terminaron con el perfil original 10.8.
+
+El lote de 14 mesas pasó en ambos perfiles sin perder manejadores frente a su referencia. Las cinco mesas con ROM ejecutaron 364 manejadores en 10.8 y 367 en 10.9, contados por mesa. Además de los cinco eventos pendientes, se verificaron el drenaje de T2 (interruptor 18) y las entradas de sus dos capturadores (51 y 55). En LOTR, la prueba de salida de `sw19` aún requirió la expulsión asistida de la bola artificial. Esa asistencia solo existe en el barrido de piezas.
+
 ## 1. Qué se actualizó
 
 | Repositorio hermano | Revisión anterior | Revisión local actual | Diferencia de historial |
