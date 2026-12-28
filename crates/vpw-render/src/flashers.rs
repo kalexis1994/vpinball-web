@@ -320,6 +320,16 @@ impl Flashers {
 
     /// Uploads a table's flashers, every one of them, shown or not.
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene) {
+        self.upload_with_images(device, queue, scene, &mut crate::scene::TextureCache::new());
+    }
+
+    pub(crate) fn upload_with_images(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        scene: &Scene,
+        textures: &mut crate::scene::TextureCache,
+    ) {
         self.entries.clear();
         self.pictures.clear();
         self.names = scene.flashers.iter().map(|f| f.name.clone()).collect();
@@ -339,7 +349,7 @@ impl Flashers {
                 let Some(image) = scene.image(name) else {
                     continue;
                 };
-                let Some((_, view)) = upload_texture(device, queue, image) else {
+                let Some((_, view)) = upload_texture(device, queue, image, textures) else {
                     continue;
                 };
                 self.pictures.insert(

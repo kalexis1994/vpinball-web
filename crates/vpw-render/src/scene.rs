@@ -308,6 +308,14 @@ struct BatchKey {
     depth_bias: u32,
 }
 
+/// Share immutable images during one table load. Only the resulting GPU
+/// bindings survive when the renderer finishes assembling the scene.
+#[derive(Default)]
+pub(crate) struct SceneImages {
+    pub textures: TextureCache,
+    pub alpha: AlphaCache,
+}
+
 impl GpuScene {
     /// Uploads a scene. `layout` has to be group 1 of the pipeline.
     pub fn upload(
@@ -315,6 +323,16 @@ impl GpuScene {
         queue: &wgpu::Queue,
         layout: &wgpu::BindGroupLayout,
         scene: &Scene,
+    ) -> Self {
+        Self::upload_with_images(device, queue, layout, scene, &mut SceneImages::default())
+    }
+
+    pub(crate) fn upload_with_images(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+        scene: &Scene,
+        images: &mut SceneImages,
     ) -> Self {
         // An additive layer is drawn by the dynamic path, which is the only
         // one with somewhere to put a per-frame intensity. See
@@ -325,10 +343,6 @@ impl GpuScene {
             .filter(|m| m.visible && m.additive.is_none())
             .collect();
         let mut redrawn: HashMap<String, wgpu::Texture> = HashMap::new();
-        // Which pictures are really see-through. See [`really_has_alpha`].
-        let mut alpha_of = AlphaCache::new();
-        // One copy of each picture across every batch. See [`TextureCache`].
-        let mut textures_on_card = TextureCache::new();
 
         // Group by material+texture before touching the GPU. Meshes that share
         // state end up contiguous in the index buffer, which is what lets us
@@ -341,7 +355,7 @@ impl GpuScene {
             // — a channel in the texture, or an opacity that is not one
             // (`Shader.cpp:850`). Both halves: a material with opacity off is
             // opaque whatever its texture carries.
-            let with_alpha = has_alpha_cached(&mut alpha_of, scene.image(&m.image));
+            let with_alpha = has_alpha_cached(&mut images.alpha, scene.image(&m.image));
             let transparent = material.is_some_and(|mat| mat.is_transparent(with_alpha));
             let key = BatchKey {
                 material: m.material.clone(),
@@ -425,7 +439,7 @@ impl GpuScene {
                 scene.image(&key.image),
                 key.playfield,
                 f32::from_bits(key.disable_lighting),
-                &mut textures_on_card,
+                &mut images.textures,
             );
             if slot.textured {
                 textures += 1;
@@ -663,20 +677,7 @@ pub fn material_slot_cached(
     disable_lighting: f32,
     cache: &mut TextureCache,
 ) -> MaterialSlot {
-    // A picture whose pixels change while the table runs is not shared: its
-    // owner rewrites it, and two parts rewriting one texture is a different
-    // decision from this one.
-    let uploaded = image.and_then(|i| {
-        if i.redrawn {
-            return upload_texture(device, queue, i);
-        }
-        if let Some(hit) = cache.get(&i.name) {
-            return Some(hit.clone());
-        }
-        let made = upload_texture(device, queue, i)?;
-        cache.insert(i.name.clone(), made.clone());
-        Some(made)
-    });
+    let uploaded = image.and_then(|i| upload_texture(device, queue, i, cache));
     let redrawn = match (image, uploaded.as_ref()) {
         (Some(i), Some((tex, _))) if i.redrawn => Some(tex.clone()),
         _ => None,
@@ -865,7 +866,14 @@ pub(crate) fn upload_texture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     image: &vpw_table::geometry::Image,
+    cache: &mut TextureCache,
 ) -> Option<(wgpu::Texture, wgpu::TextureView)> {
+    // Score displays have individual owners that rewrite their pixels.
+    if !image.redrawn
+        && let Some(hit) = cache.get(&image.name)
+    {
+        return Some(hit.clone());
+    }
     // The ones that came in as raw BMP are already RGBA and nothing has to be
     // decoded; the rest go through the PNG/JPG decoder.
     let (w, h, pixels) = match (&image.rgba, &image.encoded) {
@@ -911,35 +919,14 @@ pub(crate) fn upload_texture(
         }
         (None, None) => return None,
     };
-    if w == 0 || h == 0 || pixels.len() < (w as usize * h as usize * 4) {
+    if w == 0 || h == 0 {
         return None;
     }
-    let tex = device.create_texture_with_data(
-        queue,
-        &wgpu::TextureDescriptor {
-            label: Some("vpw-texture"),
-            size: wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8UnormSrgb,
-            // An image whose pixels change while the table runs needs a
-            // texture the renderer can write to. Almost none do; the score
-            // display is the one that does.
-            usage: if image.redrawn {
-                wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST
-            } else {
-                wgpu::TextureUsages::TEXTURE_BINDING
-            },
-            view_formats: &[],
-        },
-        wgpu::util::TextureDataOrder::LayerMajor,
-        &pixels,
-    );
+    let tex =
+        crate::texture_upload::create_table_texture(device, queue, &image.name, w, h, &pixels)?;
     let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+    if !image.redrawn {
+        cache.insert(image.name.clone(), (tex.clone(), view.clone()));
+    }
     Some((tex, view))
 }

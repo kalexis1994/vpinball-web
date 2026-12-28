@@ -563,11 +563,13 @@ impl TableRenderer {
     ) {
         self.transmission = Default::default();
         self.reflection_cache.stats = Default::default();
-        let gpu_scene = GpuScene::upload(
+        let mut images = crate::scene::SceneImages::default();
+        let gpu_scene = GpuScene::upload_with_images(
             &self.gpu.device,
             &self.gpu.queue,
             &self.pipeline.material_layout,
             scene,
+            &mut images,
         );
         // The light the table asked to be seen under, or the shipped map when
         // it asked for none (`Renderer.cpp:208-210`). Per table, not per
@@ -600,8 +602,13 @@ impl TableRenderer {
             },
             vpw_table::backbox::Backbox::for_playfield(pf),
         ));
-        self.backdrop =
-            crate::backdrop_bind_group(&self.gpu.device, &self.gpu.queue, &self.pipeline, scene);
+        self.backdrop = crate::backdrop_with_images(
+            &self.gpu.device,
+            &self.gpu.queue,
+            &self.pipeline,
+            scene,
+            &mut images.textures,
+        );
         // And the score on it, in the windows the scene worked out. Only with
         // a backdrop: without one the score is on the head.
         self.overlay = self.backdrop.as_ref().map(|_| {
@@ -621,16 +628,20 @@ impl TableRenderer {
         self.reframe();
         self.lights
             .upload(&self.gpu.device, &self.gpu.queue, &self.pipeline, scene);
-        self.flashers
-            .upload(&self.gpu.device, &self.gpu.queue, scene);
-        let dynamic = DynamicParts::upload(
+        self.flashers.upload_with_images(
+            &self.gpu.device,
+            &self.gpu.queue,
+            scene,
+            &mut images.textures,
+        );
+        let dynamic = DynamicParts::upload_with_images(
             &self.gpu.device,
             &self.gpu.queue,
             &self.pipeline,
             scene,
             animated,
-            &vpw_table::ball::mesh(),
-            &vpw_table::ball::material(),
+            (&vpw_table::ball::mesh(), &vpw_table::ball::material()),
+            &mut images,
         );
         self.dynamic = Some(dynamic);
         self.scene = Some(gpu_scene);

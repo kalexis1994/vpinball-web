@@ -79,7 +79,10 @@ impl Offscreen {
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("vpw-offscreen"),
                 required_features: wgpu::Features::empty(),
-                required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
+                required_limits: crate::texture_upload::device_limits(
+                    wgpu::Limits::default(),
+                    adapter.limits(),
+                ),
                 memory_hints: wgpu::MemoryHints::Performance,
                 ..Default::default()
             })

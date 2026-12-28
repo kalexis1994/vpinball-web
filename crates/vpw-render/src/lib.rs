@@ -17,6 +17,7 @@ pub mod pass;
 pub mod pipeline;
 pub mod post;
 mod reflection;
+mod texture_upload;
 mod timing;
 pub use reflection::ReflectionStats;
 pub use timing::GpuTimes;
@@ -158,8 +159,10 @@ impl GpuContext {
                 .request_device(&wgpu::DeviceDescriptor {
                     label: Some("vpw-device"),
                     required_features,
-                    required_limits: wgpu::Limits::downlevel_webgl2_defaults()
-                        .using_resolution(adapter.limits()),
+                    required_limits: texture_upload::device_limits(
+                        wgpu::Limits::downlevel_webgl2_defaults(),
+                        adapter.limits(),
+                    ),
                     memory_hints: wgpu::MemoryHints::Performance,
                     ..Default::default()
                 })
@@ -423,8 +426,24 @@ pub fn backdrop_bind_group(
     pipeline: &pipeline::TablePipeline,
     scene: &vpw_table::geometry::Scene,
 ) -> Option<wgpu::BindGroup> {
+    backdrop_with_images(
+        device,
+        queue,
+        pipeline,
+        scene,
+        &mut scene::TextureCache::new(),
+    )
+}
+
+fn backdrop_with_images(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    pipeline: &pipeline::TablePipeline,
+    scene: &vpw_table::geometry::Scene,
+    textures: &mut scene::TextureCache,
+) -> Option<wgpu::BindGroup> {
     let image = scene.image(&scene.backdrop_image)?;
-    let (_, view) = scene::upload_texture(device, queue, image)?;
+    let (_, view) = scene::upload_texture(device, queue, image, textures)?;
     let sampler = overlay::sprite_sampler(device);
     // Stretched over the whole screen, which is what a sprite drawn from
     // (0,0) to (1,1) does. Its own aspect is not kept, and the original does
