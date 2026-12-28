@@ -634,10 +634,7 @@ impl TableRenderer {
         }
 
         let pf = scene.playfield;
-        let mut head = vpw_table::backbox::Backbox::for_playfield(pf);
-        if let Some(art) = scene.image(vpw_table::backglass::BACKGLASS_IMAGE) {
-            head = head.with_aspect(art.width as f32 / art.height.max(1) as f32);
-        }
+        let head = vpw_table::backbox::Backbox::for_scene(scene);
         // The sheet itself, flat, and separately the corners of everything
         // standing on it.
         //

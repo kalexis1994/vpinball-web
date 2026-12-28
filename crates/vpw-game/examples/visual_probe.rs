@@ -12,7 +12,8 @@ use vpw_table::geometry::{MeshKind, Scene};
 
 fn framing(scene: &Scene, view: View, aspect: f32) -> Value {
     let field = scene.playfield;
-    let camera = Camera::for_playfield(
+    let head = vpw_table::backbox::Backbox::for_scene(scene);
+    let camera = Camera::for_game(
         view,
         (field.min, field.max),
         aspect,
@@ -22,6 +23,7 @@ fn framing(scene: &Scene, view: View, aspect: f32) -> Value {
         } else {
             scene.view
         },
+        (view != View::Front || scene.backdrop_image.is_empty()).then_some(head),
     );
     let projection = camera.view_projection(aspect);
     let mut min = Vec3::splat(f32::INFINITY);
@@ -191,6 +193,9 @@ fn inspect(path: &str, scripts: &str) -> Value {
         "probe_receivers": scene.effects.surfaces.values().filter(|s|s.strength > 0.0).count(),
         "linked_maps":linked, "active_maps":active, "tinted_parts":tinted,
         "file_version":vpx.version.u32(),
+        "backglass":scene.image(vpw_table::backglass::BACKGLASS_IMAGE).map(|art| [art.width, art.height]),
+        "display_center":scene.meshes.iter().find(|m| m.image == vpw_table::backbox::DISPLAY_IMAGE)
+            .and_then(|m| m.bounds()).map(|b| b.center().to_array()),
         "large_flashers":flashers,
         "playfield_image":scene.playfield_image, "surfaces":surfaces,
         "front":framing(&scene,View::Front,480.0/850.0),

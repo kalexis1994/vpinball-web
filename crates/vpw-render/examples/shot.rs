@@ -569,7 +569,7 @@ fn main() {
                 "cabinet" | "gabinete" => vpw_render::camera::View::Cabinet,
                 _ => vpw_render::camera::View::Front,
             };
-            let head = vpw_table::backbox::Backbox::for_playfield(scene.playfield).bounds();
+            let head = vpw_table::backbox::Backbox::for_scene(&scene).bounds();
             // A head the table built for itself is not ours to frame, the same
             // way the player treats it. Nor is ours, from the front, on a
             // table that brings a backdrop: the picture is the backglass and

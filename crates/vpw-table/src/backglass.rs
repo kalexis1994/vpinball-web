@@ -38,6 +38,8 @@
 /// called this, because nothing in a `.vpx` knows the head exists.
 pub const BACKGLASS_IMAGE: &str = "vpw:backglass";
 
+pub(crate) mod cabinet;
+
 /// How big the painted sheet is, in pixels.
 ///
 /// Five by four, which is both the head's own shape ([`crate::backbox`]'s

@@ -148,6 +148,28 @@ pub struct Backbox {
 }
 
 impl Backbox {
+    /// Recover the actual face used by the generated mesh, including any
+    /// offset and lean inherited from an authored cabinet.
+    pub fn for_scene(scene: &crate::geometry::Scene) -> Self {
+        if let Some(panel) = scene
+            .meshes
+            .iter()
+            .find(|m| m.kind == MeshKind::Backbox && m.image == crate::backglass::BACKGLASS_IMAGE)
+            && let [lower_left, lower_right, upper_right, _] = panel.vertices.as_slice()
+        {
+            let bottom_left = Vec3::from_array(lower_left.pos);
+            let top_right = Vec3::from_array(upper_right.pos);
+            let up = top_right - Vec3::from_array(lower_right.pos);
+            return Self {
+                center: (bottom_left + top_right) * 0.5,
+                width: lower_right.pos[0] - lower_left.pos[0],
+                height: up.length(),
+                lean: (-up.y).atan2(up.z),
+            };
+        }
+        Self::for_playfield(scene.playfield)
+    }
+
     /// Works out where the head goes for a given playfield.
     ///
     /// The far end of the playfield is the **top** in table coordinates: `y`

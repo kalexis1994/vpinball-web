@@ -1015,12 +1015,23 @@ pub(crate) fn extract_with_gate_depths(
     };
     // The glass the head wears, if the table has one, and the head shaped
     // to it. See [`crate::backglass::find`].
-    let glass = build_head
+    let mut glass = build_head
         .then(|| crate::backglass::find(vpx, &images, &backdrop_image))
         .flatten();
-    let head = match &glass {
-        Some(art) => head.with_aspect(art.width as f32 / art.height.max(1) as f32),
-        None => head,
+    let (head, cabinet_display) = if build_head
+        && glass.is_none()
+        && let Some(cabinet) =
+            crate::backglass::cabinet::fit(playfield, &meshes, &flashers, &images, vpx)
+    {
+        glass = Some(cabinet.art);
+        (cabinet.glass, Some(cabinet.display))
+    } else {
+        (
+            glass.as_ref().map_or(head, |art| {
+                head.with_aspect(art.width as f32 / art.height.max(1) as f32)
+            }),
+            None,
+        )
     };
     // Where the score goes on the head: the glass's own windows, one per
     // player, or the panel the port builds when the glass has none.
@@ -1030,7 +1041,7 @@ pub(crate) fn extract_with_gate_depths(
         // head height is the room it is standing in rather than the machine.
         // Marked here and left in: which views draw it is the renderer's
         // question, and the answer is the one that stands you inside it.
-        let floor = head.bounds().min.z;
+        let floor = cabinet_display.unwrap_or(head).bounds().min.z;
         for m in &mut meshes {
             if m.bounds().is_some_and(|b| b.max.z > floor) {
                 m.scenery = true;
@@ -1058,7 +1069,9 @@ pub(crate) fn extract_with_gate_depths(
         flashers.retain(|f| !(f.center.y <= far_end && f.state.height >= BACKBOX_LAMP_HEIGHT));
         meshes.push(head.mesh());
         let windows = glass.as_ref().map_or(&[][..], |a| a.windows.as_slice());
-        if windows.iter().any(Option::is_some) {
+        if let Some(display) = cabinet_display {
+            meshes.push(display.window_mesh([0., 0., 1., 1.], crate::backbox::DISPLAY_IMAGE));
+        } else if windows.iter().any(Option::is_some) {
             for (i, rect) in windows.iter().enumerate() {
                 let Some(rect) = rect else { continue };
                 let image = crate::backbox::score_window_image(i);
