@@ -422,19 +422,8 @@ pub fn build(l: &vpin::vpx::gameitem::light::Light, surface_z: f32, site: &Site)
         // The original replaces an empty pattern with a single off frame
         // (`light.cpp:1258-1259`) — and it has to, because `UpdateAnimation`
         // indexes the string unconditionally.
-        blink: if l.blink_pattern.is_empty() {
-            vec![false]
-        } else {
-            l.blink_pattern.chars().map(|c| c == '1').collect()
-        },
-        // `Load` seeds the interval at 125 ms *before* reading `BINT`
-        // (`light.cpp:926`), so a file without the chunk blinks eight times a
-        // second rather than once per frame, which is what a zero would give.
-        blink_interval: if l.blink_interval == 0 {
-            125.0
-        } else {
-            l.blink_interval as f32
-        },
+        blink: blink_pattern(l),
+        blink_interval: blink_interval(l),
     })
 }
 
@@ -505,7 +494,74 @@ pub struct Lamp {
     next_blink_ms: f32,
 }
 
+// light.cpp::clampLightState preserves fractional levels, VB True and blinking.
+fn clamp_state(value: f32) -> f32 {
+    if (0.0..=1.0).contains(&value) || value == BLINKING {
+        value
+    } else {
+        1.0
+    }
+}
+
+fn blink_pattern(l: &vpin::vpx::gameitem::light::Light) -> Vec<bool> {
+    if l.blink_pattern.is_empty() {
+        vec![false]
+    } else {
+        l.blink_pattern.chars().map(|c| c == '1').collect()
+    }
+}
+
+fn blink_interval(l: &vpin::vpx::gameitem::light::Light) -> f32 {
+    if l.blink_interval == 0 {
+        125.0
+    } else {
+        l.blink_interval as f32
+    }
+}
+
 impl Lamp {
+    /// Script-visible lamps also include invisible bulbs without a render mesh.
+    pub fn from_vpx(l: &vpin::vpx::gameitem::light::Light) -> Self {
+        let state = clamp_state(l.state.unwrap_or(l.state_u32 as f32));
+        let mut lamp = Self {
+            fader: l.fader.as_ref().map_or(Fader::default(), Fader::from),
+            fade_up: l.fade_speed_up,
+            fade_down: l.fade_speed_down,
+            intensity: l.intensity.max(0.0),
+            blink: blink_pattern(l),
+            blink_interval: blink_interval(l),
+            in_play: state,
+            current: 0.0,
+            temperature: ROOM_T,
+            frame: 0,
+            now_ms: 0.0,
+            next_blink_ms: blink_interval(l),
+        };
+        lamp.snap(state, 1.0);
+        lamp
+    }
+
+    pub fn state(&self) -> f32 {
+        self.in_play
+    }
+    pub fn intensity(&self) -> f32 {
+        self.intensity
+    }
+
+    /// VPX recomputes the current level immediately on a script intensity edit.
+    pub fn set_intensity(&mut self, intensity: f32, scale: f32) {
+        self.intensity = intensity.max(0.0);
+        self.snap(self.in_play, scale);
+    }
+
+    /// The game advances lamps once. Copy just the two values used by the GPU.
+    pub fn sync_output(&mut self, source: &Self) -> bool {
+        let changed = self.current != source.current || self.temperature != source.temperature;
+        self.current = source.current;
+        self.temperature = source.temperature;
+        changed
+    }
+
     /// A lamp showing exactly what the file says it shows.
     pub fn new(l: &Light) -> Self {
         let in_play = if l.blinking { BLINKING } else { l.state };
@@ -592,7 +648,8 @@ impl Lamp {
 
     /// `setInPlayState`, `light.cpp:1533`: changing to blinking restarts the
     /// pattern from its first frame, right away.
-    fn set_state(&mut self, state: f32) {
+    pub fn set_state(&mut self, state: f32) {
+        let state = clamp_state(state);
         if state == self.in_play {
             return;
         }

@@ -1037,6 +1037,16 @@ impl Lights {
         }
     }
 
+    /// Synchronize with the lamp already evaluated by the script host.
+    pub fn sync_lamp(&mut self, index: usize, source: &vpw_table::light::Lamp) {
+        if let Some(light) = self.lights.get_mut(index)
+            && light.lamp.sync_output(source)
+        {
+            light.write();
+            self.dirty = true;
+        }
+    }
+
     /// The level lamp `index` is showing right now — the intensity the shader
     /// multiplies by, absolute rather than a fraction.
     pub fn level(&self, index: usize) -> f32 {

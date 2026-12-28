@@ -271,6 +271,7 @@ pub struct Game {
     ball_radius: f32,
     /// Table time since the table was loaded, in milliseconds.
     clock_ms: f64,
+    last_frame_ms: f64,
     /// Snapshot the due items before running handlers that may change timers.
     /// Clock and frame callbacks run in sequence and can share the allocation.
     due_timers: Vec<Rc<Item>>,
@@ -279,7 +280,7 @@ pub struct Game {
     fired: Cell<u64>,
     /// Which parts have an `_Animate` handler, worked out once. See
     /// [`Game::animate`].
-    animated: RefCell<Option<Vec<Rc<str>>>>,
+    animated: Option<Vec<Rc<Item>>>,
     /// Set once the script has been told the table is starting.
     started: bool,
     /// What each kicker was holding last time the record looked, so a take or
@@ -297,9 +298,6 @@ pub struct Game {
 pub struct GameState {
     pub engine: Rc<RefCell<Engine>>,
     pub items: Items,
-    /// The ball that caused the event being handled, which is what the script
-    /// calls `ActiveBall`.
-    active_ball: Cell<Option<usize>>,
     /// The part whose handler is running, which is what the script calls `Me`.
     ///
     /// Inside `Bumper1_Hit`, `Me` is `Bumper1` — not the table. `core.vbs`
@@ -473,7 +471,6 @@ impl Game {
             tints: RefCell::new(HashMap::new()),
             engine: engine.clone(),
             items,
-            active_ball: Cell::new(None),
             current_item: RefCell::new(None),
             sounds: RefCell::new(Vec::new()),
             telemetry: RefCell::new(telemetry::Telemetry::new()),
@@ -506,7 +503,7 @@ impl Game {
         }));
 
         let mut game = Self {
-            animated: RefCell::new(None),
+            animated: None,
             engine,
             controls,
             parts,
@@ -515,6 +512,7 @@ impl Game {
             table_object: table_object_name(&vpx.gamedata.name),
             ball_radius: DEFAULT_BALL_SIZE,
             clock_ms: 0.0,
+            last_frame_ms: 0.0,
             due_timers: Vec::new(),
             fired: Cell::new(0),
             started: false,
@@ -1086,6 +1084,12 @@ impl Game {
     /// Turns what the physics queued into calls into the script.
     fn dispatch_events(&mut self) {
         let events: Vec<Event> = self.engine.borrow_mut().take_events().collect();
+        // A handler can destroy a captured ball. Snapshot IDs before dispatch
+        // so subsequent events cannot be redirected to a shifted slot.
+        if events.is_empty() {
+            return;
+        }
+        let ids: Vec<_> = self.engine.borrow().balls.iter().map(|b| b.id).collect();
         for event in events {
             match event {
                 Event::Trigger {
@@ -1101,7 +1105,7 @@ impl Game {
                         Crossing::Entered => HIT,
                         Crossing::Exited => UNHIT,
                     };
-                    self.fire(&name, suffix, Some(ball));
+                    self.fire(&name, suffix, ids.get(ball).copied());
                 }
                 Event::Hit { shape, ball, speed } => {
                     let Some(item) = self.state.items.by_shape(shape) else {
@@ -1125,7 +1129,7 @@ impl Game {
                         items::Kind::Spinner => SPIN,
                         _ => HIT,
                     };
-                    self.fire(&name, suffix, Some(ball));
+                    self.fire(&name, suffix, ids.get(ball).copied());
                     // A drop target starts going down when it is hit on the
                     // face. The shape that reports the hit is the one standing
                     // in front of it — see `physics::hit_target` — so a ball
@@ -1147,7 +1151,7 @@ impl Game {
                         continue;
                     };
                     let name = item.name.clone();
-                    self.fire(&name, UNHIT, Some(ball));
+                    self.fire(&name, UNHIT, ids.get(ball).copied());
                 }
                 Event::Slingshot { shape, ball } => {
                     // Everything a slingshot does for the player hangs off this
@@ -1161,7 +1165,7 @@ impl Game {
                         continue;
                     };
                     let name = item.name.clone();
-                    self.fire(&name, SLINGSHOT, Some(ball));
+                    self.fire(&name, SLINGSHOT, ids.get(ball).copied());
                 }
             }
         }
@@ -1187,8 +1191,7 @@ impl Game {
     /// a script wrote `IsDropped`: the original raises `Dropped` and `Raised`
     /// from `UpdateAnimation` (`hittarget.cpp:615`, `:626`), when the slide
     /// reaches its end, and by then the ball that started it is long gone. So
-    /// there is no `ActiveBall` bound for these, which is the original's
-    /// behaviour too.
+    /// these events retain the last active ball, just like timers.
     fn announce_targets(&self) {
         let names: Vec<(Rc<str>, bool)> = self
             .state
@@ -1203,15 +1206,20 @@ impl Game {
     }
 
     /// Calls `Name_Suffix`, with `ActiveBall` bound while it runs.
-    fn fire(&self, name: &str, suffix: &str, ball: Option<usize>) {
+    fn fire(&self, name: &str, suffix: &str, ball: Option<u32>) {
+        // PhysicsEngine.cpp leaves the last collision ball available to timers.
+        if let Some(id) = ball {
+            let refs = &self.state.items.ball_refs;
+            if !refs.activate(id) {
+                return;
+            }
+        }
         let handler = format!("{name}_{suffix}");
         if !self.script.has_proc(&handler) {
             return;
         }
         self.fired.set(self.fired.get() + 1);
-        self.state.active_ball.set(ball);
         let outcome = self.call_as(&handler, self.state.items.get(name));
-        self.state.active_ball.set(None);
         if let Err(e) = outcome {
             // A handler that fails must not stop the table. Visual Pinball
             // shows a dialog and carries on; a browser has nowhere to put one,
@@ -1330,6 +1338,10 @@ impl Game {
     /// parts have been animated and before anything is drawn
     /// (`player.cpp:2132`).
     pub fn new_frame(&mut self) {
+        self.state
+            .items
+            .advance_lamps((self.clock_ms - self.last_frame_ms) as f32);
+        self.last_frame_ms = self.clock_ms;
         self.animate();
         self.fire_frame_timers(-1.0);
     }
@@ -1355,19 +1367,18 @@ impl Game {
     /// no handler costs nothing to skip, and a table with three hundred parts
     /// should not pay for three hundred lookups sixty times a second.
     fn animate(&mut self) {
-        if self.animated.borrow().is_none() {
-            let names: Vec<Rc<str>> = self
-                .state
+        self.animated.get_or_insert_with(|| {
+            self.state
                 .items
                 .iter()
                 .filter(|i| self.script.has_proc(&format!("{}_{ANIMATE}", i.name)))
-                .map(|i| i.name.clone())
-                .collect();
-            *self.animated.borrow_mut() = Some(names);
-        }
-        let names = self.animated.borrow().clone().unwrap_or_default();
-        for name in names {
-            self.fire(&name, ANIMATE, None);
+                .cloned()
+                .collect()
+        });
+        for item in self.animated.iter().flatten() {
+            if item.kind != items::Kind::Light || item.light_changed.get() {
+                self.fire(&item.name, ANIMATE, None);
+            }
         }
     }
 
@@ -1453,6 +1464,7 @@ impl Game {
         engine.balls.clear();
         engine.nudge.reset();
         drop(engine);
+        self.state.items.ball_refs.prune();
         self.controls.release_all(&mut self.engine.borrow_mut());
 
         let engine = self.engine.borrow();
@@ -1965,11 +1977,7 @@ impl Host for TableHost {
             });
         }
         if name.eq_ignore_ascii_case("ActiveBall") {
-            let index = self.state.active_ball.get()?;
-            return Some(Value::Object(Rc::new(BallObject {
-                engine: self.state.engine.clone(),
-                index,
-            })));
+            return self.state.items.ball_refs.active();
         }
         let mut buf = [0; MAX_NAME];
         let lowercase = folded_name(name, &mut buf);
@@ -2126,20 +2134,77 @@ impl Object for TableObject {
     }
 }
 
-/// `ActiveBall`: the ball that caused the event being handled.
-pub(crate) struct BallObject {
-    pub(crate) engine: Rc<RefCell<Engine>>,
-    pub(crate) index: usize,
+/// A script reference to a single ball, independent of its current vector position.
+struct BallObject {
+    engine: Rc<RefCell<Engine>>,
+    id: u32,
+}
+
+// Every script path to the same live ball must compare equal with VBScript Is.
+// Physics compacts its vector after destruction, but IDs are never recycled.
+struct BallRefs {
+    engine: Rc<RefCell<Engine>>,
+    objects: RefCell<Vec<Rc<BallObject>>>,
+    active: Cell<Option<u32>>,
+}
+
+impl BallRefs {
+    fn new(engine: Rc<RefCell<Engine>>) -> Self {
+        Self {
+            engine,
+            objects: RefCell::default(),
+            active: Cell::new(None),
+        }
+    }
+
+    fn object(&self, id: u32) -> Value {
+        let mut objects = self.objects.borrow_mut();
+        if let Some(obj) = objects.iter().find(|b| b.id == id) {
+            return Value::Object(obj.clone());
+        }
+        let obj = Rc::new(BallObject {
+            engine: self.engine.clone(),
+            id,
+        });
+        objects.push(obj.clone());
+        Value::Object(obj)
+    }
+
+    fn activate(&self, id: u32) -> bool {
+        if !self.engine.borrow().balls.iter().any(|b| b.id == id) {
+            return false;
+        }
+        self.active.set(Some(id));
+        true
+    }
+
+    fn active(&self) -> Option<Value> {
+        let id = self.active.get()?;
+        if !self.engine.borrow().balls.iter().any(|b| b.id == id) {
+            self.prune();
+        }
+        self.active.get().map(|id| self.object(id))
+    }
+
+    fn prune(&self) {
+        let engine = self.engine.borrow();
+        let alive = |id| engine.balls.iter().any(|b| b.id == id);
+        self.objects.borrow_mut().retain(|b| alive(b.id));
+        // Player::RemoveBallFromSession selects the first surviving ball.
+        if self.active.get().is_some_and(|id| !alive(id)) {
+            self.active.set(engine.balls.first().map(|b| b.id));
+        }
+    }
 }
 
 impl Object for BallObject {
     fn type_name(&self) -> &'static str {
-        "Ball"
+        "IBall"
     }
 
     fn get(&self, name: &str, _args: &[Value]) -> VbResult<Value> {
         let engine = self.engine.borrow();
-        let Some(b) = engine.balls.get(self.index) else {
+        let Some(b) = engine.balls.iter().find(|b| b.id == self.id) else {
             return Err(VbError::object_variable_not_set());
         };
         let mut buf = [0; MAX_NAME];
@@ -2167,7 +2232,7 @@ impl Object for BallObject {
 
     fn set(&self, name: &str, _args: &[Value], value: Value, _by_ref: bool) -> VbResult<()> {
         let mut engine = self.engine.borrow_mut();
-        let Some(b) = engine.balls.get_mut(self.index) else {
+        let Some(b) = engine.balls.iter_mut().find(|b| b.id == self.id) else {
             return Err(VbError::object_variable_not_set());
         };
         let n = || value.to_number().map(|v| v as f32);
@@ -2183,6 +2248,9 @@ impl Object for BallObject {
             "angmomy" => b.angular_momentum.y = n()?,
             "angmomz" => b.angular_momentum.z = n()?,
             "mass" => b.mass = n()?,
+            // Ball::put_ID accepts only the ID already assigned at creation.
+            "id" if value.to_int()? == self.id as i32 => {}
+            "id" => return Err(VbError::new(5, "Ball ID is immutable")),
             "image" | "frontdecal" | "color" => {}
             _ => return Err(VbError::no_such_member(name)),
         }
@@ -2300,14 +2368,13 @@ impl Object for GetBalls {
     }
 
     fn get(&self, _name: &str, _args: &[Value]) -> VbResult<Value> {
-        let count = self.state.engine.borrow().balls.len();
-        let balls: Vec<Value> = (0..count)
-            .map(|index| {
-                Value::Object(Rc::new(BallObject {
-                    engine: self.state.engine.clone(),
-                    index,
-                }))
-            })
+        let balls = self
+            .state
+            .engine
+            .borrow()
+            .balls
+            .iter()
+            .map(|b| self.state.items.ball_refs.object(b.id))
             .collect();
         Ok(Value::Array(Rc::new(RefCell::new(
             vpw_vbscript::value::Array::from_values(balls),

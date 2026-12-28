@@ -75,6 +75,28 @@ fn lit(game: &Game) -> usize {
         .count()
 }
 
+/// The display emits light during UpdateAnimation. Run the same frame
+/// callbacks as the player, including the controller poll before each frame.
+fn advance(game: &mut Game, ms: usize) {
+    for tick in 1..=ms {
+        game.step();
+        if tick % 16 == 0 || tick == ms {
+            game.game_sync();
+            game.new_frame();
+        }
+    }
+}
+
+fn start_game(game: &mut Game) {
+    advance(game, 4000);
+    for (key, after) in [("Digit5", 2500), ("Digit1", 3000)] {
+        game.key(key, true);
+        advance(game, 60);
+        game.key(key, false);
+        advance(game, after);
+    }
+}
+
 /// The whole point: a score on the board becomes a score on the table.
 #[test]
 fn the_score_reaches_the_tables_own_lights() {
@@ -84,27 +106,13 @@ fn the_score_reaches_the_tables_own_lights() {
         "F-14 carries a light per segment and there should be hundreds"
     );
 
-    for _ in 0..4000 {
-        game.step();
-    }
-    for (key, hold, after) in [("Digit5", 60, 2500), ("Digit1", 60, 3000)] {
-        game.key(key, true);
-        for _ in 0..hold {
-            game.step();
-        }
-        game.key(key, false);
-        for _ in 0..after {
-            game.step();
-        }
-    }
+    start_game(&mut game);
 
     // Watched over a while rather than sampled: F-14 flashes the score at the
     // start of a ball, so any one instant can legitimately be dark.
     let mut most = 0;
     for _ in 0..80 {
-        for _ in 0..100 {
-            game.step();
-        }
+        advance(&mut game, 100);
         most = most.max(lit(&game));
     }
     assert!(
@@ -121,26 +129,12 @@ fn the_score_reaches_the_tables_own_lights() {
 #[test]
 fn both_rows_of_the_display_draw() {
     let Some(mut game) = loaded() else { return };
-    for _ in 0..4000 {
-        game.step();
-    }
-    for (key, hold, after) in [("Digit5", 60, 2500), ("Digit1", 60, 3000)] {
-        game.key(key, true);
-        for _ in 0..hold {
-            game.step();
-        }
-        game.key(key, false);
-        for _ in 0..after {
-            game.step();
-        }
-    }
+    start_game(&mut game);
 
     let mut seen_alphanumeric = false;
     let mut seen_numeric = false;
     for _ in 0..80 {
-        for _ in 0..100 {
-            game.step();
-        }
+        advance(&mut game, 100);
         for item in game.items().iter() {
             if item.light_level() <= 0.0 || !matches!(item.kind, Kind::Light) {
                 continue;

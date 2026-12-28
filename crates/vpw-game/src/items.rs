@@ -325,6 +325,9 @@ pub fn clamp_interval(ms: f64) -> f64 {
 
 /// One part of the table.
 pub struct Item {
+    lamp: Option<Box<RefCell<vpw_table::light::Lamp>>>,
+    pub(super) light_changed: Cell<bool>,
+    ball_refs: Rc<crate::BallRefs>,
     pub name: Rc<str>,
     pub kind: Kind,
     /// Index into `vpx.gameitems`.
@@ -410,25 +413,35 @@ impl Item {
         )
     }
 
-    /// A light's state: 0 off, 1 on, 2 blinking.
-    /// How bright this lamp should be drawn, 0 to 1.
-    ///
-    /// `State` is the switch — 0 off, 1 on, 2 blinking — and `IntensityScale`
-    /// is the dimmer, which is how a modern table fades a bulb up instead of
-    /// snapping it on. `core.vbs` writes the second one every frame while a
-    /// lamp is fading, so the two have to be read together.
+    /// The live intensity and filament state used by scripts and the renderer.
+    pub fn lamp(&self) -> Option<std::cell::Ref<'_, vpw_table::light::Lamp>> {
+        self.lamp.as_ref().map(|l| l.borrow())
+    }
+
+    /// Normalized output for consumers that do not draw the halo itself.
     pub fn light_level(&self) -> f32 {
-        let on = match self.light_state() {
-            0 => 0.0,
-            // Blinking is left on. Making it blink needs a clock this does not
-            // have, and a lamp that stays lit is much closer to right than one
-            // that never comes on.
-            _ => 1.0,
-        };
-        (on * self.visual.intensity_scale.get() as f32).clamp(0.0, 1.0)
+        if let Some(lamp) = self.lamp() {
+            return if lamp.intensity() > 0.0 {
+                (lamp.level() / lamp.intensity()).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+        }
+        if self.visual.state.get() == 0 {
+            0.0
+        } else {
+            (self.visual.intensity_scale.get() as f32).clamp(0.0, 1.0)
+        }
     }
 
     pub fn light_state(&self) -> i32 {
+        if let Some(lamp) = self.lamp() {
+            return if lamp.state() == vpw_table::light::BLINKING {
+                2
+            } else {
+                i32::from(lamp.state() != 0.0)
+            };
+        }
         self.visual.state.get()
     }
 
@@ -505,6 +518,19 @@ impl Object for Item {
         }
         let specific = match self.kind {
             Kind::Flipper => self.flipper_get(&lower),
+            Kind::Trigger if lower == "ballcntover" => {
+                let engine = self.engine.borrow();
+                let mut count = 0;
+                if let Some(trigger) = self.trigger.and_then(|i| engine.triggers().get(i)) {
+                    for (i, ball) in engine.balls.iter().enumerate() {
+                        if trigger.has_ball(i) {
+                            count += 1;
+                            self.ball_refs.active.set(Some(ball.id));
+                        }
+                    }
+                }
+                Ok(Value::Long(count))
+            }
             Kind::Kicker => self.kicker_get(&lower, args),
             Kind::Gate => self.gate_get(&lower, args),
             Kind::Spinner => self.spinner_get(&lower),
@@ -648,6 +674,14 @@ impl Item {
 
     fn common_get(&self, name: &str) -> Result<Option<Value>> {
         let v = &self.visual;
+        if let Some(lamp) = self.lamp() {
+            match name {
+                "state" | "getinplaystate" => return Ok(Some(Value::Double(lamp.state().into()))),
+                "intensity" => return Ok(Some(Value::Double(lamp.intensity().into()))),
+                "getinplayintensity" => return Ok(Some(Value::Double(lamp.level().into()))),
+                _ => {}
+            }
+        }
         Ok(Some(match name {
             "name" => Value::Str(self.name.clone()),
             "visible" => Value::Bool(v.visible.get()),
@@ -691,6 +725,22 @@ impl Item {
             "sidevisible" => v.side_visible.set(value.to_bool()?),
             "image" => *v.image.borrow_mut() = value.to_str()?,
             "text" => *v.text.borrow_mut() = value.to_str()?,
+            "state" if let Some(lamp) = &self.lamp => {
+                let state = value.to_number()? as f32;
+                lamp.borrow_mut().set_state(state);
+            }
+            "intensity" if let Some(lamp) = &self.lamp => {
+                let intensity = value.to_number()? as f32;
+                lamp.borrow_mut()
+                    .set_intensity(intensity, v.intensity_scale.get() as f32);
+            }
+            "intensityscale" if let Some(lamp) = &self.lamp => {
+                let scale = value.to_number()?.max(0.0);
+                v.intensity_scale.set(scale);
+                let mut l = lamp.borrow_mut();
+                let state = l.state();
+                l.snap(state, scale as f32);
+            }
             "state" => v.state.set(value.to_int()?),
             "intensityscale" => v.intensity_scale.set(value.to_number()?),
             "disablelighting" | "disablelightingtop" => {
@@ -1245,16 +1295,18 @@ impl Item {
         match name {
             "ballcntover" => {
                 let held = self
-                    .with_shape(|s| matches!(s, Shape::Kicker(k) if k.captured.is_some()))
-                    .unwrap_or(false);
-                Ok(Value::Long(i32::from(held)))
+                    .with_shape(|s| match s {
+                        Shape::Kicker(k) => k.captured,
+                        _ => None,
+                    })
+                    .flatten();
+                if let Some(index) = held
+                    && let Some(ball) = self.engine.borrow().balls.get(index)
+                {
+                    self.ball_refs.active.set(Some(ball.id));
+                }
+                Ok(Value::Long(i32::from(held.is_some())))
             }
-            // `CreateBall`, and the two sized forms. `core.vbs` picks one by
-            // Visual Pinball version and modern tables all land on
-            // `CreateSizedBallWithMass` — which is the call that actually
-            // serves the ball at the start of a game, so a kicker that does not
-            // answer it gives a machine that starts a game with no ball in it.
-            //
             "createball" | "createsizedball" | "createsizedballwithmass" => {
                 let radius = args
                     .first()
@@ -1287,10 +1339,8 @@ impl Item {
                 // rest of the sub with it — including the timer that would have
                 // destroyed the ball and told the stack it was gone. The ROM
                 // then re-serves the popper for ever, a ball at a time.
-                Ok(Value::Object(Rc::new(crate::BallObject {
-                    engine: self.engine.clone(),
-                    index,
-                })))
+                let id = self.engine.borrow().balls[index].id;
+                Ok(self.ball_refs.object(id))
             }
             "destroyball" => {
                 self.destroy_ball();
@@ -1365,6 +1415,7 @@ impl Item {
     fn destroy_ball(&self) {
         let Some(i) = self.shape() else { return };
         self.engine.borrow_mut().destroy_captured_ball(i);
+        self.ball_refs.prune();
     }
 
     /// `KickXYZ angle, speed, inclination, x, y, z` (`kicker.cpp:704`), which
@@ -1481,6 +1532,8 @@ fn set_placement(cell: &Cell<[f32; 9]>, i: usize, v: f64) {
 
 /// Every part of the table, by name.
 pub struct Items {
+    pub(super) ball_refs: Rc<crate::BallRefs>,
+    lamps: Vec<Rc<Item>>,
     by_name: HashMap<Box<str>, Rc<Item>>,
     /// In game-item order, so an index can go back to a name.
     all: Vec<Rc<Item>>,
@@ -1497,6 +1550,17 @@ pub struct Items {
 }
 
 impl Items {
+    pub(super) fn advance_lamps(&self, dt: f32) {
+        for item in &self.lamps {
+            let mut lamp = item.lamp.as_ref().unwrap().borrow_mut();
+            let state = lamp.state();
+            let before = lamp.level();
+            lamp.update(state, item.visual.intensity_scale.get() as f32, dt);
+            // Light::UpdateAnimation fires Animate only when the emitted intensity changed.
+            item.light_changed.set(before != lamp.level());
+        }
+    }
+
     /// Builds the set from a parsed table and its collision shapes.
     pub fn new(
         vpx: &vpin::vpx::VPX,
@@ -1511,6 +1575,7 @@ impl Items {
         // enabled ones, so the n-th trigger it produced is the n-th enabled
         // trigger in the file. That is the only way back to a name.
         let mut trigger_index = 0usize;
+        let ball_refs = Rc::new(crate::BallRefs::new(engine.clone()));
 
         let mut by_name = HashMap::new();
         let mut all = Vec::new();
@@ -1536,10 +1601,12 @@ impl Items {
                 visual.side_visible.set(w.is_side_visible);
             }
             visual.rot_and_tra.set(item_placement(item));
-            if let vpin::vpx::gameitem::GameItemEnum::Light(l) = item {
-                // A light that the file says starts on.
-                visual.state.set(i32::from(l.state.unwrap_or(0.0) != 0.0));
-            }
+            let lamp = match item {
+                vpin::vpx::gameitem::GameItemEnum::Light(l) => {
+                    Some(Box::new(RefCell::new(vpw_table::light::Lamp::from_vpx(l))))
+                }
+                _ => None,
+            };
             if let vpin::vpx::gameitem::GameItemEnum::Flasher(f) = item {
                 visual.flasher.seed(f);
             }
@@ -1565,6 +1632,9 @@ impl Items {
 
             let (hit_event, threshold) = hit_rules(item);
             let entry = Rc::new(Item {
+                lamp,
+                light_changed: Cell::new(false),
+                ball_refs: ball_refs.clone(),
                 name: name.clone(),
                 kind,
                 index,
@@ -1599,6 +1669,8 @@ impl Items {
             all.push(entry);
         }
         Self {
+            lamps: all.iter().filter(|i| i.lamp.is_some()).cloned().collect(),
+            ball_refs,
             by_name,
             all,
             armed: RefCell::new(Vec::new()),

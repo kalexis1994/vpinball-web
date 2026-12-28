@@ -204,3 +204,130 @@ fn a_table_without_a_script_nudge_still_gets_the_cabinet_default() {
     game.key("ArrowLeft", true);
     assert_eq!(game.engine.borrow().nudge.pending_impulses(), 2);
 }
+
+#[test]
+fn ball_handles_survive_compaction_but_never_retarget_a_destroyed_ball() {
+    use vpin::vpx::gameitem::{GameItemEnum, kicker::Kicker};
+    let mut table = vpin::vpx::VPX::default();
+    for name in ["FirstCup", "SecondCup"] {
+        table.gameitems.push(GameItemEnum::Kicker(Kicker {
+            name: name.into(),
+            ..Default::default()
+        }));
+    }
+    let mut scene = vpw_table::geometry::extract(&table);
+    let mut game = Game::load(&table, &mut scene, Resources::new(Rc::new(NoLibraries))).unwrap();
+    game.script_mut()
+        .load(
+            r#"
+        Dim a, b, allBalls, same, kind, count, current
+        Set a = FirstCup.CreateBall
+        Set b = SecondCup.CreateBall
+        allBalls = GetBalls
+        count = FirstCup.BallCntOver
+        same = (a Is allBalls(0)) And (a Is ActiveBall)
+        kind = TypeName(ActiveBall)
+        FirstCup.DestroyBall
+        current = ActiveBall.ID
+        b.VelX = 37
+    "#,
+        )
+        .unwrap();
+    assert!(game.script().get_global("same").unwrap().to_bool().unwrap());
+    assert_eq!(
+        game.script()
+            .get_global("kind")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .as_ref(),
+        "IBall"
+    );
+    let id = game.engine.borrow().balls[0].id;
+    assert_eq!(
+        game.script()
+            .get_global("current")
+            .unwrap()
+            .to_int()
+            .unwrap(),
+        id as i32
+    );
+    assert_eq!(game.engine.borrow().balls[0].vel.x, 37.0);
+    assert!(game.script_mut().load("a.VelX = 99").is_err());
+    assert_eq!(game.engine.borrow().balls[0].vel.x, 37.0);
+    game.script_mut().load("b.ID = b.ID").unwrap();
+    assert!(game.script_mut().load("b.ID = 150").is_err());
+}
+
+#[test]
+fn script_lamps_preserve_fractional_state_and_animate_only_on_output_changes() {
+    use vpin::vpx::gameitem::{GameItemEnum, light::Light};
+    let mut table = vpin::vpx::VPX::default();
+    table.gameitems.push(GameItemEnum::Light(Light {
+        name: "InsertLamp".into(),
+        state: None,
+        state_u32: 1,
+        intensity: 8.0,
+        visible: Some(false),
+        fade_speed_down: 1.0,
+        fade_speed_up: 1.0,
+        fader: None,
+        ..Default::default()
+    }));
+    table.gamedata.code = r#"
+        Dim hits, ratio, initial, scaled
+        hits = 0
+        Sub InsertLamp_Animate
+            hits = hits + 1
+            ratio = InsertLamp.GetInPlayIntensity / InsertLamp.Intensity
+        End Sub
+    "#
+    .as_bytes()
+    .into();
+    let mut scene = vpw_table::geometry::extract(&table);
+    let mut game = Game::load(&table, &mut scene, Resources::new(Rc::new(NoLibraries))).unwrap();
+    game.start().unwrap();
+    game.script_mut()
+        .load("initial = InsertLamp.GetInPlayIntensity : InsertLamp.State = 0.25")
+        .unwrap();
+    for _ in 0..10 {
+        game.step();
+    }
+    game.new_frame();
+    game.new_frame();
+    assert_eq!(
+        game.script().get_global("hits").unwrap().to_int().unwrap(),
+        1
+    );
+    assert_eq!(
+        game.script()
+            .get_global("initial")
+            .unwrap()
+            .to_number()
+            .unwrap(),
+        8.0
+    );
+    assert_eq!(
+        game.script()
+            .get_global("ratio")
+            .unwrap()
+            .to_number()
+            .unwrap(),
+        0.25
+    );
+    game.script_mut().load("InsertLamp.IntensityScale = 0.5 : InsertLamp.Intensity = 16 : scaled = InsertLamp.GetInPlayIntensity").unwrap();
+    assert_eq!(
+        game.script()
+            .get_global("scaled")
+            .unwrap()
+            .to_number()
+            .unwrap(),
+        2.0
+    );
+    game.script_mut().load("InsertLamp.Intensity = -5").unwrap();
+    assert!(
+        game.script_mut()
+            .load("ratio = 1 / InsertLamp.Intensity")
+            .is_err()
+    );
+}

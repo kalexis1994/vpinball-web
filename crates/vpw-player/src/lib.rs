@@ -810,46 +810,13 @@ fn sync(table: &mut Game, renderer: &mut TableRenderer, dt_ms: f32) {
     {
         let lights = renderer.lights_mut();
         for i in 0..lights.names.len() {
-            // Two numbers, because the original keeps two: `State` is the
-            // switch — 0 off, 1 on, 2 blinking (`light.cpp:315`) — and
-            // `IntensityScale` is the dimmer a script writes every frame while
-            // it fades a lamp by hand. `light_level` folds the first into the
-            // second, so the switch has to be read separately or a blinking
-            // lamp arrives here as a plainly lit one and never blinks.
-            //
-            // A lamp with no item behind it is left on: it is not the script's
-            // to turn off, and the file's own state is already in the lamp.
-            let (state, scale) = match table.items().get(&lights.names[i]) {
-                Some(item) => {
-                    // `light_state` cannot answer two. The script layer stores
-                    // a lamp's state as an `i32` it builds with
-                    // `i32::from(state != 0.0)` (`vpw-game/src/items.rs:1236`),
-                    // so "blinking" arrives here as plain "on" and every
-                    // blinking lamp on the table sits permanently lit. Until
-                    // that value carries three states, a lamp the *file*
-                    // declared a blinker goes back to blinking whenever the
-                    // game says it is on — which is what the original does for
-                    // any such lamp no script has written to, and the best
-                    // available answer for the rest.
-                    let state = match item.light_state() {
-                        0 => 0.0,
-                        _ if lights.blinks(i) => vpw_table::light::BLINKING,
-                        n => n as f32,
-                    };
-                    // `light_level` is zero when the switch is off, whatever
-                    // the dimmer says, so the dimmer has to be recovered from
-                    // it rather than read through it. With the switch off the
-                    // target is zero either way and the scale does not matter.
-                    let scale = if item.light_state() == 0 {
-                        1.0
-                    } else {
-                        item.light_level()
-                    };
-                    (state, scale)
-                }
-                None => (1.0, 1.0),
-            };
-            lights.animate(i, state, scale, dt_ms);
+            if let Some(item) = table.items().get(&lights.names[i])
+                && let Some(lamp) = item.lamp()
+            {
+                lights.sync_lamp(i, &lamp);
+            } else {
+                lights.animate(i, 1.0, 1.0, dt_ms);
+            }
         }
     }
 
