@@ -25,9 +25,8 @@ const KEY = 'vpw.settings';
 export const MAX_MIX_GAIN = 1.2;
 
 /** Where the player looks at the machine from. */
-export type CameraView = 'front' | 'cabinet' | 'overhead';
-
-export const CAMERA_VIEWS: readonly CameraView[] = ['front', 'cabinet', 'overhead'];
+export const CAMERA_VIEWS = ['front', 'perspective', 'overhead'] as const;
+export type CameraView = (typeof CAMERA_VIEWS)[number];
 
 /** Which gutter the floating score panel stands in, seen from above. */
 export type ScoreSide = 'left' | 'right';
@@ -104,10 +103,8 @@ const DEFAULTS: Settings = {
   // On: sixty frames out of the box is the better first impression, and the
   // player who wants every pixel can say so here.
   adaptive: true,
-  // Standing in front of the machine, because that is what it looks like and
-  // the first thing anybody wants is to see what they have loaded. The overhead
-  // view is the one you switch to once you want to *play* it.
-  camera: 'front',
+  // Prioritize the playfield on first launch and for retired camera modes.
+  camera: 'perspective',
   // The bar: a machine stands somewhere, and somewhere with lamps in it is a
   // better first impression than a void. The table's own light is one tap
   // away for whoever wants the authored look.

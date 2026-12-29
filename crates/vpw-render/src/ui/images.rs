@@ -42,7 +42,6 @@ impl UiRenderer {
             .get(key)
             .is_none_or(|i| i.texture.size() != extent)
         {
-            self.previous = None;
             let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("vpw-ui-image"),
                 size: extent,
@@ -53,25 +52,7 @@ impl UiRenderer {
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
             });
-            let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("vpw-ui-image"),
-                layout: &self.pipeline.get_bind_group_layout(0),
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(
-                            &texture.create_view(&Default::default()),
-                        ),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&crate::overlay::sprite_sampler(
-                            &gpu.device,
-                        )),
-                    },
-                ],
-            });
-            self.images.insert(key.into(), Image { texture, bind });
+            self.bind_image(gpu, key, texture);
         }
         gpu.queue.write_texture(
             self.images[key].texture.as_image_copy(),
@@ -83,5 +64,33 @@ impl UiRenderer {
             },
             extent,
         );
+    }
+
+    pub(crate) fn bind_image(&mut self, gpu: &GpuContext, key: &str, texture: wgpu::Texture) {
+        self.previous = None;
+        let bind = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("vpw-ui-image"),
+            layout: &self.pipeline.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(
+                        &texture.create_view(&Default::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&crate::overlay::sprite_sampler(
+                        &gpu.device,
+                    )),
+                },
+            ],
+        });
+        self.images.insert(key.into(), Image { texture, bind });
+    }
+
+    pub(crate) fn release_backglass(&mut self) {
+        self.images.remove(vpw_ui::interface::BACKGLASS_IMAGE);
+        self.previous = None;
     }
 }

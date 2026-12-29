@@ -2,6 +2,8 @@ use super::{model::Model, page::Page};
 use crate::{Input, PauseMenu, Rect, theme::*, widgets};
 use vpw_math::Vec2;
 
+pub const BACKGLASS_IMAGE: &str = "@backglass";
+
 pub(super) fn pause(p: &mut Page, m: &Model) {
     let mut menu = PauseMenu::new(&m.title, m.monitor);
     menu.camera = m.settings["camera"]
@@ -36,8 +38,29 @@ pub(super) fn pause(p: &mut Page, m: &Model) {
     p.modal = true;
 }
 
+fn separate_backglass(m: &Model) -> bool {
+    matches!(
+        m.settings["camera"].as_str(),
+        Some("perspective" | "overhead")
+    )
+}
+
+/// Room measured from the screen edge to the outside of the projected rail.
+fn side_space(width: f32, m: &Model) -> Option<f32> {
+    let field = &m.stats["playfield"];
+    let start = field[0].as_f64()? as f32;
+    let end = start + field[2].as_f64()? as f32;
+    let fraction = if m.settings["scoreSide"] == "left" {
+        start
+    } else {
+        1. - end
+    };
+    let room = width * fraction.clamp(0., 0.5);
+    (room >= 152.).then_some(room)
+}
+
 fn scene_interval(size: Vec2, m: &Model) -> [f32; 2] {
-    if size.x >= 720. || m.settings["camera"] != "overhead" {
+    if !separate_backglass(m) || side_space(size.x, m).is_some() {
         return [0., 1.];
     }
     let fraction = (size.x * 0.25 / size.y).min(0.13);
@@ -54,13 +77,13 @@ pub(super) fn live(p: &mut Page, m: &Model) {
     let width = size.x;
     let short = size.y.min(width);
     let s = (short / 380.).clamp(0.66, 1.22);
-    let narrow = width < 720.;
-    let overhead = m.settings["camera"] == "overhead";
+    let separate = separate_backglass(m);
+    let room = side_space(width, m);
     let dock = m.settings["scoreDock"].as_str().unwrap_or("top");
     let left = m.settings["scoreSide"] == "left";
     p.frame.scene = scene_interval(size, m);
     let [top, bottom] = p.frame.scene.map(|v| v * size.y);
-    if narrow && overhead && dock != "hidden" {
+    if room.is_none() && separate && dock != "hidden" {
         let height = (width * 0.25).min(size.y * 0.13);
 
         p.score = Some([
@@ -69,22 +92,35 @@ pub(super) fn live(p: &mut Page, m: &Model) {
             height * 4.,
             height,
         ]);
-    } else if !(narrow && overhead) && m.stats["backbox"] != true {
-        let field = &m.stats["playfield"];
-        let start = field[0].as_f64().unwrap_or_default() as f32;
-        let end = start + field[2].as_f64().unwrap_or(1.) as f32;
-        let room = width * (if left { start } else { 1. - end }).clamp(0., 0.5);
-        if overhead && room >= 220. {
-            let w = (room - 48.).min(640.).min(size.y);
-            let cx = if left { room * 0.5 } else { width - room * 0.5 };
-            p.score = Some([cx - w * 0.5, (size.y - w * 0.25) * 0.5, w, w * 0.25]);
-        } else {
-            let w = (width * 0.29).min(324.);
-            p.score = Some([if left { 12. } else { width - w - 12. }, 12., w, w * 0.25]);
+    } else if let Some(room) = room.filter(|_| separate) {
+        let w = (room - 56.).min(640.).min(size.y);
+        let cx = if left { room * 0.5 } else { width - room * 0.5 };
+        let score_height = w * 0.25;
+        let mut y = (size.y - score_height) * 0.5;
+        if let Some(aspect) = m.backglass_aspect.filter(|ratio| *ratio > 0.) {
+            let available = (size.y - score_height - 56.).max(0.);
+            let height = (w / aspect).min(available);
+            if height >= 64. {
+                let art_width = height * aspect;
+                y = (size.y - height - score_height - 8.) * 0.5;
+                p.frame.image(
+                    BACKGLASS_IMAGE,
+                    Rect::new(cx - art_width * 0.5, y, art_width, height),
+                );
+                y += height + 8.;
+            }
         }
+        p.score = Some([cx - w * 0.5, y, w, score_height]);
+    } else if !separate && m.stats["backbox"] != true {
+        let w = (width * 0.29).min(324.);
+        p.score = Some([if left { 12. } else { width - w - 12. }, 12., w, w * 0.25]);
     }
     if let Some([x, y, w, h]) = p.score {
-        p.frame.image("@score", Rect::new(x, y, w, h));
+        // Segment artwork has transparent gaps for physical backglass windows.
+        // A standalone display needs its own opaque backing, even between digits.
+        let panel = Rect::new(x, y, w, h);
+        p.frame.fill(panel, 0., [0, 0, 0, 255]);
+        p.frame.image("@score", panel);
     }
     let mut pause_x = if left { width - 60. } else { 12. };
     if let Some(score) = score_bounds(p, m)

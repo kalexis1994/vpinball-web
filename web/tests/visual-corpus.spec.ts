@@ -43,7 +43,7 @@ for (const [index, file] of tables.entries()) {
       return state && { rom: state.romName, running: state.romRunning, fps: state.fps };
     });
     await expect.poll(async () => (await stats())?.fps ?? 0, { timeout: 30_000 }).toBeGreaterThan(0);
-    for (const view of ['front', 'cabinet', 'overhead'] as const) {
+    for (const view of ['front', 'perspective', 'overhead'] as const) {
       await page.evaluate(async view => {
         const player = await import('/src/lib/player.ts');
         await player.setCameraView(view);

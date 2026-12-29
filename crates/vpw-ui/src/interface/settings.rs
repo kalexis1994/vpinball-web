@@ -17,7 +17,7 @@ const CONTROLS: [(&str, &str, &str, u32); 9] = [
 ];
 
 const VIDEO: [(&str, &str, &[&str]); 4] = [
-    ("camera", "Camera", &["front", "cabinet", "overhead"]),
+    ("camera", "Camera", &["front", "perspective", "overhead"]),
     ("environment", "Environment", &["table", "bar"]),
     ("scoreSide", "Score side", &["left", "right"]),
     (

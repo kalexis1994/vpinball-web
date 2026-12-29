@@ -70,7 +70,7 @@ machine is emulated and the playfield is drawn in the tab.
 | ← ↑ → | nudge the cabinet — too hard and it tilts |
 | `5`, then `1` | drop a coin in, then start the game |
 | `Enter` | serve a new ball, and clear the tilt |
-| `C` | cycle through front, cabinet and overhead views |
+| `C` | cycle through the front view with backbox, close playfield perspective and overhead view |
 | `P` or `Esc` | open the pause menu or resume play |
 | `F` | toggle full screen in menus or during play, where supported |
 

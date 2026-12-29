@@ -4,6 +4,17 @@ import { expect, test, type Page } from '@playwright/test';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
+test('a saved cabinet camera starts in perspective and cycles through all three views', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('vpw.settings', JSON.stringify({ camera: 'cabinet' })));
+  await page.goto('/');
+  await button(page, 'Settings').click();
+  await button(page, 'View').click();
+  await button(page, 'Camera PERSPECTIVE').click();
+  await button(page, 'Camera OVERHEAD').click();
+  await expect(button(page, 'Camera FRONT')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('vpw.settings')!).camera)).toBe('front');
+});
+
 test('graphics presets and individual overrides survive a reload', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
@@ -69,8 +80,8 @@ test('live graphics settings resize the scene and keep the F-14 ROM running', as
   await button(page, 'Low').click();
   await button(page, 'Back to settings').click();
   await button(page, 'View').click();
-  await button(page, 'Camera FRONT').click();
-  await expect(button(page, 'Camera CABINET')).toBeVisible();
+  await button(page, 'Camera PERSPECTIVE').click();
+  await expect(button(page, 'Camera OVERHEAD')).toBeVisible();
   await page.getByRole('button', { name: /^Content/i }).click();
   await page.locator('input[type=file]').setInputFiles(resolve(library!, table!));
   const review = page.getByRole('dialog');
@@ -90,7 +101,7 @@ test('live graphics settings resize the scene and keep the F-14 ROM running', as
   });
   expect(await bakeStep()).toBe('idle');
   const camera = () => page.evaluate(async () => (await import('/src/lib/player.ts')).cameraView());
-  await expect.poll(camera).toBe('cabinet');
+  await expect.poll(camera).toBe('overhead');
   const fullscreen = () => page.evaluate(() => document.fullscreenElement === document.documentElement);
   await page.keyboard.press('f');
   await expect.poll(fullscreen).toBe(true);
@@ -113,11 +124,15 @@ test('live graphics settings resize the scene and keep the F-14 ROM running', as
   await button(page, 'Graphics').click();
   await button(page, 'Flat renderer').click();
   await button(page, 'Back to pause').click();
-  await button(page, 'Camera CABINET').click();
-  await expect(button(page, 'Camera OVERHEAD')).toBeVisible();
-  await expect.poll(camera).toBe('overhead');
+  await button(page, 'Camera OVERHEAD').click();
+  await expect(button(page, 'Camera FRONT')).toBeVisible();
+  await expect.poll(camera).toBe('front');
   await button(page, 'Resume').click();
   await pause.waitFor();
+  await page.keyboard.press('c');
+  await expect.poll(camera).toBe('perspective');
+  await page.keyboard.press('c');
+  await expect.poll(camera).toBe('overhead');
   await page.keyboard.press('c');
   await expect.poll(camera).toBe('front');
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('vpw.settings')!).camera)).toBe('front');

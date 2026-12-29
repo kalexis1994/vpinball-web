@@ -41,7 +41,7 @@ fn a_complete_cabinet_replaces_the_shell_only_where_visible() {
     shell.scenery = true;
     let fit = Fit::measure(field(), [&shell].into_iter()).unwrap();
     let cabinet = GameCabinet::build(fit, None, None);
-    let batch = cabinet.append(&mut vec![], &mut vec![], 0);
+    let batch = cabinet.append(&mut vec![], &mut vec![], 0).next().unwrap();
     assert!(batch.visible_in(true, false));
     assert!(!batch.visible_in(true, true));
     assert!(!batch.reflected);
@@ -65,24 +65,79 @@ fn interior_blades_keep_the_rails_and_exterior_parts_replace_individual_pieces()
 }
 
 #[test]
-fn machine_view_keeps_the_entire_cabinet_inside_portrait_and_landscape_frames() {
+fn front_view_keeps_the_playfield_axis_vertical_and_the_apron_level() {
+    let table = field();
+    let head = Backbox::for_playfield(table);
+    for aspect in [0.45, 1., 16. / 9.] {
+        let camera = crate::camera::Camera::for_machine(table, head, aspect, &[]);
+        let projection = camera.view_projection(aspect);
+        let rear = projection.project_point3(table.min);
+        let left = projection.project_point3(Vec3::new(table.min.x, table.max.y, 0.));
+        let right = projection.project_point3(table.max);
+        let rear_right = projection.project_point3(Vec3::new(table.max.x, table.min.y, 0.));
+        assert!((rear.x + rear_right.x - left.x - right.x).abs() < 1e-5);
+        assert!(right.x - left.x > rear_right.x - rear.x);
+        assert!((left.y - right.y).abs() < 1e-5);
+        assert!(rear.y > left.y && left.x < right.x);
+        assert!(camera.eye().z > camera.target.z && camera.eye().y > camera.target.y);
+    }
+}
+
+#[test]
+fn close_perspective_draws_the_speaker_panel_without_fitting_the_entire_glass() {
+    use crate::camera::{Camera, View};
+    let table = field();
+    let view = View::Perspective;
+    assert!(view.draws_backbox());
+    assert!(!View::Overhead.draws_backbox());
+    let aspect = 1080. / 730.;
+    let project = |ratio| {
+        let head = Backbox::for_playfield(table).with_aspect(ratio);
+        Camera::for_game(
+            view,
+            (table.min, table.max),
+            aspect,
+            &[],
+            Default::default(),
+            Some(head),
+        )
+        .view_projection(aspect)
+    };
+    let vp = project(0.65);
+    assert_eq!(vp, project(1.6));
+    let speaker = table.min + Vec3::new(0.5, 0., 0.335) * table.size().x;
+    let top = vp.project_point3(speaker);
+    assert!(top.y > vp.project_point3(table.min).y && top.y < 1.);
+    assert!(vp.project_point3(table.max).x <= 0.64);
+    assert!(vp.project_point3(speaker + Vec3::Z * table.size().x).y > 1.);
+}
+
+#[test]
+fn machine_view_fits_the_glass_and_playfield_without_zooming_out_for_legs() {
     let head = Backbox::for_playfield(field());
     let fit = Fit::measure(field(), std::iter::empty()).unwrap();
     let cabinet = GameCabinet::build(fit, Some(head), None);
     assert!(cabinet.colors.len() <= 256);
     assert!(cabinet.indices.len() / 3 < 1500);
+    let count = cabinet.indices.len() as u32;
+    let batches: Vec<_> = cabinet.append(&mut vec![], &mut vec![], 0).collect();
+    assert_eq!(batches.len(), 2);
+    assert!(batches[0].visible_in(false, false));
+    assert!(!batches[1].visible_in(false, false));
+    assert_eq!(batches[1].index_count, batches[0].first_index);
+    assert_eq!(batches[0].first_index + batches[0].index_count, count);
     let topper = primitive([-90., -520., 1400.], [1130., 70., 1720.]);
     let legs = primitive([0., 0., -1950.], [1030., 2150., -210.]);
     let floor = primitive([-3200., -2600., -2000.], [4200., 8500., -1900.]);
     let corners = authored_corners(field(), [&topper, &legs, &floor].into_iter());
-    assert_eq!(corners.len(), 16);
+    assert_eq!(corners.len(), 8);
     for aspect in [0.45, 0.6, 1., 16. / 9.] {
         let vp = crate::camera::Camera::for_machine(field(), head, aspect, &corners)
             .view_projection(aspect);
-        for p in cabinet
-            .vertices
-            .iter()
-            .map(|v| Vec3::from_array(v.pos))
+        let field = field();
+        assert!(vp.project_point3(Vec3::new(520., field.max.y, -1950.)).y < -1.);
+        for p in corners_of(field.min, field.max)
+            .into_iter()
             .chain(head.corners())
             .chain(corners.iter().copied())
         {

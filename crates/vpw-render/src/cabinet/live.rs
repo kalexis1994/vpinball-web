@@ -1,4 +1,4 @@
-//! Build a single opaque batch at upload time. Keep it out of VPX object
+//! Build opaque body and head ranges at upload time. Keep them out of VPX object
 //! indices, physics, probes, light baking and the camera's fitting bounds.
 use super::{BLACK, EDGE, FRAME, STEEL, Trim, body};
 use crate::scene::{Batch, GpuVertex};
@@ -11,7 +11,7 @@ use vpw_table::{
     geometry::{Bounds, Image, Mesh, MeshKind, Scene},
 };
 
-/// Authored backboxes, toppers and legs can extend beyond our standard shell.
+/// Authored backboxes and toppers can extend beyond our standard shell.
 /// Keep their actual corners separate from the score panel's geometry.
 pub(crate) fn authored_corners<'a>(
     field: Bounds,
@@ -19,7 +19,6 @@ pub(crate) fn authored_corners<'a>(
 ) -> Vec<Vec3> {
     let width = field.size().x.max(1.);
     let origin = field.min + Vec3::X * (0.5 * width);
-    let length = field.size().y / width;
     let mut corners = Vec::new();
     for mesh in pieces {
         if mesh.scenery
@@ -37,12 +36,16 @@ pub(crate) fn authored_corners<'a>(
         if min.x >= -0.85
             && max.x <= 0.85
             && min.y >= -0.85
-            && max.y <= length + 0.5
-            && min.z >= -2.5
+            && min.y <= 0.2
+            && max.y <= 0.65
+            && max.z > 0.8
             && max.z <= 2.4
-            && (min.z < -1.5 || max.z > 0.8 || min.y < -0.2)
         {
-            corners.extend(corners_of(bounds.min, bounds.max));
+            corners.extend(
+                corners_of(bounds.min, bounds.max)
+                    .into_iter()
+                    .filter(|p| p.z >= field.min.z),
+            );
         }
     }
     corners
@@ -118,6 +121,7 @@ impl Fit {
 }
 
 pub(crate) struct GameCabinet {
+    head_indices: u32,
     vertices: Vec<GpuVertex>,
     indices: Vec<u32>,
     colors: Vec<[u8; 3]>,
@@ -141,15 +145,12 @@ impl GameCabinet {
 
     fn build(fit: Fit, head: Option<Backbox>, art: Option<&image::RgbaImage>) -> Self {
         let mut cabinet = Self {
+            head_indices: 0,
             vertices: Vec::new(),
             indices: Vec::new(),
             colors: Vec::new(),
             room_has_body: fit.room_has_body,
         };
-        body(fit.length, fit.trim, |min, max, color| {
-            cabinet.block(min, max, color)
-        });
-        cabinet.controls(fit.length + 0.05);
         // The score and backglass stay live on their own geometry. Extend
         // the rear of the body up to the lower lip without crossing y=0.
         if let Some(head) = head {
@@ -170,7 +171,12 @@ impl GameCabinet {
                 }
             }
             cabinet.backbox(head, fit.origin, fit.width);
+            cabinet.head_indices = cabinet.indices.len() as u32;
         }
+        body(fit.length, fit.trim, |min, max, color| {
+            cabinet.block(min, max, color)
+        });
+        cabinet.controls(fit.length + 0.05);
         if let Some(print) = art {
             cabinet.side_print(fit.length, print);
         } else {
@@ -366,7 +372,7 @@ impl GameCabinet {
         vertices: &mut Vec<GpuVertex>,
         indices: &mut Vec<u32>,
         binding: usize,
-    ) -> Batch {
+    ) -> impl Iterator<Item = Batch> {
         let first_index = indices.len() as u32;
         let base = vertices.len() as u32;
         let mut bounds = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
@@ -377,11 +383,11 @@ impl GameCabinet {
         }
         vertices.extend(self.vertices);
         indices.extend(self.indices.iter().map(|i| base + i));
-        Batch {
+        let body = Batch {
             reflected: false,
             bounds,
-            first_index,
-            index_count: self.indices.len() as u32,
+            first_index: first_index + self.head_indices,
+            index_count: self.indices.len() as u32 - self.head_indices,
             binding,
             transparent: false,
             depth: bounds.0.y,
@@ -395,6 +401,13 @@ impl GameCabinet {
             scenery: false,
             hide_in_room: self.room_has_body,
             culled: false,
-        }
+        };
+        let head = (self.head_indices > 0).then(|| Batch {
+            first_index,
+            index_count: self.head_indices,
+            backbox: true,
+            ..body.clone()
+        });
+        std::iter::once(body).chain(head)
     }
 }

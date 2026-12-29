@@ -148,6 +148,7 @@ pub struct Model {
     pub search: String,
     pub title: String,
     pub stats: Value,
+    pub backglass_aspect: Option<f32>,
     pub notice: String,
     pub monitor: crate::telemetry::MonitorMode,
     pub fullscreen: Option<bool>,

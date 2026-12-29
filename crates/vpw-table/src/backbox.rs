@@ -244,6 +244,22 @@ impl Backbox {
         self
     }
 
+    /// Seat the glass behind the rear edge and reserve a speaker panel above
+    /// the playfield lamps. A tall image must not project over the display.
+    pub(crate) fn with_speaker_panel(mut self, field: Bounds) -> (Self, Self) {
+        let width = field.size().x;
+        let base = Vec3::new(field.center().x, field.min.y, field.min.z + width * 0.45);
+        let (sin, cos) = self.lean.sin_cos();
+        self.center = base + Vec3::new(0., -sin, cos) * (self.height * 0.5);
+        let display = Self {
+            center: base + Vec3::new(0., 0.014, -0.115) * width,
+            width: width * 0.56,
+            height: width * 0.14,
+            lean: self.lean,
+        };
+        (self, display)
+    }
+
     /// The score display, as a mesh of its own on the face of the head.
     ///
     /// Separate from the head rather than textured onto it, because the two are
@@ -368,6 +384,18 @@ mod tests {
             min: Vec3::new(0.0, 0.0, 0.0),
             max: Vec3::new(964.0, 2162.0, 0.0),
         }
+    }
+
+    #[test]
+    fn portrait_glass_stays_behind_the_score_and_clear_of_rear_lamps() {
+        let field = playfield();
+        let (glass, display) = Backbox::for_playfield(field)
+            .with_aspect(0.65)
+            .with_speaker_panel(field);
+        assert!(glass.bounds().max.y <= field.min.y + 0.001);
+        assert!(display.bounds().min.y > field.min.y);
+        assert!(display.bounds().max.z < glass.corners()[0].z);
+        assert!(display.bounds().min.z > field.min.z + field.size().x * 0.25);
     }
 
     #[test]

@@ -1080,14 +1080,13 @@ pub fn camera_views() -> Vec<String> {
 /// The order the camera key cycles through, which is also the order the
 /// settings screen lists.
 ///
-/// Front, then cabinet, then overhead: the whole machine, then the machine
-/// from where you would stand at one, then the playfield on its own. It runs
-/// from "a photograph of it" to "the thing you are playing".
-const VIEWS: [View; 3] = [View::Front, View::Cabinet, View::Overhead];
+/// Keep the authored cabinet projection available to native rendering tools.
+const VIEWS: [View; 3] = [View::Front, View::Perspective, View::Overhead];
 
 fn view_name(view: View) -> &'static str {
     match view {
         View::Front => "front",
+        View::Perspective => "perspective",
         View::Cabinet => "cabinet",
         View::Overhead => "overhead",
     }
@@ -2308,7 +2307,7 @@ pub fn load_table(bytes: &[u8]) -> Result<SceneStats, JsValue> {
         }
 
         let t_script = clock_ms();
-        player.renderer.load_game(scene, table.parts());
+        player.interface.state.model.backglass_aspect = player.renderer.load_game(scene, table.parts());
         let t_gpu = clock_ms();
         // Zero milliseconds: this is the first sync of a table that has not
         // run yet, so a lamp's fade has nothing to advance over — it should

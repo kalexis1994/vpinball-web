@@ -173,7 +173,11 @@ fn fullscreen_and_camera_actions_follow_host_state_and_persist_only_the_view() {
     send(&mut ui, "activate", json!(["resume"]));
     assert_eq!(
         send(&mut ui, "camera", Value::Null)["effect"][1]["camera"],
-        "cabinet"
+        "perspective"
+    );
+    assert_eq!(
+        send(&mut ui, "camera", Value::Null)["effect"][1]["camera"],
+        "overhead"
     );
 }
 
@@ -203,6 +207,41 @@ fn monitor_cycles_through_three_readouts_and_preserves_the_selection() {
             assert_eq!(text.contains("1% low"), mode != "minimal");
             assert_eq!(text.contains("WASM 128 MiB"), mode == "full");
             assert_eq!(text.contains("GPU --"), mode == "full");
+        }
+    }
+}
+
+#[test]
+fn both_playfield_views_keep_the_floating_backglass_and_score_in_the_selected_gutter() {
+    for camera in ["perspective", "overhead"] {
+        for side in ["left", "right"] {
+            let mut ui = start();
+            ui.state.model.settings["camera"] = json!(camera);
+            ui.state.model.settings["scoreSide"] = json!(side);
+            ui.state.model.backglass_aspect = Some(0.65);
+            send(&mut ui, "game", Value::Null);
+            ui.state.model.stats = json!({"playfield":[0.3,0.,0.4,1.]});
+            send(&mut ui, "resize", json!({"width":1200,"height":640}));
+            let page = ui.page.as_ref().unwrap();
+            let art = page
+                .frame
+                .images
+                .iter()
+                .find(|i| i.key == vpw_ui::interface::BACKGLASS_IMAGE)
+                .unwrap()
+                .bounds;
+            let [x, y, w, h] = page.score.unwrap();
+            assert!(page.frame.quads.iter().any(|quad| {
+                quad.bounds == vpw_ui::Rect::new(x, y, w, h) && quad.rgba == [0, 0, 0, 255]
+            }));
+            assert!((art.size.x / art.size.y - 0.65).abs() < 0.001);
+            assert!(art.origin.y >= 0. && art.origin.y + art.size.y <= y && y + h <= 640.);
+            assert!(art.origin.x >= x && art.origin.x + art.size.x <= x + w + 0.001);
+            if side == "left" {
+                assert!(x >= 0. && x + w <= 360. - 24.);
+            } else {
+                assert!(x >= 840. + 24. && x + w <= 1200.);
+            }
         }
     }
 }

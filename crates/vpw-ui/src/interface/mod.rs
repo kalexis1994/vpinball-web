@@ -6,6 +6,7 @@ mod gallery;
 mod graphics;
 mod home;
 mod hud;
+pub use hud::BACKGLASS_IMAGE;
 mod library;
 mod model;
 mod monitor;

@@ -78,6 +78,8 @@ pub struct Camera {
 pub enum View {
     /// Standing in front of the machine: the whole thing, head and all.
     Front,
+    /// A fixed player perspective framed on the playfield, with a separate score.
+    Perspective,
     /// Straight down on the playfield.
     ///
     /// What a table is easiest to actually *play* from — nothing is foreshortened
@@ -114,6 +116,7 @@ impl View {
             // over it. Chosen by photographing the same two tables down a
             // ladder of angles and looking.
             View::Front => 34.0,
+            View::Perspective => 50.0,
             View::Overhead => 90.0,
             // Never reached in practice: the cabinet view is only offered on
             // a table that carries its own numbers. This is the original's
@@ -149,6 +152,7 @@ impl View {
             // A touch wider than the classic forty-five, to match the closer
             // stance the lower inclination takes.
             View::Front => Lens::Perspective { fov: 47.0 },
+            View::Perspective => Lens::Perspective { fov: 50.0 },
             View::Cabinet => Lens::Perspective { fov: 20.0 },
             // The half-height is what the framing works out; this is only a
             // statement that the overhead view does not converge.
@@ -166,6 +170,7 @@ impl View {
     fn margin(self) -> f32 {
         match self {
             View::Front => 1.04,
+            View::Perspective => 1.018,
             View::Overhead => 1.0,
             // None: a cabinet has no polite distance to stand at. You are at
             // the machine.
@@ -176,6 +181,12 @@ impl View {
     /// Whether the machine's head is part of what this view has to fit.
     pub fn shows_backbox(self) -> bool {
         matches!(self, View::Front | View::Cabinet)
+    }
+
+    /// A close perspective still draws the physical head above the rear lanes.
+    /// Its artwork can extend outside the frame without affecting the zoom.
+    pub(crate) fn draws_backbox(self) -> bool {
+        self != View::Overhead
     }
 }
 
@@ -419,6 +430,12 @@ impl Camera {
                 authored.fov.clamp(24.0, 48.0),
                 0.0,
             ),
+            View::Perspective => {
+                // A narrower lens on phones keeps the upper lanes readable
+                // while still fitting both flippers into the narrow viewport.
+                let fov = view.lens().fov().unwrap_or(50.);
+                (view.inclination(), (fov * aspect).clamp(26., fov), 0.)
+            }
             View::Cabinet => (
                 elevation.clamp(62.0, 82.0),
                 authored.fov.clamp(12.0, 30.0),
@@ -429,6 +446,25 @@ impl Camera {
             }
         };
         let mut points = box_corners(min, max).to_vec();
+        let fit_aspect = if view == View::Perspective {
+            let width = max.x - min.x;
+            // Include the speaker panel at the rear, independently of glass height.
+            // At the front, fit the widest part of the rails, including the lock bar.
+            points.extend(box_corners(
+                min + Vec3::new(0.5 - crate::cabinet::HALF_WIDTH, 0., 0.) * width,
+                max + Vec3::new(
+                    crate::cabinet::HALF_WIDTH - 0.5,
+                    crate::cabinet::FRONT_OVERHANG,
+                    crate::cabinet::RAIL_HEIGHT,
+                ) * width,
+            ));
+            points.push(min + Vec3::new(0.5, -0.03, 0.5) * width);
+            // Reserve side space on wide displays. Use the actual aspect at
+            // projection time so the playfield keeps its natural proportions.
+            (aspect * 0.64).max(0.82).min(aspect)
+        } else {
+            aspect
+        };
         if view == View::Front
             && aspect <= 0.6
             && let Some(head) = head
@@ -453,14 +489,14 @@ impl Camera {
             layback,
             ..Default::default()
         };
-        camera = Self::fit_legacy(camera, &points, aspect);
+        camera = Self::fit_legacy(camera, &points, fit_aspect);
         camera.distance *= 1.018;
         camera.bracket_depth(&points);
         camera
     }
 
-    /// Fit the standing machine independently of room, VR and script geometry.
-    /// Use a narrower angle in portrait to keep the glass and apron readable.
+    /// Frame the lock bar through the backglass from the player's position.
+    /// The coin door and legs still draw but never push the camera away.
     pub(crate) fn for_machine(
         field: vpw_table::geometry::Bounds,
         head: vpw_table::backbox::Backbox,
@@ -470,25 +506,30 @@ impl Camera {
         let width = field.size().x.max(1.);
         let center = field.min + Vec3::X * (width * 0.5);
         let mut corners = box_corners(
-            center + Vec3::new(-0.59, -0.18, -1.61) * width,
-            center + Vec3::new(0.59, field.size().y / width + 0.17, 0.08) * width,
+            center + Vec3::new(-0.54, 0., -0.025) * width,
+            center + Vec3::new(0.54, field.size().y / width + 0.06, 0.065) * width,
         )
         .to_vec();
         let bounds = head.bounds();
         // The glass measures the artwork. Leave room above and behind it
         // for the enclosure, including trim enabled by the startup script.
         corners.extend(box_corners(
-            bounds.min - Vec3::new(0.035, 0.32, 0.025) * width,
-            bounds.max + Vec3::new(0.035, 0., 0.12) * width,
+            bounds.min - Vec3::new(0.025, 0.12, 0.025) * width,
+            bounds.max + Vec3::new(0.025, 0., 0.055) * width,
         ));
         corners.extend_from_slice(authored_corners);
         let camera = Self {
             target: (field.min + field.max) * 0.5,
-            inclination: 34.,
-            azimuth: (aspect * 31.0 - 11.).clamp(5., 34.),
+            inclination: View::Front.inclination(),
+            azimuth: 0.,
+            // VPX DefaultCamera.DesktopFov, measured vertically.
+            lens: Lens::Perspective { fov: 50. },
             ..Default::default()
         };
-        Self::fit_orthographic(camera, &corners, aspect, 1.055)
+        let mut camera = Self::fit_legacy(camera, &corners, aspect);
+        camera.distance *= 1.018;
+        camera.bracket_depth(&corners);
+        camera
     }
 
     /// Puts the near plane at the front of what is being framed.

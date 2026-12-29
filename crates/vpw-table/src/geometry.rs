@@ -1079,8 +1079,16 @@ pub(crate) fn extract_with_gate_depths(
         let far_end = playfield.min.y + (playfield.max.y - playfield.min.y) * 0.02;
         const BACKBOX_LAMP_HEIGHT: f32 = 100.0;
         flashers.retain(|f| !(f.center.y <= far_end && f.state.height >= BACKBOX_LAMP_HEIGHT));
-        meshes.push(head.mesh());
         let windows = glass.as_ref().map_or(&[][..], |a| a.windows.as_slice());
+        let (head, cabinet_display) =
+            if cabinet_display.is_none() && glass.is_some() && !windows.iter().any(Option::is_some)
+            {
+                let (glass, display) = head.with_speaker_panel(playfield);
+                (glass, Some(display))
+            } else {
+                (head, cabinet_display)
+            };
+        meshes.push(head.mesh());
         if let Some(display) = cabinet_display {
             meshes.push(display.window_mesh([0., 0., 1., 1.], crate::backbox::DISPLAY_IMAGE));
         } else if windows.iter().any(Option::is_some) {
@@ -1099,24 +1107,7 @@ pub(crate) fn extract_with_gate_depths(
                 });
             }
         } else {
-            // Keep an unbroken glass clear. Place the live 4:1 display
-            // between the speaker grilles below it, above the upper lanes.
-            if glass.is_some() {
-                let width = playfield.size().x;
-                let display = crate::backbox::Backbox {
-                    center: Vec3::new(
-                        head.center.x,
-                        playfield.min.y + width * 0.012,
-                        width * 0.225,
-                    ),
-                    width: width * 0.56,
-                    height: width * 0.14,
-                    lean: head.lean,
-                };
-                meshes.push(display.window_mesh([0., 0., 1., 1.], crate::backbox::DISPLAY_IMAGE));
-            } else {
-                meshes.push(head.display_mesh());
-            }
+            meshes.push(head.display_mesh());
         }
     }
 

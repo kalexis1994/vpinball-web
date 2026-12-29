@@ -134,8 +134,12 @@ impl UiRenderer {
         }
         let changed = self.previous.as_ref().is_none_or(|prev| prev != frame);
         if changed {
-            self.images
-                .retain(|key, _| frame.images.iter().any(|image| &image.key == key));
+            // The game owns the shared backglass until unload, including
+            // while paused or while the front camera is active.
+            self.images.retain(|key, _| {
+                key == vpw_ui::interface::BACKGLASS_IMAGE
+                    || frame.images.iter().any(|image| &image.key == key)
+            });
             self.instances.clear();
             for quad in &frame.quads {
                 let origin = quad.bounds.origin / frame.size;

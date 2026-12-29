@@ -385,7 +385,7 @@ impl TableRenderer {
         }
     }
 
-    /// Where the playfield lands on screen, as `[left, top, width, height]`
+    /// Where the playfield and rails land on screen, as `[left, top, width, height]`
     /// in fractions of the canvas — the companion of
     /// [`Self::backbox_screen_rect`], for whoever wants to lay furniture in
     /// the space *beside* the table: in the overhead view a wide window
@@ -397,11 +397,22 @@ impl TableRenderer {
         let vp = self.camera.view_projection(w as f32 / h as f32);
         let (mut min_x, mut min_y) = (f32::MAX, f32::MAX);
         let (mut max_x, mut max_y) = (f32::MIN, f32::MIN);
+        let width = table.size().x;
+        let rail = width * (crate::cabinet::HALF_WIDTH - 0.5);
+        // The front rail projects wider than the playable surface in perspective.
         for i in 0..4 {
             let corner = Vec3::new(
-                if i & 1 == 0 { table.min.x } else { table.max.x },
-                if i & 2 == 0 { table.min.y } else { table.max.y },
-                0.0,
+                if i & 1 == 0 {
+                    table.min.x - rail
+                } else {
+                    table.max.x + rail
+                },
+                if i & 2 == 0 {
+                    table.min.y
+                } else {
+                    table.max.y + width * crate::cabinet::FRONT_OVERHANG
+                },
+                width * crate::cabinet::RAIL_HEIGHT,
             );
             let clip = vp * corner.extend(1.0);
             if clip.w <= 0.0 {
@@ -509,7 +520,7 @@ impl TableRenderer {
         // worth a couple of per cent of a phone screen.
         let corners = match view {
             crate::camera::View::Front | crate::camera::View::Cabinet => &self.legacy,
-            crate::camera::View::Overhead => &self.occupied,
+            crate::camera::View::Perspective | crate::camera::View::Overhead => &self.occupied,
         };
         let mut camera = Camera::for_authored_view(
             view,
@@ -597,16 +608,43 @@ impl TableRenderer {
     }
 
     /// Transfer unused pictures to the script catalog without copying their bytes.
+    /// Return the aspect ratio of the artwork available to the floating display.
     pub fn load_game(
         &mut self,
         scene: vpw_table::geometry::Scene,
         animated: &[vpw_table::animation::AnimatedPart],
-    ) {
+    ) -> Option<f32> {
         let cache = self.upload_table(&scene, animated);
+        let backglass = cache
+            .textures
+            .get(vpw_table::backglass::BACKGLASS_IMAGE)
+            .or_else(|| {
+                // VR cabinets own their glass. Reuse the largest glass texture
+                // actually bound to a primitive, including script-driven ones.
+                scene
+                    .meshes
+                    .iter()
+                    .chain(animated.iter().map(|part| &part.mesh))
+                    .filter(|mesh| mesh.name.to_ascii_lowercase().contains("backglass"))
+                    .filter_map(|mesh| scene.image(&mesh.image))
+                    .filter_map(|art| cache.textures.get(&art.name))
+                    .max_by_key(|(texture, _)| {
+                        u64::from(texture.width()) * u64::from(texture.height())
+                    })
+            })
+            .map(|(texture, _)| texture.clone());
         self.install_images(crate::script_images::ScriptImages::new(
             scene.images.into_iter().map(std::borrow::Cow::Owned),
             cache,
         ));
+        let texture = backglass?;
+        let aspect = texture.width() as f32 / texture.height() as f32;
+        let gpu = &self.gpu;
+        let painter = self.ui.get_or_insert_with(|| {
+            crate::ui::UiRenderer::new(&gpu.device, &gpu.queue, gpu.format())
+        });
+        painter.bind_image(gpu, vpw_ui::interface::BACKGLASS_IMAGE, texture);
+        Some(aspect)
     }
 
     fn install_images(&mut self, images: crate::script_images::ScriptImages) {
@@ -726,6 +764,9 @@ impl TableRenderer {
     }
 
     pub fn unload(&mut self) {
+        if let Some(painter) = &mut self.ui {
+            painter.release_backglass();
+        }
         self.reflection_cache.invalidate();
         self.transmission.target = None;
         self.scene = None;
@@ -1200,7 +1241,7 @@ impl TableRenderer {
         // The flat bake, a few photographs a frame, goes first: it writes
         // frame uniforms and lamp levels of its own, and the live
         // `set_frame` below takes the frame back afterwards.
-        let head_in_bake = self.view.shows_backbox() && !self.backdrop_hides_head(self.view);
+        let head = self.view.draws_backbox() && !self.backdrop_hides_head(self.view);
         let room = matches!(self.view, crate::camera::View::Cabinet);
         if self.flat_on
             && let Some(flat) = &mut self.flat
@@ -1218,7 +1259,7 @@ impl TableRenderer {
                 self.camera.view_projection(aspect),
                 self.camera.eye(),
                 &lighting,
-                head_in_bake,
+                head,
                 room,
                 // Always with the playfield's mirror, whatever the governor
                 // decided for the live path: the probe's cost is per
@@ -1296,7 +1337,6 @@ impl TableRenderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("vpw-frame"),
             });
-        let head = self.view.shows_backbox() && !self.backdrop_hides_head(self.view);
         if let Some(timer) = &mut self.pipeline.timer {
             timer.begin();
         }

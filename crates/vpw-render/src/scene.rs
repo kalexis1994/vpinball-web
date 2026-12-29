@@ -551,7 +551,7 @@ impl GpuScene {
                 [0.8, 1.],
                 &mut TextureCache::new(),
             );
-            batches.push(cabinet.append(&mut vertices, &mut indices, bind_groups.len()));
+            batches.extend(cabinet.append(&mut vertices, &mut indices, bind_groups.len()));
             bind_groups.push(slot.bind_group);
             textures += 1;
         }

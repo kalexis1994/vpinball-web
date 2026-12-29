@@ -3,6 +3,10 @@
 mod live;
 
 pub(crate) use live::{GameCabinet, authored_corners};
+/// Outside of the metal rails and lock bar, in playfield widths.
+pub(crate) const HALF_WIDTH: f32 = 0.56;
+pub(crate) const FRONT_OVERHANG: f32 = 0.06;
+pub(crate) const RAIL_HEIGHT: f32 = 0.075;
 pub(crate) const STEEL: [u8; 3] = [161, 187, 208];
 pub(crate) const EDGE: [u8; 3] = [63, 79, 107];
 pub(crate) const BLACK: [u8; 3] = [10, 12, 22];
@@ -39,8 +43,8 @@ pub(crate) fn body(length: f32, trim: Trim, mut block: impl FnMut([f32; 3], [f32
     block([-0.56, -0.18, -0.65], [0.56, front + 0.004, -0.61], EDGE);
     if trim.lock_bar {
         block(
-            [-0.56, front - 0.04, 0.],
-            [0.56, front + 0.01, 0.055],
+            [-HALF_WIDTH, front - 0.04, 0.],
+            [HALF_WIDTH, length + FRONT_OVERHANG, 0.055],
             STEEL,
         );
     }
@@ -49,7 +53,11 @@ pub(crate) fn body(length: f32, trim: Trim, mut block: impl FnMut([f32; 3], [f32
         block([x - 0.020, -0.15, -0.62], [x + 0.020, length, 0.], FRAME);
         if rail {
             block([x - 0.03, -0.15, 0.], [x + 0.03, length, 0.067], STEEL);
-            block([x - 0.02, -0.15, 0.069], [x + 0.02, length, 0.075], EDGE);
+            block(
+                [x - 0.02, -0.15, 0.069],
+                [x + 0.02, length, RAIL_HEIGHT],
+                EDGE,
+            );
         }
         for y in leg_positions(length) {
             block(
