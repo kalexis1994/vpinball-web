@@ -1,4 +1,5 @@
 //! Deterministic user-mode ARM execution. No guest syscall reaches the host OS.
+mod arm;
 mod syscalls;
 mod threads;
 use crate::{Game, executable, memory::AddressSpace};
@@ -34,6 +35,7 @@ pub struct Process<'a> {
     umask: u32,
     pub(crate) descriptors: crate::descriptors::Descriptors,
     pub trace: bool,
+    use_fast_arm: bool,
     current: Thread,
     queue: std::collections::VecDeque<Thread>,
     next_tid: u32,
@@ -64,6 +66,7 @@ impl Process<'_> {
             umask: 0o22,
             descriptors,
             trace: false,
+            use_fast_arm: true,
             current: Thread::main(cpu),
             queue: Default::default(),
             next_tid: 101,
@@ -78,6 +81,13 @@ impl Process<'_> {
 
     pub fn instructions(&self) -> u64 {
         self.instructions
+    }
+    /// Select the single-instruction reference path for differential tests.
+    pub fn set_fast_arm(&mut self, enabled: bool) {
+        self.use_fast_arm = enabled;
+    }
+    pub fn ram_byte(&self, address: u32) -> Option<u8> {
+        self.memory.peek(address)
     }
     pub fn bus_stats(&self) -> &crate::BusStats {
         &self.descriptors.nodes.stats
@@ -148,6 +158,24 @@ impl Process<'_> {
                 }
                 if self.clock.cycles == end {
                     break;
+                }
+            }
+            if self.use_fast_arm && !self.current.cpu.thumb_mode() {
+                let budget = u64::from(self.remaining).min(end - self.clock.cycles) as u32;
+                let burst = arm::run(&mut self.current.cpu, &mut self.memory, budget);
+                self.remaining -= burst.executed;
+                self.instructions += u64::from(burst.executed);
+                self.clock.cycles += u64::from(burst.executed);
+                if let Some(address) = self.memory.fault {
+                    let reason = Stop::MemoryFault {
+                        pc: burst.last_pc,
+                        address,
+                    };
+                    self.stopped = Some(reason);
+                    return reason;
+                }
+                if burst.executed == budget {
+                    continue;
                 }
             }
             self.remaining -= 1;

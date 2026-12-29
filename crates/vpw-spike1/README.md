@@ -3,8 +3,8 @@
 The Rust controller runs the ARM Linux program, schedules guest threads and
 connects the Node Bus to playfield switches, solenoids, lamps and motors.
 It also delivers DMD frames and stereo DAC samples to the player.
-Ghostbusters LE 1.17.0 has been tested through ball launch and playfield
-motion on both VPW 1.0 and CakeLancelot 1.3. Primus remains untested.
+Ghostbusters LE 1.17.0 has completed three-ball games on VPW 1.0 and
+CakeLancelot 1.3 in the native Rust simulator. Primus remains untested.
 
 The reference is [PinMAME a979b50](https://github.com/vpinball/pinmame/tree/a979b50/src/spike1)
 and its [driver](https://github.com/vpinball/pinmame/blob/a979b50/src/wpc/spike1.c).
@@ -38,6 +38,13 @@ and lit DMD dots separately from the transfer counts.
 
 ## Guest environment
 
+- The ARM loop keeps the user register bank in a local array for common
+  arithmetic, transfers and branches. Each fetch reads the current word
+  from resident RAM. Thumb, syscalls, nonresident fetches and unsupported
+  fast-path encodings fall back to `arm32_cpu`. Pass `--single-step` to
+  `spike1_probe` to run the same guest entirely through the reference path.
+  Compare the two runs with identical `VPW_PROBE_SECONDS`, firmware and
+  build profile, including the counters and final display output.
 - The ARM interpreter charges a cycle per instruction. Each runnable thread
   gets up to 200,000 cycles. TLS, signal masks, sleep, futex waits and poll
   deadlines follow the thread across calls to `Process::run`. The RTC uses a
@@ -70,7 +77,8 @@ frame and brightness commands.
 Rendering the secondary LCD and persisting NVRAM across boots are pending.
 The probe reports fallback commands separately from malformed frames.
 Ghostbusters sends `0x43`, `0xf0`, `0xf1` and `0xfa` during the launch
-test. These use the reference's default reply behavior.
+test. Full three-ball sessions also send `0xf3` once. These five commands
+use the reference's default reply behavior.
 
 ## Regression checks
 
@@ -81,14 +89,15 @@ cargo test -p vpw-spike1 --test ghostbusters -- --ignored
 cargo check -p vpw-player --target wasm32-unknown-unknown
 ```
 
-The opt-in ROM test verifies the archive and replays boot with different
-cycle budgets. It checks node discovery, motor calibration, coin and start
+The opt-in ROM test verifies the archive and compares single-step boot
+against optimized execution with a different slice size. It checks node
+discovery, motor calibration, coin and start
 inputs, the trough solenoid and nonzero audio. To exercise a VPX with
 `gbust_117h.zip` in the current directory, use a fresh PowerShell session
 without `VPW_PINMAME_DLL`. Inspect `spike1_bus` in the resulting JSON.
 
 ```powershell
-cargo run -p vpw-game --example corpus_probe -- table.vpx web/src/scripts 28 . --physics-profile 10.9 --autoplay 1
+cargo run -p vpw-game --example corpus_probe -- table.vpx web/src/scripts 240 . --physics-profile 10.9 --autoplay 1
 ```
 
 For a separate comparison on Windows x64, use a SPIKE-enabled build of
@@ -97,10 +106,12 @@ libpinmame matching the ABI in `vpw-game/src/controller/pinmame.rs`. Set
 
 ```powershell
 $env:VPW_PINMAME_DLL = (Resolve-Path pinmame64.dll).Path
-cargo run -p vpw-game --example corpus_probe -- table.vpx web/src/scripts 28 . --physics-profile 10.9 --autoplay 1
+cargo run -p vpw-game --example corpus_probe -- table.vpx web/src/scripts 125 . --physics-profile 10.9 --autoplay 1
 ```
 
 Check the loaded set, first trough pulse, ball motion, upper playfield
 crossing and script errors independently. The native backend uses PinMAME
-for the board and the Rust engine for the table. A launched ball does not
-validate a complete game, audio, or the secondary LCD.
+for the board and the Rust engine for the table. Its SPIKE driver uses a
+separate guest address space behind a dummy MAME memory map. The DLL probe
+therefore reports `unverified` for game state. It also lacks ROM audio
+capture. See [autoplay](../../tools/autoplay.md) for full Rust validation.

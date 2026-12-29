@@ -181,6 +181,33 @@ fn decimal_scores_validate_digits_and_allow_only_gottlieb_leading_blanks() {
 }
 
 #[test]
+fn spike_endball_and_match_processing_are_not_a_finished_game() {
+    let map = GameMap::for_set("GBUST_117H").unwrap();
+    let sample = |flags| {
+        map.decode(|address| {
+            Some(match address {
+                0x52e888 => flags,
+                0x310ce9 | 0x524770 => 3,
+                0x537db4 => 1,
+                0x538418 => 5,
+                0x53841c => 1,
+                _ => 0,
+            })
+        })
+    };
+    assert!(!sample(0x05).unwrap().over);
+    assert!(sample(0x98).is_none());
+    let end = sample(0x10).unwrap();
+    assert!(end.over);
+    assert_eq!(end.score, Some(0x1_0000_0005));
+    assert_eq!(
+        (end.ball, end.total, end.players),
+        (Some(3), Some(3), Some(1))
+    );
+    assert!(map.decode(|_| None).is_none());
+}
+
+#[test]
 fn sam_uses_a_masked_work_ram_flag_and_a_little_endian_score() {
     let sample = decode(
         "twenty4_150",

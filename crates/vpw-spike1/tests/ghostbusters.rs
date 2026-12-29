@@ -42,6 +42,7 @@ fn ghostbusters_le_runs_through_linux_initialization() {
             *process.dmd(),
         )
     };
+    process.set_fast_arm(false);
     let snapshot = boot(&mut process, 400_000_000);
     drop(process);
     let mut replay = firmware.into_process().unwrap();

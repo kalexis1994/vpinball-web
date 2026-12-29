@@ -20,14 +20,31 @@ script-only tables. The default still allows partial startup checks.
 | WPC DMD and Fliptronics | `t2_l8`, `taf_l7`, `tz_94h` | Rust, including WASM |
 | WPC-S and WPC-95 | `tom_13`, `afm_113b`, `mm_109b` | Rust, including WASM |
 | Stern SAM generation 1 | `twenty4_150` | Rust, including WASM |
+| Stern SPIKE 1 | `gbust_117h` | Rust, native gameplay tested |
 | System 11 | `diner_l4`, `esha_la3`, `f14_l1`, `pb_l5`, `taxi_l4`, `whirl_l3` | Rust, including WASM |
 | Gottlieb System 80 | `circus7`, `hh`, `spiderm7` | Rust, including WASM |
 | Data East | `jupk_600` | Rust, including WASM |
 | Whitestar | `apollo13`, `lotr`, `monopoly`, `simpprty`, `sprk_103` | Rust, including WASM |
 
-The table lists the 22 firmware profiles with game state maps in the native
+The table lists the 23 firmware profiles with game state maps in the native
 autoplay probe. The map is selected by the actual loaded ROM. The optional
 DLL has no live RAM reader here. A booted CPU alone cannot establish readiness.
+
+## Ghostbusters LE
+
+Set `VPW_GHOSTBUSTERS_VPW` and `VPW_GHOSTBUSTERS_MOD` to the local VPW 1.0
+and CakeLancelot 1.3 VPX paths, and `VPW_ROMS` to the folder containing
+`gbust_117h.zip`. Run `python tools/test_ghostbusters.py` for seeds 1 and 3
+on physics profile 10.9. Each simulation starts from a cold boot.
+
+The LE 1.17.0 map comes from the program's own ELF symbols. It reads
+`ball_in_play`, the balls-per-game adjustment, `total_players`,
+`extra_balls_earned` and the first little-endian 64-bit score in
+`player_scores_buffer`. The monitor waits for `sys_gs_flags` to leave
+endgame processing and show Game Over for 200 ms. The test requires a
+trough pulse followed by upper playfield motion for each numbered ball.
+Ball saves can cause several pulses on the same ball. Other revisions
+need their own verified addresses.
 
 ## Audio checks
 

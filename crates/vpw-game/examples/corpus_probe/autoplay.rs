@@ -103,6 +103,7 @@ pub(super) fn play(
     let mut start_at = coin + start_delay;
     let mut last_coils = 0u32;
     let mut first_pulses = [None::<u32>; 32];
+    let mut trough_pulses = Vec::new();
     let mut first_upper_half = None;
     let mut serve = set.as_deref().and_then(Serve::for_rom);
     let mut attempts = 1;
@@ -273,6 +274,9 @@ pub(super) fn play(
         let coils = game.machine().solenoids_active();
         if t >= start_at {
             let mut rising = coils & !last_coils;
+            if spike1 && rising & 1 != 0 {
+                trough_pulses.push(ticks);
+            }
             if let Some(serve) = &mut serve {
                 serve.observe(
                     ticks,
@@ -287,6 +291,7 @@ pub(super) fn play(
         }
         last_coils = coils;
         let mut moving = false;
+        let mut playfield_motion = false;
         for b in &engine.balls {
             if !b.pos.is_finite() || !b.vel.is_finite() || !b.orientation.is_finite() {
                 return Err(format!("invalid ball at tick {ticks}"));
@@ -295,6 +300,7 @@ pub(super) fn play(
                 moving = true;
                 // Separate playfield travel from shuffling balls in a trough.
                 if b.pos.y < mid_y {
+                    playfield_motion = true;
                     first_upper_half.get_or_insert(ticks);
                     if let Some(serve) = &mut serve {
                         serve.observe_travel(ticks);
@@ -338,7 +344,7 @@ pub(super) fn play(
             }
             last_switches = switches;
             changes += u32::from(previous.replace(out).is_some_and(|p| p != out));
-            progress.observe(m, ticks, moving);
+            progress.observe(m, ticks, if spike1 { playfield_motion } else { moving });
             if progress.finished() {
                 break;
             }
@@ -392,7 +398,10 @@ pub(super) fn play(
     } else {
         None
     };
+    let bus = game.machine().spike1_bus_stats();
     let status = if audio_error.is_some()
+        || bus.as_ref().is_some_and(|stats| stats.rejected != 0)
+        || (spike1 && progress.finished() && (!progress.complete() || trough_pulses.is_empty()))
         || !trace.errors.is_empty()
         || (!script_only && (!game.machine().is_running() || changes == 0))
     {
@@ -403,6 +412,8 @@ pub(super) fn play(
         "timeout"
     } else if progress.complete() && first_upper_half.is_some() {
         "completed"
+    } else if bus.is_some() && progress.started() {
+        "timeout"
     } else if !is_t2 {
         "unverified"
     } else if progress.finished() {
@@ -416,7 +427,8 @@ pub(super) fn play(
         "ticks":ticks,"wall_seconds":elapsed,"load_seconds":boot,"max_balls":max_balls,"output_changes":changes,"rom_audio":rom_audio,
         "last_movement":last_movement,"recent":recent,"switch_closures_20ms":edges.as_slice(),"flips":flips,"inputs":input_log,"t2":progress.t2_report(),
         "board_activity":audio_activity.report(),
-        "spike1_bus":game.machine().spike1_bus_stats().map(|stats|json!({
+        "spike1_trough_ms":spike1.then_some(trough_pulses),
+        "spike1_bus":bus.map(|stats|json!({
             "polls":stats.polls,"frames":stats.received,"rejected":stats.rejected,
             "replies":stats.replies,"busy_ns":stats.busy_ns,"versions":stats.versions,
             "commands":stats.commands,"unmodeled":stats.unknown,

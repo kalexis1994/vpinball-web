@@ -1,4 +1,4 @@
-//! Stern SPIKE 1 firmware inspection and bounded ARM Linux startup.
+//! Stern SPIKE 1 firmware, ARM Linux execution and Node Bus emulation.
 //! See PinMAME a979b50, src/spike1 and src/wpc/spike1.c.
 #![forbid(unsafe_code)]
 

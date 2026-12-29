@@ -26,7 +26,7 @@ struct Field {
 enum Encoding {
     Integer,
     Bcd { leading_blanks: bool },
-    Flag { invert: bool },
+    Flag { invert: bool, pending_mask: u8 },
 }
 
 impl Field {
@@ -52,6 +52,7 @@ impl Field {
                 },
                 "bool" => Encoding::Flag {
                     invert: data["invert"].as_bool().unwrap_or(false),
+                    pending_mask: u8::try_from(data["pending_mask"].as_u64().unwrap_or(0)).ok()?,
                 },
                 _ => return None,
             },
@@ -64,7 +65,8 @@ impl Field {
         let mut value = 0u64;
         let mut has_digit = false;
         for &address in &self.bytes {
-            let byte = read(address)? & self.mask;
+            let raw = read(address)?;
+            let byte = raw & self.mask;
             match self.encoding {
                 Encoding::Bcd { leading_blanks } => {
                     for digit in [byte >> 4, byte & 15] {
@@ -80,7 +82,15 @@ impl Field {
                     }
                 }
                 Encoding::Integer => value = value * 256 + u64::from(byte),
-                Encoding::Flag { invert } => return Some(u64::from((byte != 0) ^ invert)),
+                Encoding::Flag {
+                    invert,
+                    pending_mask,
+                } => {
+                    if raw & pending_mask != 0 {
+                        return None;
+                    }
+                    return Some(u64::from((byte != 0) ^ invert));
+                }
             }
         }
         if matches!(self.encoding, Encoding::Bcd { .. }) && !has_digit {
@@ -102,6 +112,20 @@ pub(super) struct GameMap {
 
 impl GameMap {
     pub fn for_set(set: &str) -> Option<Self> {
+        if set.eq_ignore_ascii_case("gbust_117h") {
+            // From the LE 1.17.0 ELF, separate from the external memory maps.
+            // sys_gs_flags bit 4 is Game Over. Bit 3 stays set during endgame
+            // processing, including bonus and match. Wait for it to clear.
+            return Self::parse(&serde_json::json!({
+                "platform":"SPIKE 1",
+                "current_ball":{"bytes":[0x310ce9],"encoding":"int"},
+                "ball_count":{"bytes":[0x524770],"encoding":"int"},
+                "player_count":{"bytes":[0x537db4],"encoding":"int"},
+                "extra_balls":{"bytes":[0x537968],"encoding":"int"},
+                "game_over":{"bytes":[0x52e888],"encoding":"bool","mask":0x10,"pending_mask":0x08},
+                "score":{"bytes":[0x53841f,0x53841e,0x53841d,0x53841c,0x53841b,0x53841a,0x538419,0x538418],"encoding":"int"}
+            }));
+        }
         let maps: Value = serde_json::from_str(MAPS).expect("embedded game state maps");
         Self::parse(maps["sets"].get(set.to_ascii_lowercase())?)
     }

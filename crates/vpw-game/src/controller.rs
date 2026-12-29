@@ -1050,7 +1050,7 @@ impl Machine {
                 .ram
                 .get(address % 128)
                 .copied(),
-            Hardware::Spike1(_) => None,
+            Hardware::Spike1(board) => board.process.ram_byte(u32::try_from(address).ok()?),
             Hardware::Sam(board) => board.ram_byte(address),
             #[cfg(all(windows, target_arch = "x86_64"))]
             Hardware::Pinmame(_) => None,

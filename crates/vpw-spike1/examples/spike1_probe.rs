@@ -6,7 +6,7 @@ fn main() -> Result<(), String> {
     let path = std::env::args_os()
         .nth(1)
         .map(PathBuf::from)
-        .ok_or("usage: spike1_probe <set.zip> [--verify] [--trace]")?;
+        .ok_or("usage: spike1_probe <set.zip> [--verify] [--trace] [--single-step]")?;
     let game = path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -21,6 +21,7 @@ fn main() -> Result<(), String> {
         println!("{}: all manifest files verified", game.set);
     }
     let mut process = firmware.start()?;
+    process.set_fast_arm(!std::env::args_os().any(|arg| arg == "--single-step"));
     process.trace = std::env::args_os().any(|arg| arg == "--trace");
     println!("{}: guest entry {:#010x}", game.set, process.pc());
     let seconds = std::env::var("VPW_PROBE_SECONDS")

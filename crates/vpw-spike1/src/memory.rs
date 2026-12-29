@@ -139,6 +139,15 @@ impl AddressSpace<'_> {
             || (address >= STACK_TOP - STACK_SIZE && end < STACK_TOP)
     }
 
+    /// Inspect guest RAM without allocating pages, reading files or raising a guest fault.
+    pub fn peek(&self, address: u32) -> Option<u8> {
+        let page = &self.pages[self.index(address)?];
+        Some(
+            page.as_ref()
+                .map_or(0, |bytes| bytes[(address % PAGE) as usize]),
+        )
+    }
+
     pub fn copy_out(&mut self, address: u32, bytes: &[u8]) -> Result<i32, i32> {
         if !self.accessible(address, bytes.len() as u32) {
             return Err(-14);
@@ -174,6 +183,43 @@ impl AddressSpace<'_> {
             return None;
         };
         Some((offset / PAGE) as usize)
+    }
+
+    // A resident page is always mapped. Both unmap and brk discard its slot
+    // before returning the range to the allocator. Re-read the word on every
+    // fetch so guest stores are immediately visible, even for generated code.
+    #[inline(always)]
+    pub fn resident_word(&self, aligned: u32) -> Option<u32> {
+        if aligned >= LOW_LIMIT || aligned & 3 != 0 {
+            return None;
+        }
+        let page = self.pages[(aligned / PAGE) as usize].as_ref()?;
+        let offset = (aligned % PAGE) as usize;
+        Some(u32::from_le_bytes(
+            page[offset..offset + 4].try_into().unwrap(),
+        ))
+    }
+
+    #[inline(always)]
+    pub fn load_word(&mut self, address: u32) -> u32 {
+        let aligned = address & !3;
+        let value = self
+            .resident_word(aligned)
+            .unwrap_or_else(|| self.r32(aligned));
+        value.rotate_right((address & 3) * 8)
+    }
+
+    #[inline]
+    pub fn store_word(&mut self, address: u32, value: u32) {
+        let aligned = address & !3;
+        if aligned < LOW_LIMIT
+            && let Some(page) = &mut self.pages[(aligned / PAGE) as usize]
+        {
+            let offset = (aligned % PAGE) as usize;
+            page[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        } else {
+            self.w32(aligned, value);
+        }
     }
 
     fn read<const N: usize>(&mut self, addr: u32) -> [u8; N] {
