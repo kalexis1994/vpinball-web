@@ -718,7 +718,7 @@ pub fn find(
     Some(art_of(rgba, w, h))
 }
 
-fn art_of(rgba: Vec<u8>, width: u32, height: u32) -> GlassArt {
+pub(crate) fn art_of(rgba: Vec<u8>, width: u32, height: u32) -> GlassArt {
     let windows = crate::backdrop::by_corner(&crate::backdrop::painted(&rgba, width, height), None);
     let (rgba, width, height) = crate::backdrop::downscale(&rgba, width, height, ART_WIDTH);
     GlassArt {

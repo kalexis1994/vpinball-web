@@ -354,10 +354,10 @@ impl TablePipeline {
                     // rubbers, whose inside is their far side — and `Back`
                     // for the one batch class the original culls: opaque
                     // primitives, under its scene-wide `CULL_CCW`
-                    // (`Renderer.cpp:927`, `primitive.cpp:1132`). D3D
-                    // measures winding with y down and WebGPU with y up, so
-                    // its CULL_CCW is our back-face cull with the default
-                    // front face.
+                    // (`Renderer.cpp:927`, `primitive.cpp:1132`). Projecting
+                    // VPX +Y towards the apron makes an upward-facing
+                    // triangle clockwise in clip space. Keep that face.
+                    front_face: wgpu::FrontFace::Cw,
                     cull_mode: cull,
                     ..Default::default()
                 },

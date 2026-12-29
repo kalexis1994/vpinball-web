@@ -42,6 +42,23 @@ fn gpu() -> Option<MutexGuard<'static, Offscreen>> {
     )
 }
 
+#[test]
+fn a_masked_playfield_writes_depth_over_insert_quads_but_translucent_plastic_does_not() {
+    let Some(mut gpu) = gpu() else { return };
+    let mut table = scene("", false, "", 0.);
+    table.images[0].has_alpha = true;
+    table.images[0].alpha_test = 132. / 255.;
+    table.images[0].rgba.as_mut().unwrap()[3] = 0;
+    table.meshes[0].image = "art".into();
+    table.materials[0].opacity_active = true;
+    assert!(!gpu.upload(&table).batches[0].transparent);
+    table.materials[0].opacity = 0.6;
+    assert!(gpu.upload(&table).batches[0].transparent);
+    table.materials[0].opacity = 1.;
+    table.meshes[0].kind = MeshKind::Primitive;
+    assert!(gpu.upload(&table).batches[0].transparent);
+}
+
 /// A picture of the whole playfield: red on the left half, blue on the right.
 fn picture() -> Image {
     let mut rgba = Vec::with_capacity(64 * 4);
@@ -135,6 +152,7 @@ fn scene(image: &str, image_mode: bool, surface_image: &str, state: f32) -> Scen
         gate_depths: Default::default(),
         view: vpw_table::geometry::AuthoredView::default(),
         cabinet: vpw_table::geometry::AuthoredView::default(),
+        cabinet_side: None,
         built_head: true,
         meshes: vec![floor],
         physics: TablePhysics {

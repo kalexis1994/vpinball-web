@@ -459,6 +459,38 @@ impl Camera {
         camera
     }
 
+    /// Fit the standing machine independently of room, VR and script geometry.
+    /// Use a narrower angle in portrait to keep the glass and apron readable.
+    pub(crate) fn for_machine(
+        field: vpw_table::geometry::Bounds,
+        head: vpw_table::backbox::Backbox,
+        aspect: f32,
+        authored_corners: &[Vec3],
+    ) -> Self {
+        let width = field.size().x.max(1.);
+        let center = field.min + Vec3::X * (width * 0.5);
+        let mut corners = box_corners(
+            center + Vec3::new(-0.59, -0.18, -1.61) * width,
+            center + Vec3::new(0.59, field.size().y / width + 0.17, 0.08) * width,
+        )
+        .to_vec();
+        let bounds = head.bounds();
+        // The glass measures the artwork. Leave room above and behind it
+        // for the enclosure, including trim enabled by the startup script.
+        corners.extend(box_corners(
+            bounds.min - Vec3::new(0.035, 0.32, 0.025) * width,
+            bounds.max + Vec3::new(0.035, 0., 0.12) * width,
+        ));
+        corners.extend_from_slice(authored_corners);
+        let camera = Self {
+            target: (field.min + field.max) * 0.5,
+            inclination: 34.,
+            azimuth: (aspect * 31.0 - 11.).clamp(5., 34.),
+            ..Default::default()
+        };
+        Self::fit_orthographic(camera, &corners, aspect, 1.055)
+    }
+
     /// Puts the near plane at the front of what is being framed.
     ///
     /// The front view frames the table, and anything between the eye and the

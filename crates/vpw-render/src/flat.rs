@@ -721,6 +721,7 @@ fn fs_keep_depth(in : VsOut) -> @location(0) vec4<f32> {
         scene: &GpuScene,
         lights: &Lights,
         head: bool,
+        room: bool,
         reflection: bool,
     ) {
         // The transmitted-light buffer, with exactly these lamps in it.
@@ -784,16 +785,16 @@ fn fs_keep_depth(in : VsOut) -> @location(0) vec4<f32> {
         pass.set_bind_group(0, &pipeline.frame_bind_group, &[]);
         pass.set_pipeline(&pipeline.opaque);
         scene.draw_filtered(&mut pass, |b| {
-            !b.transparent && !b.culled && !is_live(b) && (head || !b.backbox)
+            !b.transparent && !b.culled && !is_live(b) && b.visible_in(head, room)
         });
         pass.set_pipeline(&pipeline.opaque_culled);
         scene.draw_filtered(&mut pass, |b| {
-            b.culled && !is_live(b) && (head || !b.backbox)
+            b.culled && !is_live(b) && b.visible_in(head, room)
         });
         if scene.batches.iter().any(|b| b.transparent) {
             pass.set_pipeline(&pipeline.blended);
             scene.draw_filtered(&mut pass, |b| {
-                b.transparent && !is_live(b) && (head || !b.backbox)
+                b.transparent && !is_live(b) && b.visible_in(head, room)
             });
         }
         lights.draw(&mut pass, &pipeline.frame_bind_group);
@@ -819,6 +820,7 @@ fn fs_keep_depth(in : VsOut) -> @location(0) vec4<f32> {
         eye: Vec3,
         lighting: &vpw_table::geometry::Lighting,
         head: bool,
+        room: bool,
         reflection: bool,
         budget: usize,
     ) -> bool {
@@ -842,7 +844,7 @@ fn fs_keep_depth(in : VsOut) -> @location(0) vec4<f32> {
             let baked = self.baked.as_ref().expect("plan just built it");
 
             // The dark photograph, and the depth the live pass will restore.
-            lights.prepare(device, queue, Some(&zeros), false);
+            lights.prepare(device, queue, Some(&zeros), room);
             pipeline.set_frame(
                 queue,
                 camera_vp,
@@ -863,6 +865,7 @@ fn fs_keep_depth(in : VsOut) -> @location(0) vec4<f32> {
                 scene,
                 lights,
                 head,
+                room,
                 reflection,
             );
             // Into its keeping texture, then the geometry's depth.
@@ -916,7 +919,7 @@ fn fs_keep_depth(in : VsOut) -> @location(0) vec4<f32> {
                 pass.set_pipeline(&self.depth_only);
                 pass.set_bind_group(0, &pipeline.frame_bind_group, &[]);
                 scene.draw_filtered(&mut pass, |b| {
-                    !b.transparent && !is_live(b) && (head || !b.backbox)
+                    !b.transparent && !is_live(b) && b.visible_in(head, room)
                 });
             }
             queue.submit(Some(encoder.finish()));
@@ -938,7 +941,7 @@ fn fs_keep_depth(in : VsOut) -> @location(0) vec4<f32> {
             let mut levels = zeros.clone();
             levels[layer.light] = lights.full_level(layer.light);
 
-            lights.prepare(device, queue, Some(&levels), false);
+            lights.prepare(device, queue, Some(&levels), room);
             pipeline.set_frame(
                 queue,
                 camera_vp,
@@ -978,6 +981,7 @@ fn fs_keep_depth(in : VsOut) -> @location(0) vec4<f32> {
                 scene,
                 lights,
                 head,
+                room,
                 reflection,
             );
             {

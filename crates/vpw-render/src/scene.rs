@@ -240,6 +240,8 @@ pub struct Batch {
     /// Whether this is the room the machine stands in rather than the machine.
     /// See [`vpw_table::geometry::Mesh::scenery`].
     pub scenery: bool,
+    /// The authored room supplies its own cabinet in this view.
+    pub(crate) hide_in_room: bool,
     /// Whether the batch draws with back faces culled.
     ///
     /// The original's scene default is `CULL_CCW` (`Renderer.cpp:927`) and a
@@ -248,6 +250,17 @@ pub struct Batch {
     /// inside *is* their far side. Primitives are most of a modern table's
     /// triangles, so this is also most of a modern table's overdraw.
     pub culled: bool,
+}
+
+impl Batch {
+    pub(crate) fn visible_in(&self, head: bool, room: bool) -> bool {
+        (head || !self.backbox)
+            && if room {
+                !self.hide_in_room
+            } else {
+                !self.scenery
+            }
+    }
 }
 
 /// Counts of what building the scene cost. They are there to measure, which is
@@ -338,7 +351,14 @@ impl GpuScene {
         layout: &wgpu::BindGroupLayout,
         scene: &Scene,
     ) -> Self {
-        Self::upload_with_images(device, queue, layout, scene, &mut SceneImages::default())
+        Self::upload_with_images(
+            device,
+            queue,
+            layout,
+            scene,
+            &mut SceneImages::default(),
+            None,
+        )
     }
 
     pub(crate) fn upload_with_images(
@@ -347,6 +367,7 @@ impl GpuScene {
         layout: &wgpu::BindGroupLayout,
         scene: &Scene,
         images: &mut SceneImages,
+        cabinet: Option<crate::cabinet::GameCabinet>,
     ) -> Self {
         // An additive layer is drawn by the dynamic path, which is the only
         // one with somewhere to put a per-frame intensity. See
@@ -370,7 +391,13 @@ impl GpuScene {
             // (`Shader.cpp:850`). Both halves: a material with opacity off is
             // opaque whatever its texture carries.
             let with_alpha = has_alpha_cached(&mut images.alpha, scene.image(&m.image));
-            let transparent = material.is_some_and(|mat| mat.is_transparent(with_alpha));
+            // VPX draws a static playfield with depth writes. Its alpha
+            // test cuts openings for inserts just below the top surface.
+            // Blending the entire field without depth exposes their quads.
+            let cutout = matches!(m.kind, vpw_table::geometry::MeshKind::Playfield)
+                && scene.image(&m.image).is_some_and(|i| i.alpha_test > 0.)
+                && material.is_some_and(|m| m.alpha() >= 1.);
+            let transparent = !cutout && material.is_some_and(|mat| mat.is_transparent(with_alpha));
             let surface = scene.effects.surface(m);
             let key = BatchKey {
                 // The generated cabinet head is presentation geometry. Feeding
@@ -503,8 +530,30 @@ impl GpuScene {
                 textured: slot.textured,
                 backbox: key.backbox,
                 scenery: key.scenery,
+                hide_in_room: false,
                 culled: key.culled,
             });
+        }
+
+        let mesh_count = visible.len() + usize::from(cabinet.is_some());
+        if let Some(cabinet) = cabinet {
+            // The palette is private to this batch and cannot replace a
+            // similarly named table texture in the script image cache.
+            let slot = material_slot_cached(
+                device,
+                queue,
+                layout,
+                &clamped,
+                &white,
+                None,
+                Some(&cabinet.palette(scene.cabinet_side.as_ref())),
+                false,
+                [0.8, 1.],
+                &mut TextureCache::new(),
+            );
+            batches.push(cabinet.append(&mut vertices, &mut indices, bind_groups.len()));
+            bind_groups.push(slot.bind_group);
+            textures += 1;
         }
 
         // Opaque first, front to back (big y = close to the player), and
@@ -545,13 +594,13 @@ impl GpuScene {
         crate::meshopt::remap_by_first_use(&mut vertices, &mut indices);
 
         let stats = SceneStats {
-            meshes: visible.len(),
+            meshes: mesh_count,
             vertices: vertices.len(),
             triangles: indices.len() / 3,
             batches: batches.len(),
             textures,
             draw_calls: batches.len(),
-            draw_calls_naive: visible.len(),
+            draw_calls_naive: mesh_count,
         };
 
         Self {

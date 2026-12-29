@@ -109,6 +109,7 @@ fn floor_with_lamp() -> Scene {
         gate_depths: Default::default(),
         view: vpw_table::geometry::AuthoredView::default(),
         cabinet: vpw_table::geometry::AuthoredView::default(),
+        cabinet_side: None,
         built_head: true,
         meshes: vec![floor],
         physics: vpw_table::geometry::TablePhysics {

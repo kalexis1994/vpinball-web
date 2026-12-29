@@ -805,6 +805,7 @@ fn sync(table: &mut Game, renderer: &mut TableRenderer, dt_ms: f32) {
         }
     }
     let shadows = renderer.graphics().shadows;
+    let show_room = renderer.view() == View::Cabinet;
     let Some(dynamic) = renderer.dynamic_mut() else {
         return;
     };
@@ -817,7 +818,10 @@ fn sync(table: &mut Game, renderer: &mut TableRenderer, dt_ms: f32) {
         // Through the table rather than off the part: a primitive is placed by
         // the script, and only the table knows what the script has written.
         dynamic.set_part_transform(&queue, i, table.part_transform(i));
-        dynamic.set_part_visible(i, table.part_visible(i));
+        dynamic.set_part_visible(
+            i,
+            table.part_visible(i) && (show_room || !table.parts()[i].mesh.scenery),
+        );
     }
 
     let engine = table.engine.borrow();

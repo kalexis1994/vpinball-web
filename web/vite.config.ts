@@ -206,8 +206,8 @@ function pwa(): Plugin {
             // upright. Turning it sideways does not show more table, it shows
             // less.
             orientation: 'portrait',
-            background_color: '#06040f',
-            theme_color: '#06040f',
+            background_color: '#0a0e1f',
+            theme_color: '#0a0e1f',
             categories: ['games'],
             icons: [
               { src: `${base}icon-192.png`, sizes: '192x192', type: 'image/png' },
@@ -236,6 +236,7 @@ function pwa(): Plugin {
         base,
         ...assets.map((a) => base + a),
         `${base}manifest.webmanifest`,
+        `${base}favicon-32.png`,
         `${base}icon-192.png`,
         `${base}icon-512.png`,
         `${base}icon-maskable-512.png`,
@@ -244,7 +245,14 @@ function pwa(): Plugin {
       // The cache is named after what is in it, so a build that changed nothing
       // reuses the cache and a build that changed anything gets a new one and
       // sweeps the old away.
-      const version = createHash('sha256').update(shell.join('\n')).digest('hex').slice(0, 12);
+      const hash = createHash('sha256').update(shell.join('\n'));
+      // Public icons and the manifest keep their URLs across artwork updates.
+      for (const url of shell) {
+        if (url.endsWith('.png') || url.endsWith('.webmanifest')) {
+          hash.update(readFileSync(resolve(__dirname, 'dist', url.slice(base.length))));
+        }
+      }
+      const version = hash.digest('hex').slice(0, 12);
       writeFileSync(resolve(__dirname, 'dist/sw.js'), serviceWorker(version, base, shell));
     },
   };

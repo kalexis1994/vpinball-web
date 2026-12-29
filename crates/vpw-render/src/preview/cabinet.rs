@@ -5,10 +5,7 @@ use image::RgbaImage;
 use vpw_math::Vec3;
 use vpw_table::backbox::corners_of;
 
-const STEEL: [u8; 3] = [161, 187, 208];
-const EDGE: [u8; 3] = [63, 79, 107];
-const BLACK: [u8; 3] = [10, 12, 22];
-const FRAME: [u8; 3] = [30, 35, 54];
+use crate::cabinet::{BLACK, EDGE, FRAME, STEEL, Trim, body};
 
 pub(super) fn photograph(
     length: f32,
@@ -21,67 +18,11 @@ pub(super) fn photograph(
     );
     let mut view = View::fit(500, 510, Vec3::new(0.74, 1., 0.83), &extent);
     let mut cabinet = Cabinet(&mut view);
+    body(length, Trim::FULL, |min, max, color| {
+        cabinet.block(min, max, color)
+    });
+    // Low-detail controls for the thumbnail rasterizer.
     let front = length + 0.05;
-    // An open well, not a solid block. The authored side walls sit inside
-    // the rails and remain visible wherever the table provides them.
-    cabinet.block([-0.55, -0.17, -0.62], [0.55, front, -0.55], BLACK);
-    cabinet.block([-0.55, -0.17, -0.58], [0.55, 0., 0.], BLACK);
-    cabinet.block([-0.55, length, -0.62], [0.55, front, 0.], FRAME);
-    cabinet.block([-0.56, -0.18, -0.65], [0.56, front + 0.004, -0.61], EDGE);
-    cabinet.block(
-        [-0.56, front - 0.04, 0.],
-        [0.56, front + 0.01, 0.055],
-        STEEL,
-    );
-    for side in [-1., 1.] {
-        let x = 0.53 * side;
-        cabinet.block([x - 0.020, -0.15, -0.62], [x + 0.020, length, 0.], FRAME);
-        cabinet.block([x - 0.03, -0.15, 0.], [x + 0.03, length, 0.067], STEEL);
-        cabinet.block([x - 0.02, -0.15, 0.069], [x + 0.02, length, 0.075], EDGE);
-        for y in leg_positions(length) {
-            cabinet.block(
-                [x - 0.036, y - 0.039, -1.57],
-                [x + 0.036, y + 0.039, -0.23],
-                STEEL,
-            );
-            cabinet.block(
-                [x - 0.038, y + 0.039, -1.54],
-                [x - 0.026, y + 0.042, -0.235],
-                PAPER_STEEL,
-            );
-            for z in [-0.31, -0.51] {
-                cabinet.block(
-                    [x - 0.011, y + 0.039, z],
-                    [x + 0.011, y + 0.045, z + 0.022],
-                    EDGE,
-                );
-            }
-            cabinet.block(
-                [x - 0.043, y - 0.044, -1.61],
-                [x + 0.043, y + 0.044, -1.56],
-                EDGE,
-            );
-        }
-    }
-    // Coin door, return slots, start button and plunger.
-    cabinet.block([-0.25, front, -0.57], [0.25, front + 0.024, -0.1], EDGE);
-    cabinet.block(
-        [-0.23, front + 0.025, -0.55],
-        [0.23, front + 0.03, -0.12],
-        BLACK,
-    );
-    for x in [-0.09, 0.09] {
-        cabinet.block(
-            [x - 0.047, front + 0.03, -0.34],
-            [x + 0.047, front + 0.06, -0.18],
-            [247, 46, 72],
-        );
-        cabinet.block(
-            [x - 0.026, front + 0.06, -0.26],
-            [x + 0.026, front + 0.065, -0.21],
-            BLACK,
-        );
-    }
     cabinet.block(
         [-0.44, front, -0.22],
         [-0.36, front + 0.025, -0.14],
@@ -152,11 +93,6 @@ pub(super) fn photograph(
 }
 
 struct Cabinet<'a>(&'a mut View);
-const PAPER_STEEL: [u8; 3] = [235, 245, 255];
-
-pub(super) fn leg_positions(length: f32) -> [f32; 2] {
-    [-0.12, length + 0.028]
-}
 impl Cabinet<'_> {
     // Only the three faces visible to the fixed corner camera.
     fn block(&mut self, min: [f32; 3], max: [f32; 3], color: [u8; 3]) {

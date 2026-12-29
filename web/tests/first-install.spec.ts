@@ -23,3 +23,29 @@ test('first offline install keeps the current screen open', async ({ page }) => 
     (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).type
   )).toBe('navigate');
 });
+
+test('the installed player caches each launcher and tab icon under its base path', async ({ page }) => {
+  await page.goto('./');
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  const icons = await page.evaluate(async () => {
+    const manifest = document.querySelector<HTMLLinkElement>('link[rel=manifest]')!;
+    const { icons } = await (await fetch(manifest.href)).json();
+    const links = Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel=icon],link[rel=apple-touch-icon]'));
+    const sources: string[] = [...links.map(link => link.href), ...icons.map((icon: { src: string }) => icon.src)];
+    return Promise.all(sources.map(async source => {
+      const url = new URL(source, manifest.href);
+      const cached = await caches.match(url);
+      if (!cached) throw new Error(`Missing offline icon: ${url.pathname}`);
+      const bitmap = await createImageBitmap(await cached.blob());
+      return [url.pathname.split('/').pop(), bitmap.width, bitmap.height];
+    }));
+  });
+  expect(icons).toEqual([
+    ['favicon-32.png', 32, 32],
+    ['icon-192.png', 192, 192],
+    ['apple-touch-icon.png', 180, 180],
+    ['icon-192.png', 192, 192],
+    ['icon-512.png', 512, 512],
+    ['icon-maskable-512.png', 512, 512],
+  ]);
+});

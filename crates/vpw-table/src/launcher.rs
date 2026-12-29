@@ -1,4 +1,5 @@
 //! Read optional launcher companions without decoding the VPX or firmware.
+pub(crate) mod artwork;
 use image::{ImageDecoder, codecs::jpeg::JpegDecoder};
 use serde::{Deserialize, Serialize};
 use std::io::Cursor;

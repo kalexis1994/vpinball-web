@@ -121,6 +121,7 @@ fn one_bright_light(intensity: f32, alpha: f32) -> Scene {
         gate_depths: Default::default(),
         view: vpw_table::geometry::AuthoredView::default(),
         cabinet: vpw_table::geometry::AuthoredView::default(),
+        cabinet_side: None,
         built_head: true,
         meshes: vec![floor],
         // Nothing here rolls a ball, so the numbers the table would give the

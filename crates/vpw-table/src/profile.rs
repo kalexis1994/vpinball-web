@@ -45,6 +45,7 @@ pub fn read_path_with_profile(
 /// Capture the fields skipped by vpin before releasing the VPX byte buffer.
 /// This also keeps the player's separate parse and geometry timings.
 pub struct ParsedTable {
+    artwork: crate::launcher::artwork::Artwork,
     pub embedded_rom: Option<crate::EmbeddedRom>,
     vpx: VPX,
     original: PhysicsProfile,
@@ -69,6 +70,7 @@ impl ParsedTable {
         }
         Ok(Self {
             embedded_rom: input.rom,
+            artwork: input.artwork,
             original: vpx_profile(bytes),
             depths: gate_depths(&vpx, bytes),
             flasher_blends: rendering::flasher_blends(&vpx, bytes),
@@ -91,6 +93,7 @@ impl ParsedTable {
     pub fn into_scene(self, requested: Option<PhysicsProfile>) -> (VPX, Scene, PhysicsProfile) {
         let Self {
             embedded_rom: _,
+            artwork,
             mut vpx,
             original,
             depths,
@@ -110,7 +113,7 @@ impl ParsedTable {
                 }
             }
         }
-        let mut scene = geometry::extract_with_gate_depths(&vpx, depths);
+        let mut scene = geometry::extract_with_gate_depths(&vpx, depths, artwork);
         for flasher in &mut scene.flashers {
             if let Some(&mode) = flasher_blends.get(&flasher.name) {
                 flasher.state.blend_mode = mode;

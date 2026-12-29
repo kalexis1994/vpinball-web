@@ -22,6 +22,7 @@ impl EmbeddedRom {
 }
 
 pub(crate) struct TableInput<'a> {
+    pub artwork: crate::launcher::artwork::Artwork,
     pub bytes: Cow<'a, [u8]>,
     pub rom: Option<EmbeddedRom>,
 }
@@ -33,6 +34,7 @@ impl<'a> TableInput<'a> {
         }
         Ok(Self {
             bytes: Cow::Borrowed(bytes),
+            artwork: Default::default(),
             rom: None,
         })
     }
@@ -49,6 +51,7 @@ impl<'a> TableInput<'a> {
         file.read_to_end(&mut bytes)?;
         Ok(Self {
             bytes: Cow::Owned(bytes),
+            artwork: Default::default(),
             rom: None,
         })
     }
@@ -76,6 +79,7 @@ impl<'a> TableInput<'a> {
         };
         Ok(Self {
             bytes: Cow::Owned(package.read_table()?),
+            artwork: crate::launcher::artwork::read(&mut package).unwrap_or_default(),
             rom,
         })
     }
@@ -122,6 +126,7 @@ mod tests {
     fn script_alternatives_are_valid_but_unrelated_embedded_sets_are_rejected() {
         let input = TableInput {
             bytes: Cow::Borrowed(&[]),
+            artwork: Default::default(),
             rom: Some(EmbeddedRom {
                 set: "tz_94h".into(),
                 sha256: String::new(),

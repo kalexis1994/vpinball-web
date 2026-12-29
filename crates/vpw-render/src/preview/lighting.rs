@@ -1,5 +1,6 @@
 //! Soft studio lighting for the launcher only, in cabinet coordinates.
-use super::{cabinet::leg_positions, raster::View};
+use super::raster::View;
+use crate::cabinet::leg_positions;
 use image::RgbImage;
 use vpw_math::{Vec2, Vec3};
 

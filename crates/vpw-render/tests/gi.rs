@@ -137,6 +137,7 @@ fn scene_with(state: f32, name: &str, wall: bool) -> Scene {
         gate_depths: Default::default(),
         view: vpw_table::geometry::AuthoredView::default(),
         cabinet: vpw_table::geometry::AuthoredView::default(),
+        cabinet_side: None,
         built_head: true,
         meshes,
         physics: TablePhysics {

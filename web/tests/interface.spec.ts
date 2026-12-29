@@ -1,5 +1,23 @@
 import { expect, test } from '@playwright/test';
 
+test.describe('touch input', () => {
+  test.use({ hasTouch: true, viewport: { width: 412, height: 915 } });
+
+  test('only the engine paints touch feedback', async ({ page }) => {
+    await page.goto('/');
+    const settings = page.getByRole('button', { name: /^Settings/ });
+    for (const target of [page.locator('canvas'), settings]) {
+      await expect(target).toHaveCSS('-webkit-tap-highlight-color', 'rgba(0, 0, 0, 0)');
+    }
+    await settings.tap();
+    const left = page.getByRole('button', { name: /^Left flipper/ });
+    await left.tap();
+    await expect(left).toHaveText(/PRESS INPUT/);
+    await page.keyboard.press('Escape');
+    await expect(left).toHaveText(/KeyZ/);
+  });
+});
+
 test('the menu starts on WebGL2 when WebGPU returns a null adapter', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'gpu', {

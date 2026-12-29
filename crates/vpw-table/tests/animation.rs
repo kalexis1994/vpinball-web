@@ -393,6 +393,7 @@ fn the_moving_pieces_leave_the_baked_scene() {
         gate_depths: Default::default(),
         view: vpw_table::geometry::AuthoredView::default(),
         cabinet: vpw_table::geometry::AuthoredView::default(),
+        cabinet_side: None,
         built_head: true,
         meshes: vec![
             named_mesh("LeftFlipper"),

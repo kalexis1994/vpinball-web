@@ -5,6 +5,7 @@
 //! no anaglyph and no editor mode.
 
 pub mod bake;
+mod cabinet;
 pub mod camera;
 pub mod dot_matrix;
 pub mod dynamic;

@@ -91,6 +91,7 @@ fn scene() -> Scene {
         gate_depths: Default::default(),
         view: vpw_table::geometry::AuthoredView::default(),
         cabinet: vpw_table::geometry::AuthoredView::default(),
+        cabinet_side: None,
         built_head: true,
         meshes: vec![floor, head.mesh(), head.display_mesh()],
         // (the head is rebuilt in `camera` from the same bounds)

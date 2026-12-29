@@ -4,6 +4,8 @@ import { basename, resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { startF14Game } from './f14-game';
 
+test.use({ hasTouch: true });
+
 test('import a real table and its ROM, start the machine and play', async ({ page }) => {
   const table = process.env.VPW_TABLE;
   const rom = process.env.VPW_ROM;
@@ -43,6 +45,9 @@ test('import a real table and its ROM, start the machine and play', async ({ pag
     return loop?.romRunning && loop.romName.toLowerCase() === set && loop.fps > 0;
   }, { timeout: 90_000 }).toBe(true);
   verifyScripts?.();
+  const flipper = page.getByRole('button', { name: 'Left flipper', exact: true });
+  await expect(flipper).toHaveCSS('-webkit-tap-highlight-color', 'rgba(0, 0, 0, 0)');
+  await flipper.tap();
   if (process.env.VPW_EXPECT_DCS === '1' || process.env.VPW_EXPECT_ROM_AUDIO === '1') {
     await expect.poll(async () => {
       const loop = await read();

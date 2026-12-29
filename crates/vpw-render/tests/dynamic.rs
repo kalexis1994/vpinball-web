@@ -86,6 +86,7 @@ fn floor_scene() -> Scene {
         gate_depths: Default::default(),
         view: vpw_table::geometry::AuthoredView::default(),
         cabinet: vpw_table::geometry::AuthoredView::default(),
+        cabinet_side: None,
         built_head: true,
         meshes: vec![floor],
         materials: Vec::new(),
@@ -173,6 +174,41 @@ fn the_shaders_compile() {
     // If either piece of WGSL is malformed, this is where it shows.
     let Some(gpu) = gpu() else { return };
     assert!(gpu.adapter.len() > 1, "the adapter should identify itself");
+}
+
+#[test]
+fn upward_facing_apron_occludes_the_return_but_leaves_the_shooter_lane_open() {
+    let Some(mut held) = gpu() else { return };
+    let gpu = &mut *held;
+    let mut scene = floor_scene();
+    let mut apron = scene.meshes[0].clone();
+    apron.name = "Apron".into();
+    apron.kind = MeshKind::Primitive;
+    for vertex in &mut apron.vertices {
+        vertex.pos[0] = vertex.pos[0].min(140.);
+        vertex.pos[2] = 205.;
+    }
+    scene.meshes.push(apron);
+    let uploaded = gpu.upload(&scene);
+    let camera = top_down();
+    gpu.upload_dynamic(&scene, &[]);
+    let empty = gpu.render(&uploaded, &camera);
+    for x in [-190., 0., 290.] {
+        gpu.dynamic
+            .as_mut()
+            .unwrap()
+            .set_ball_transform(&gpu.queue, 0, Some(ball_at(x, 0., 65.)));
+        let pixels = changed(&empty, &gpu.render(&uploaded, &camera));
+        if x < 140. {
+            assert!(
+                pixels.is_empty(),
+                "Return exposed at {x}: {} pixels",
+                pixels.len()
+            );
+        } else {
+            assert!(pixels.len() > 30, "The shooter lane was covered");
+        }
+    }
 }
 
 #[test]

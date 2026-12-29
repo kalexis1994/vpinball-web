@@ -188,6 +188,7 @@ impl Offscreen {
             camera.eye(),
             &scene.lighting,
             true,
+            true,
             scene.lighting.reflection_strength > 0.0,
             8,
         ) {}

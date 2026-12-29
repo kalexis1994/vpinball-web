@@ -542,6 +542,8 @@ impl Default for AuthoredView {
 /// Everything drawable in a table.
 #[derive(Debug, Clone)]
 pub struct Scene {
+    /// Optional, pre-cropped side print from the packaged VPX.
+    pub cabinet_side: Option<image::RgbaImage>,
     pub effects: TableEffects,
     /// Explicit gate leaf depths, indexed in VPX game item order.
     pub gate_depths: std::collections::BTreeMap<usize, f32>,
@@ -891,12 +893,13 @@ use vpin::vpx::gameitem::primitive::Primitive;
 
 /// Builds the drawable scene of an already parsed table.
 pub fn extract(vpx: &VPX) -> Scene {
-    extract_with_gate_depths(vpx, Default::default())
+    extract_with_gate_depths(vpx, Default::default(), Default::default())
 }
 
 pub(crate) fn extract_with_gate_depths(
     vpx: &VPX,
     gate_depths: std::collections::BTreeMap<usize, f32>,
+    artwork: crate::launcher::artwork::Artwork,
 ) -> Scene {
     let g = &vpx.gamedata;
     let playfield = Bounds {
@@ -1016,10 +1019,19 @@ pub(crate) fn extract_with_gate_depths(
     // The glass the head wears, if the table has one, and the head shaped
     // to it. See [`crate::backglass::find`].
     let mut glass = build_head
-        .then(|| crate::backglass::find(vpx, &images, &backdrop_image))
+        .then(|| {
+            artwork
+                .backglass
+                .and_then(|reference| reference.pixels(&images))
+                .map(|picture| {
+                    let (w, h) = picture.dimensions();
+                    crate::backglass::art_of(picture.into_raw(), w, h)
+                })
+                .or_else(|| crate::backglass::find(vpx, &images, &backdrop_image))
+        })
         .flatten();
     let (head, cabinet_display) = if build_head
-        && glass.is_none()
+        && backdrop_image.is_empty()
         && let Some(cabinet) =
             crate::backglass::cabinet::fit(playfield, &meshes, &flashers, &images, vpx)
     {
@@ -1087,7 +1099,24 @@ pub(crate) fn extract_with_gate_depths(
                 });
             }
         } else {
-            meshes.push(head.display_mesh());
+            // Keep an unbroken glass clear. Place the live 4:1 display
+            // between the speaker grilles below it, above the upper lanes.
+            if glass.is_some() {
+                let width = playfield.size().x;
+                let display = crate::backbox::Backbox {
+                    center: Vec3::new(
+                        head.center.x,
+                        playfield.min.y + width * 0.012,
+                        width * 0.225,
+                    ),
+                    width: width * 0.56,
+                    height: width * 0.14,
+                    lean: head.lean,
+                };
+                meshes.push(display.window_mesh([0., 0., 1., 1.], crate::backbox::DISPLAY_IMAGE));
+            } else {
+                meshes.push(head.display_mesh());
+            }
         }
     }
 
@@ -1152,6 +1181,10 @@ pub(crate) fn extract_with_gate_depths(
     // [`crate::backdrop`].
     let score_windows = crate::backdrop::score_windows(vpx, &images, &backdrop_image);
     Scene {
+        cabinet_side: artwork
+            .cabinet_side
+            .and_then(|reference| reference.pixels(&images))
+            .map(|pixels| image::imageops::thumbnail(&pixels, 512, 128)),
         effects: TableEffects::from_table(vpx),
         gate_depths,
         view: AuthoredView {
@@ -1305,6 +1338,14 @@ pub(crate) fn table_primitive(vpx: &VPX, p: &Primitive) -> Option<Mesh> {
         mesh.material.clone_from(&vpx.gamedata.playfield_material);
         mesh.image.clone_from(&vpx.gamedata.image);
         mesh.kind = MeshKind::Playfield;
+    } else {
+        // Some VR tables include an entire room or vehicle below the cabinet.
+        // Preserve broad flat playfield overlays and the machine's own legs.
+        let width = vpx.gamedata.right - vpx.gamedata.left;
+        mesh.scenery = width > 0.
+            && mesh
+                .bounds()
+                .is_some_and(|bounds| bounds.size().x > 2.5 * width && bounds.min.z < -width);
     }
     Some(mesh)
 }

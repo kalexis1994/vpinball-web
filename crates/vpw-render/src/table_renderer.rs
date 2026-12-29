@@ -77,6 +77,7 @@ pub struct TableRenderer {
     cabinet: Option<vpw_table::geometry::AuthoredView>,
     /// Corners of what really stands on the playfield. See `Scene::occupied`.
     occupied: Vec<Vec3>,
+    machine_corners: Vec<Vec3>,
     /// The player's day/night, when they have set one; the table's own
     /// otherwise. The original's `SceneLighting` in `Mode::User`
     /// (`Renderer.cpp:377-398`): the player's level *replaces* the table's
@@ -152,6 +153,7 @@ impl TableRenderer {
             flashers,
             camera: Camera::default(),
             occupied: Vec::new(),
+            machine_corners: Vec::new(),
             day_night: None,
             table_lighting: None,
             reflection_enabled: true,
@@ -448,16 +450,25 @@ impl TableRenderer {
                 crate::camera::View::Cabinet => self.cabinet,
                 _ => self.authored,
             };
-            self.camera = Camera::for_game(
-                self.view,
-                (table.min, table.max),
-                width as f32 / height.max(1) as f32,
-                &self.occupied,
-                authored.unwrap_or_default(),
-                // A custom 3D cabinet needs room for its glass too. Its
-                // nominal head bounds exclude unrelated room geometry.
-                (!self.backdrop_hides_head(self.view)).then_some(head),
-            );
+            self.camera = if self.view == crate::camera::View::Front {
+                Camera::for_machine(
+                    table,
+                    head,
+                    width as f32 / height.max(1) as f32,
+                    &self.machine_corners,
+                )
+            } else {
+                Camera::for_game(
+                    self.view,
+                    (table.min, table.max),
+                    width as f32 / height.max(1) as f32,
+                    &self.occupied,
+                    authored.unwrap_or_default(),
+                    // A custom 3D cabinet needs room for its glass too. Its
+                    // nominal head bounds exclude unrelated room geometry.
+                    Some(head),
+                )
+            };
         }
         let (w, h) = self.gpu.size();
         self.layout_backdrop(w as f32 / h.max(1) as f32);
@@ -619,6 +630,7 @@ impl TableRenderer {
             &self.pipeline.material_layout,
             scene,
             &mut images,
+            crate::cabinet::GameCabinet::for_table(scene, animated),
         );
         // The light the table asked to be seen under, or the shipped map when
         // it asked for none (`Renderer.cpp:208-210`). Per table, not per
@@ -635,6 +647,13 @@ impl TableRenderer {
 
         let pf = scene.playfield;
         let head = vpw_table::backbox::Backbox::for_scene(scene);
+        self.machine_corners = crate::cabinet::authored_corners(
+            pf,
+            scene
+                .meshes
+                .iter()
+                .chain(animated.iter().map(|part| &part.mesh)),
+        );
         // The sheet itself, flat, and separately the corners of everything
         // standing on it.
         //
@@ -652,13 +671,19 @@ impl TableRenderer {
             },
             head,
         ));
-        self.backdrop = crate::backdrop_with_images(
-            &self.gpu.device,
-            &self.gpu.queue,
-            &self.pipeline,
-            scene,
-            &mut images.textures,
-        );
+        // A generated 3D glass owns the artwork and live score in the
+        // machine view. Keep the legacy desktop fallback for custom heads.
+        self.backdrop = if scene.built_head {
+            None
+        } else {
+            crate::backdrop_with_images(
+                &self.gpu.device,
+                &self.gpu.queue,
+                &self.pipeline,
+                scene,
+                &mut images.textures,
+            )
+        };
         // And the score on it, in the windows the scene worked out. Only with
         // a backdrop: without one the score is on the head.
         self.overlay = self.backdrop.as_ref().map(|_| {
@@ -1176,6 +1201,7 @@ impl TableRenderer {
         // frame uniforms and lamp levels of its own, and the live
         // `set_frame` below takes the frame back afterwards.
         let head_in_bake = self.view.shows_backbox() && !self.backdrop_hides_head(self.view);
+        let room = matches!(self.view, crate::camera::View::Cabinet);
         if self.flat_on
             && let Some(flat) = &mut self.flat
             && !flat.ready()
@@ -1193,6 +1219,7 @@ impl TableRenderer {
                 self.camera.eye(),
                 &lighting,
                 head_in_bake,
+                room,
                 // Always with the playfield's mirror, whatever the governor
                 // decided for the live path: the probe's cost is per
                 // photograph here, not per frame, and the photographs are
@@ -1207,7 +1234,6 @@ impl TableRenderer {
         // live levels back.
         // The room's own lamps only when the room is drawn — which is the
         // one view that stands you inside it. See `Mesh::scenery`.
-        let room = matches!(self.view, crate::camera::View::Cabinet);
         self.lights
             .prepare(&self.gpu.device, &self.gpu.queue, None, room);
         let options = self.graphics;
@@ -1344,7 +1370,7 @@ impl TableRenderer {
                     .filter(|_| desktop)
                     .map(|glass| &glass.binding),
                 overlay,
-                move |b| (head || !b.backbox) && (room || !b.scenery),
+                move |b| b.visible_in(head, room),
             );
         }
         self.post.build_bloom(&mut encoder);
