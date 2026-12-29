@@ -2,12 +2,16 @@ use crate::{Game, Process};
 use std::io::{self, Read, Seek};
 use zip::ZipArchive;
 
+// Nodes and game binaries fit this bound. Asset images require true seeking.
+const MAX_INFLATED_MEMBER: u64 = 8 << 20;
+
 /// Retain the archive as a seekable source. An inspection reads the directory
 /// and local headers only. Even the full audit never buffers image.bin.
 pub struct Firmware<R> {
     game: Game,
     archive: ZipArchive<R>,
     indices: Vec<usize>,
+    decoded: Vec<Option<Vec<u8>>>,
 }
 
 impl<R: Read + Seek> Firmware<R> {
@@ -59,6 +63,7 @@ impl<R: Read + Seek> Firmware<R> {
         Ok(Self {
             game,
             archive,
+            decoded: vec![None; indices.len()],
             indices,
         })
     }
@@ -89,7 +94,7 @@ impl<R: Read + Seek> Firmware<R> {
     }
 
     /// Load the ARM executable independently of graphics, audio and node firmware.
-    pub fn start(&mut self) -> Result<Process, String> {
+    pub fn start(&mut self) -> Result<Process<'_>, String> {
         let slot = self
             .game
             .files
@@ -98,6 +103,40 @@ impl<R: Read + Seek> Firmware<R> {
             .ok_or("no SPIKE 1 program in manifest")?;
         let mut bytes = Vec::new();
         self.read_into(slot, &mut bytes)?;
-        Process::load(self.game, &bytes)
+        let mut process = Process::load(self.game, &bytes)?;
+        for (slot, &(name, size, _)) in self.game.files.iter().enumerate() {
+            if size > MAX_INFLATED_MEMBER && self.archive.by_index_seek(self.indices[slot]).is_err()
+            {
+                return Err(format!(
+                    "SPIKE 1 needs a stored ZIP entry for random access to {name}. Repack the ROM without compression."
+                ));
+            }
+        }
+        process.memory.files.source = Some(self);
+        Ok(process)
+    }
+}
+
+impl<R: Read + Seek> crate::memory::files::Source for Firmware<R> {
+    fn read_at(&mut self, slot: usize, offset: u64, out: &mut [u8]) -> io::Result<()> {
+        let index = self.indices[slot];
+        if offset.saturating_add(out.len() as u64) > self.game.files[slot].1 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        if let Ok(mut file) = self.archive.by_index_seek(index) {
+            file.seek(io::SeekFrom::Start(offset))?;
+            return file.read_exact(out);
+        }
+        if self.game.files[slot].1 > MAX_INFLATED_MEMBER {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        if self.decoded[slot].is_none() {
+            let mut bytes = Vec::new();
+            self.read_into(slot, &mut bytes).map_err(io::Error::other)?;
+            self.decoded[slot] = Some(bytes);
+        }
+        let data = self.decoded[slot].as_ref().unwrap();
+        out.copy_from_slice(&data[offset as usize..offset as usize + out.len()]);
+        Ok(())
     }
 }

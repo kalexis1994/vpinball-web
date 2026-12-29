@@ -34,6 +34,10 @@ fn checks_deflated_and_stored_sets_and_rejects_ambiguous_members() {
         let data = archive(method, &["test/game", "test/image.bin"]);
         let mut rom = Firmware::open(SAMPLE, Cursor::new(data)).unwrap();
         rom.verify_all().unwrap();
+        let mut buffer = [0; 2];
+        super::memory::files::Source::read_at(&mut rom, 1, 1, &mut buffer).unwrap();
+        assert_eq!(buffer, *b"bc");
+        assert!(super::memory::files::Source::read_at(&mut rom, 1, 2, &mut buffer).is_err());
         assert!(rom.start().is_err()); // valid CRC but not executable
         for names in [
             &["game"][..],
@@ -52,6 +56,34 @@ fn inspection_skips_asset_data_but_full_audit_detects_corruption() {
     data[offset] ^= 1;
     let mut rom = Firmware::open(SAMPLE, Cursor::new(data)).unwrap();
     assert!(rom.verify_all().unwrap_err().contains("image.bin"));
+}
+
+#[test]
+fn unmap_splits_and_merges_ranges_and_file_pages_remain_read_only() {
+    let bytes = archive(CompressionMethod::Stored, &["game", "image.bin"]);
+    let mut rom = Firmware::open(SAMPLE, Cursor::new(bytes)).unwrap();
+    let mut mem = AddressSpace::new(0x8100);
+    let addr = mem.map_anonymous(12288).unwrap();
+    mem.w32(addr + 4096, 123);
+    mem.unmap(addr + 4096, 1).unwrap();
+    assert!(!mem.accessible(addr, 12288));
+    assert!(mem.accessible(addr + 8192, 4096));
+    assert_eq!(mem.map_anonymous(4096), Some(addr + 4096));
+    assert_eq!(mem.r32(addr + 4096), 0);
+    mem.unmap(addr, 12288).unwrap();
+    assert_eq!(mem.map_anonymous(12288), Some(addr));
+    mem.files.source = Some(&mut rom);
+    let base = mem.files.map(1, 3, 0, 3).unwrap();
+    assert_eq!(mem.r32(base), u32::from_le_bytes(*b"abc\0"));
+    assert_eq!(mem.r8(base + 1), b'b');
+    assert_eq!(mem.files.reads, 1);
+    mem.w8(base, 0);
+    assert_eq!(mem.fault.take(), Some(base));
+    mem.unmap(base, 3).unwrap();
+    let next = mem.files.map(0, 9, 0, 9).unwrap();
+    assert_eq!(next, base);
+    assert_eq!(mem.r8(next), b'1');
+    assert_eq!(mem.files.reads, 2);
 }
 
 #[test]

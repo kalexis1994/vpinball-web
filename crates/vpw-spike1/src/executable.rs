@@ -2,8 +2,8 @@
 use crate::memory::{AddressSpace, HEAP_LIMIT, PAGE, STACK_TOP};
 use arm32_cpu::Memory;
 
-pub(crate) struct Executable {
-    pub memory: AddressSpace,
+pub(crate) struct Executable<'a> {
+    pub memory: AddressSpace<'a>,
     pub entry: u32,
     pub stack: u32,
 }
@@ -20,7 +20,7 @@ fn half(bytes: &[u8], offset: usize) -> u16 {
     u16::from_le_bytes([bytes[offset], bytes[offset + 1]])
 }
 
-pub(crate) fn load(bytes: &[u8], folder: &str) -> Result<Executable, String> {
+pub(crate) fn load<'a>(bytes: &[u8], folder: &str) -> Result<Executable<'a>, String> {
     if bytes.len() < 52
         || !bytes.starts_with(b"\x7fELF\x01\x01\x01")
         || half(bytes, 16) != 2

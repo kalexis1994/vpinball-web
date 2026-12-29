@@ -6,7 +6,7 @@ fn main() -> Result<(), String> {
     let path = std::env::args_os()
         .nth(1)
         .map(PathBuf::from)
-        .ok_or("usage: spike1_probe <set.zip> [--verify]")?;
+        .ok_or("usage: spike1_probe <set.zip> [--verify] [--trace]")?;
     let game = path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -21,8 +21,29 @@ fn main() -> Result<(), String> {
         println!("{}: all manifest files verified", game.set);
     }
     let mut process = firmware.start()?;
+    process.trace = std::env::args_os().any(|arg| arg == "--trace");
     println!("{}: guest entry {:#010x}", game.set, process.pc());
-    let stop = process.run(10_000_000);
+    let stop = process.run(1_200_000_000);
+    let audio: Vec<_> = process.drain_audio().collect();
+    println!(
+        "{} stereo frames at {} Hz, {} nonzero",
+        audio.len(),
+        process.sample_rate_hz(),
+        audio.iter().filter(|&&frame| frame != [0; 2]).count()
+    );
+    if let vpw_spike1::Stop::UnsupportedDevice { fd, .. } = stop {
+        println!("Device {:?}", process.device_path(fd));
+    }
+    println!(
+        "{} DMD frames, {} lit dots",
+        process.dmd_frames(),
+        process.dmd().iter().filter(|&&p| p != 0).count()
+    );
+    println!(
+        "{} threads, {} file page reads",
+        process.threads_created(),
+        process.file_page_reads()
+    );
     println!(
         "{stop:?} after {} instructions and {} system calls",
         process.instructions(),

@@ -2,6 +2,8 @@
 //! See PinMAME a979b50, src/spike1 and src/wpc/spike1.c.
 #![forbid(unsafe_code)]
 
+mod clock;
+mod descriptors;
 mod executable;
 mod firmware;
 mod games;

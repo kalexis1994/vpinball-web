@@ -26,8 +26,59 @@ fn program(code: &[u32], thumb: bool) -> Vec<u8> {
     bytes
 }
 
-fn load(bytes: &[u8]) -> Process {
+fn load(bytes: &[u8]) -> Process<'static> {
     Process::load(find("GBUST_117H").unwrap(), bytes).unwrap()
+}
+
+#[test]
+fn clone_sets_child_tls_and_exit_wakes_parent_waiting_on_tid() {
+    let mut guest = load(&program(
+        &[
+            0xe59f_0040, // ldr r0,[pc,#64] (clone flags)
+            0xe24d_1040, // sub r1,sp,#64
+            0xe24d_2008, // sub r2,sp,#8 (parent tid)
+            0xe3a0_302a, // mov r3,#42 (child TLS)
+            0xe1a0_4002, // mov r4,r2 (child clear_tid)
+            0xef90_0078, // clone
+            0xe350_0000, // cmp r0,#0
+            0x0a00_0005, // beq child
+            0xe1a0_2000, // mov r2,r0 (expected tid)
+            0xe1a0_0004, // mov r0,r4 (futex address)
+            0xe3a0_1000, // mov r1,#0 (FUTEX_WAIT)
+            0xe3a0_3000, // mov r3,#0 (no timeout)
+            0xef90_00f0, // futex
+            0xef90_00f8, // exit_group with the wait result
+            0xe28f_e000, // child: add lr,pc,#0
+            0xe59f_f008, // ldr pc,[pc,#8] (get_tls)
+            0xe350_002a, // cmp r0,#42
+            0x0f90_0001, // exit on success, clearing the tid
+            0x0039_0100, // CLONE_VM|THREAD|SETTLS|PARENT_SETTID|CHILD_CLEARTID
+            0xffff_0fe0,
+        ],
+        false,
+    ));
+    assert_eq!(guest.run(100), Stop::Exit(0));
+    assert_eq!(guest.threads_created(), 2);
+    assert_eq!(guest.syscalls(), 4);
+}
+
+#[test]
+fn futex_timeout_advances_idle_cycles_without_executing_instructions() {
+    let mut guest = load(&program(
+        &[
+            0xe24d_0010, // sub r0,sp,#16 (zero word)
+            0xe28f_3004, // add r3,pc,#4 (timespec)
+            0xef90_00f0, // FUTEX_WAIT
+            0xef90_0001, // exit with the wait result
+            0,
+            1_000_000,
+        ],
+        false,
+    ));
+    assert_eq!(guest.run(400_000), Stop::Budget);
+    assert_eq!(guest.instructions(), 3);
+    assert_eq!(guest.run(10), Stop::Exit(-110));
+    assert_eq!(guest.instructions(), 4);
 }
 
 #[test]

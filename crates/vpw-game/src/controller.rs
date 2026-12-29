@@ -629,11 +629,34 @@ impl Machine {
         let which = if let Some(game) = vpw_spike1::find(set) {
             let mut firmware = vpw_spike1::Firmware::open(game, std::io::Cursor::new(zip))?;
             if !reference {
-                let program = firmware.start()?;
+                let mut program = firmware.start()?;
+                // Keep interactive loads short until the node bus can serve a ball.
+                // The local corpus probe can opt into the entire cold boot.
+                let extended = cfg!(not(target_arch = "wasm32"))
+                    && std::env::var_os("VPW_SPIKE1_PROBE").is_some();
+                let stop = program.run(if extended { 1_200_000_000 } else { 4_000_000 });
+                let reason = match stop {
+                    vpw_spike1::Stop::Budget => "startup budget reached".to_string(),
+                    vpw_spike1::Stop::UnsupportedDevice {
+                        fd, call, request, ..
+                    } => {
+                        let path = program.device_path(fd).unwrap_or("unknown device");
+                        match call {
+                            3 => format!("unsupported read of {request} bytes from {path}"),
+                            4 => format!("unsupported write of {request} bytes to {path}"),
+                            _ => format!("unsupported ioctl {request:#x} on {path}"),
+                        }
+                    }
+                    _ => format!("{stop:?}"),
+                };
                 return Err(format!(
-                    "SPIKE 1 {} loaded at {:#010x}. Rust board emulation is incomplete. Gameplay is unavailable.",
+                    "SPIKE 1 {} Rust startup: {reason} after {} instructions, {} syscalls, {} threads, {} DMD frames ({} lit dots). Gameplay is unavailable.",
                     game.set,
-                    program.pc()
+                    program.instructions(),
+                    program.syscalls(),
+                    program.threads_created(),
+                    program.dmd_frames(),
+                    program.dmd().iter().filter(|&&level| level != 0).count()
                 ));
             }
             Which::Native(game.set)

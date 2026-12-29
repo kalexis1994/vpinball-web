@@ -10,24 +10,27 @@ const STACK_SIZE: u32 = 0x0080_0000;
 const KUSER: u32 = 0xffff_0000;
 type Page = [u8; PAGE as usize];
 
-pub(crate) struct AddressSpace {
+pub(crate) mod files;
+pub(crate) struct AddressSpace<'a> {
+    pub files: files::Mappings<'a>,
     pages: Vec<Option<Box<Page>>>,
     helpers: Box<Page>,
     heap_base: u32,
     heap_end: u32,
-    mapped_end: u32,
+    free: Vec<std::ops::Range<u32>>,
     pub fault: Option<u32>,
 }
 
-impl AddressSpace {
+impl AddressSpace<'_> {
     pub fn new(image_end: u32) -> Self {
         let heap_base = image_end.next_multiple_of(PAGE);
         let mut memory = Self {
+            files: files::Mappings::default(),
             pages: vec![None; ((LOW_LIMIT + STACK_SIZE) / PAGE) as usize],
             helpers: Box::new([0; PAGE as usize]),
             heap_base,
             heap_end: heap_base,
-            mapped_end: HEAP_LIMIT,
+            free: std::iter::once(HEAP_LIMIT..LOW_LIMIT).collect(),
             fault: None,
         };
         // Linux ARM user helpers: barrier, compare-and-exchange, TLS, version.
@@ -74,18 +77,95 @@ impl AddressSpace {
     }
 
     pub fn map_anonymous(&mut self, bytes: u32) -> Option<u32> {
-        let start = self.mapped_end;
-        let end = start.checked_add(bytes.checked_next_multiple_of(PAGE)?)?;
-        if end <= start || end > LOW_LIMIT {
+        if bytes == 0 {
             return None;
         }
-        self.mapped_end = end;
+        let length = bytes.checked_next_multiple_of(PAGE)?;
+        let index = self
+            .free
+            .iter()
+            .position(|span| span.end - span.start >= length)?;
+        let start = self.free[index].start;
+        self.free[index].start += length;
+        if self.free[index].is_empty() {
+            self.free.remove(index);
+        }
         Some(start)
+    }
+
+    pub fn unmap(&mut self, base: u32, length: u32) -> Result<u32, i32> {
+        if length == 0 || !base.is_multiple_of(PAGE) {
+            return Err(-22);
+        }
+        let end = base
+            .checked_add(length)
+            .and_then(|n| n.checked_next_multiple_of(PAGE))
+            .ok_or(-22)?;
+        if base >= LOW_LIMIT {
+            return self.files.unmap(base, end);
+        }
+        if base < HEAP_LIMIT || end > LOW_LIMIT {
+            return Err(-22);
+        }
+        self.pages[(base / PAGE) as usize..(end / PAGE) as usize].fill(None);
+        let first = self.free.partition_point(|span| span.end < base);
+        let last = self.free.partition_point(|span| span.start <= end);
+        let mut merged = base..end;
+        for span in &self.free[first..last] {
+            merged.start = merged.start.min(span.start);
+            merged.end = merged.end.max(span.end);
+        }
+        self.free.splice(first..last, std::iter::once(merged));
+        Ok(0)
+    }
+
+    fn mapped(&self, first: u32, last: u32) -> bool {
+        if first < HEAP_LIMIT || last >= LOW_LIMIT {
+            return false;
+        }
+        let i = self.free.partition_point(|span| span.end <= first);
+        self.free.get(i).is_none_or(|span| span.start > last)
+    }
+
+    pub fn accessible(&self, address: u32, length: u32) -> bool {
+        if length == 0 {
+            return true;
+        }
+        let Some(end) = address.checked_add(length - 1) else {
+            return false;
+        };
+        (address >= PAGE && end < self.heap_end.next_multiple_of(PAGE))
+            || self.mapped(address, end)
+            || (address >= STACK_TOP - STACK_SIZE && end < STACK_TOP)
+    }
+
+    pub fn copy_out(&mut self, address: u32, bytes: &[u8]) -> Result<i32, i32> {
+        if !self.accessible(address, bytes.len() as u32) {
+            return Err(-14);
+        }
+        self.write(address, bytes);
+        Ok(0)
+    }
+
+    pub fn path(&mut self, address: u32) -> Result<String, i32> {
+        let mut bytes = Vec::new();
+        for offset in 0..4096 {
+            let pointer = address.wrapping_add(offset);
+            if self.index(pointer).is_none() {
+                return Err(-14);
+            }
+            let byte = self.r8(pointer);
+            if byte == 0 {
+                return String::from_utf8(bytes).map_err(|_| -2);
+            }
+            bytes.push(byte);
+        }
+        Err(-36)
     }
 
     fn index(&self, addr: u32) -> Option<usize> {
         let offset = if (PAGE..self.heap_end.next_multiple_of(PAGE)).contains(&addr)
-            || (HEAP_LIMIT..self.mapped_end).contains(&addr)
+            || self.mapped(addr, addr)
         {
             addr
         } else if (STACK_TOP - STACK_SIZE..STACK_TOP).contains(&addr) {
@@ -103,6 +183,12 @@ impl AddressSpace {
         }
         let page = if (KUSER..KUSER + PAGE).contains(&addr) {
             &self.helpers
+        } else if (LOW_LIMIT..STACK_TOP - STACK_SIZE).contains(&addr) {
+            let Some(page) = self.files.page(addr) else {
+                self.fault.get_or_insert(addr);
+                return [0; N];
+            };
+            page
         } else if let Some(i) = self.index(addr) {
             let Some(page) = &self.pages[i] else {
                 return [0; N];
@@ -133,7 +219,7 @@ impl AddressSpace {
     }
 }
 
-impl Memory for AddressSpace {
+impl Memory for AddressSpace<'_> {
     fn r8(&mut self, addr: u32) -> u8 {
         self.read::<1>(addr)[0]
     }
