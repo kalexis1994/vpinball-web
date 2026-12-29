@@ -85,6 +85,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "arm32_cpu"
+version = "0.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "587b809ff855074d6cc3314f04320e75ef038e752cf89f73dc6c8888492fadf1"
+dependencies = [
+ "log",
+]
+
+[[package]]
 name = "arrayvec"
 version = "0.7.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2078,6 +2087,7 @@ dependencies = [
  "vpw-physics",
  "vpw-render",
  "vpw-s11",
+ "vpw-spike1",
  "vpw-table",
  "vpw-vbscript",
  "vpw-wpc",
@@ -2204,6 +2214,15 @@ dependencies = [
  "vpw-m6800",
  "vpw-m6809",
  "vpw-pia6821",
+ "zip",
+]
+
+[[package]]
+name = "vpw-spike1"
+version = "0.1.0"
+dependencies = [
+ "arm32_cpu",
+ "flate2",
  "zip",
 ]
 

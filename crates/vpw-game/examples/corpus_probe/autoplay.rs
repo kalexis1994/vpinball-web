@@ -96,7 +96,11 @@ pub(super) fn play(
     } else {
         2000
     } + jitter;
-    let mut start_at = coin + 1800;
+    // PinMAME's spike1_lptest uses four coins, 600 ms apart, and starts
+    // four seconds after the first one. The cabinet script delays each pulse.
+    let spike1 = set.as_deref().is_some_and(vpw_spike1::is_spike_set);
+    let start_delay = if spike1 { 4000 } else { 1800 };
+    let mut start_at = coin + start_delay;
     let mut last_coils = 0u32;
     let mut first_pulses = [None::<u32>; 32];
     let mut first_upper_half = None;
@@ -136,7 +140,7 @@ pub(super) fn play(
             if board.segments().iter().any(|&s| s != 0) || board.dmd().0.iter().any(|&v| v != 0) {
                 display_ms = Some(t);
                 coin = coin_base(display_ms) + jitter;
-                start_at = coin + 1800;
+                start_at = coin + start_delay;
             }
         }
         if t == start_at {
@@ -165,8 +169,14 @@ pub(super) fn play(
                 *next = 0;
             }
             coin = t;
-            start_at = coin + 1800;
+            start_at = coin + start_delay;
             attempts += 1;
+        }
+        if spike1 && matches!(t.checked_sub(coin), Some(600 | 1200 | 1800)) {
+            key("Digit5", true);
+        }
+        if spike1 && matches!(t.checked_sub(coin), Some(720 | 1320 | 1920)) {
+            key("Digit5", false);
         }
         if t == coin && (!is_t2 || !progress.credit) {
             key("Digit5", true);

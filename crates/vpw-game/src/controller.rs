@@ -111,6 +111,7 @@ impl RomSource for RomDir {
 /// A System 11 has sixty-four; a Whitestar has a hundred and twenty-eight, in
 /// sixteen columns rather than eight.
 const LAMPS: usize = 128;
+const MAX_LAMPS: usize = 165; // Ghostbusters LE, including the RGB channels.
 
 /// How many display digits a table can ask about.
 ///
@@ -131,7 +132,7 @@ fn solenoid_numbers(system_11: bool) -> impl Iterator<Item = u8> {
 
 /// Whitestar expander outputs and the four upper Fliptronics coils.
 const AUX_SOLENOIDS: std::ops::RangeInclusive<u8> = 33..=36;
-const TRACKED_SOLENOIDS: usize = SOLENOIDS + 4 + 5 + 4;
+const TRACKED_SOLENOIDS: usize = SOLENOIDS + 4 + 5 + 4 + 22;
 
 /// The flipper solenoids, which come after the driver outputs.
 const FLIPPER_SOLENOIDS: std::ops::RangeInclusive<u8> = 45..=48;
@@ -202,6 +203,14 @@ enum Hardware {
 }
 
 impl Hardware {
+    fn spike1_lamps(&self) -> Option<usize> {
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        if let Self::Pinmame(b) = self {
+            return b.spike1.map(|game| game.lamps);
+        }
+        None
+    }
+
     fn run_seconds(&mut self, seconds: f64) {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
@@ -294,7 +303,7 @@ impl Hardware {
     fn lamp_level(&self, number: u8) -> f32 {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
-            Self::Pinmame(b) => u8::from(b.lamp(number)) as f32,
+            Self::Pinmame(b) => b.lamp_level(number),
             Self::Sam(b) => u8::from(b.outputs().lamp(number)) as f32,
             Self::Wpc(b) => u8::from(b.lamp_lit(number)) as f32,
             Self::S11(b) => b.board.lamps.level(number),
@@ -398,7 +407,7 @@ impl Hardware {
     fn diagnostic_up(&self) -> bool {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
-            Self::Pinmame(b) => b.switch(if b.sam { -1 } else { 7 }),
+            Self::Pinmame(b) => b.switch(b.diagnostic_switches().0),
             Self::Sam(b) => b.switches().closed(-1),
             Self::Wpc(b) => b.bus.asic.switch_closed(7),
             Self::S11(b) => b.board.diagnostic_up,
@@ -413,7 +422,7 @@ impl Hardware {
     fn diagnostic_advance(&self) -> bool {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
-            Self::Pinmame(b) => b.switch(if b.sam { 0 } else { 8 }),
+            Self::Pinmame(b) => b.switch(b.diagnostic_switches().1),
             Self::Sam(b) => b.switches().closed(0),
             Self::Wpc(b) => b.bus.asic.switch_closed(8),
             Self::S11(b) => b.board.diagnostic_advance,
@@ -438,7 +447,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(b) => {
-                b.set(if b.sam { -1 } else { 7 }, closed);
+                b.set(b.diagnostic_switches().0, closed);
             }
             Self::Sam(b) => {
                 b.set_switch(-1, closed);
@@ -461,7 +470,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(b) => {
-                b.set(if b.sam { 0 } else { 8 }, closed);
+                b.set(b.diagnostic_switches().1, closed);
             }
             Self::Sam(b) => {
                 b.set_switch(0, closed);
@@ -541,7 +550,7 @@ pub struct Machine {
     running: Cell<bool>,
     /// What the lamps and solenoids looked like when the script last asked.
     /// The difference against the board is what `ChangedLamps` reports.
-    seen_lamps: RefCell<[u8; LAMPS]>,
+    seen_lamps: RefCell<[u8; MAX_LAMPS]>,
     /// The segments each display digit had the last time the script asked. See
     /// [`Machine::changed_leds`].
     seen_segments: RefCell<[u16; SEGMENTS]>,
@@ -563,7 +572,7 @@ impl Machine {
             board: RefCell::new(Hardware::S11(Box::new(System11::new()))),
             game: RefCell::new(None),
             running: Cell::new(false),
-            seen_lamps: RefCell::new([0; LAMPS]),
+            seen_lamps: RefCell::new([0; MAX_LAMPS]),
             seen_segments: RefCell::new([0; SEGMENTS]),
             seen_solenoids: RefCell::new([0; TRACKED_SOLENOIDS]),
             seen_gi: RefCell::new(Vec::new()),
@@ -617,7 +626,20 @@ impl Machine {
         let reference = std::env::var_os("VPW_PINMAME_DLL").is_some();
         #[cfg(not(all(windows, target_arch = "x86_64")))]
         let reference = false;
-        let which = if let Some(game) = vpw_s11::games::find(set) {
+        let which = if let Some(game) = vpw_spike1::find(set) {
+            let mut firmware = vpw_spike1::Firmware::open(game, std::io::Cursor::new(zip))?;
+            if !reference {
+                let program = firmware.start()?;
+                return Err(format!(
+                    "SPIKE 1 {} loaded at {:#010x}. Rust board emulation is incomplete. Gameplay is unavailable.",
+                    game.set,
+                    program.pc()
+                ));
+            }
+            Which::Native(game.set)
+        } else if vpw_spike1::is_spike_set(set) {
+            return Err(format!("Unsupported SPIKE 1 revision '{set}'"));
+        } else if let Some(game) = vpw_s11::games::find(set) {
             Which::S11(game)
         } else if let Some(game) = vpw_ws::games::find(set) {
             Which::Whitestar(game)
@@ -653,7 +675,14 @@ impl Machine {
         // On the detection path the set name still leads the error: for an
         // unknown set with an unreadable file, "not a set this emulator
         // knows" is the answer the player can act on, and it is also true.
-        let images = match (&which, read_zip(zip)) {
+        // PinMAME consumes the original ZIP. Never expand a second copy of
+        // the multi-gigabyte SPIKE asset image in the legacy detector.
+        let decoded = if matches!(which, Which::Native(_)) && vpw_spike1::find(set).is_some() {
+            Ok(Vec::new())
+        } else {
+            read_zip(zip)
+        };
+        let images = match (&which, decoded) {
             (_, Ok(images)) => images,
             (Which::Detect, Err(_)) => {
                 return Err(format!("'{set}' is not a set this emulator knows"));
@@ -728,7 +757,7 @@ impl Machine {
         self.mechanisms.replace(mech::Mechanisms::default());
         self.running.set(true);
         self.owed.set(0.0);
-        *self.seen_lamps.borrow_mut() = [0; LAMPS];
+        *self.seen_lamps.borrow_mut() = [0; MAX_LAMPS];
         *self.seen_solenoids.borrow_mut() = [0; TRACKED_SOLENOIDS];
         *self.seen_segments.borrow_mut() = [0; SEGMENTS];
         self.seen_gi.borrow_mut().clear();
@@ -1031,7 +1060,7 @@ impl Machine {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Hardware::Pinmame(b) => std::array::from_fn(|c| {
                 (0..8).fold(0, |bits, r| {
-                    bits | (u8::from(b.lamp(if b.sam {
+                    bits | (u8::from(b.lamp(if b.sequential_lamps() {
                         c as u8 * 8 + r + 1
                     } else {
                         c as u8 * 10 + r + 11
@@ -1153,7 +1182,7 @@ impl Machine {
             // relay, latch zero of the lamp board, which drops between balls
             // and on a tilt and takes the flippers with it.
             #[cfg(all(windows, target_arch = "x86_64"))]
-            Hardware::Pinmame(b) => b.coil(if b.sam { 33 } else { 31 }),
+            Hardware::Pinmame(b) => b.coil(if b.sequential_lamps() { 33 } else { 31 }),
             Hardware::Sam(b) => b.coil(33),
             Hardware::Wpc(b) => b.bus.solenoid_fired(31),
             Hardware::Gts80(b) => b.mem.io.game_on(),
@@ -1323,8 +1352,8 @@ impl Machine {
         let gottlieb = matches!(&*board, Hardware::Gts80(_));
         let wpc = matches!(&*board, Hardware::Wpc(_));
         #[cfg(all(windows, target_arch = "x86_64"))]
-        let wpc = wpc || matches!(&*board, Hardware::Pinmame(b) if !b.sam);
-        for i in 0..LAMPS {
+        let wpc = wpc || matches!(&*board, Hardware::Pinmame(b) if !b.sequential_lamps());
+        for i in 0..board.spike1_lamps().unwrap_or(LAMPS) {
             let number = if gottlieb {
                 i as u8
             } else if wpc {
@@ -1370,12 +1399,21 @@ impl Machine {
         let board = self.board.borrow();
         let mut seen = self.seen_solenoids.borrow_mut();
         let mut rows = Vec::new();
-        for (i, number) in solenoid_numbers(matches!(&*board, Hardware::S11(_))).enumerate() {
-            // Only System 11 flashers currently have a continuous filament model.
+        let extra = (51..=72).take(if board.spike1_lamps().is_some() {
+            22
+        } else {
+            0
+        });
+        for (i, number) in solenoid_numbers(matches!(&*board, Hardware::S11(_)))
+            .chain(extra)
+            .enumerate()
+        {
             // Digital coils still need full-scale endpoints in both PWM modes.
             let now = if scaled {
                 let level = match &*board {
                     Hardware::S11(b) => b.board.solenoids.level(number),
+                    #[cfg(all(windows, target_arch = "x86_64"))]
+                    Hardware::Pinmame(b) if b.spike1.is_some() => Some(b.coil_level(number)),
                     _ => None,
                 };
                 level.map_or_else(|| u8::from(board.solenoid_fired(number)) * 255, output_byte)
@@ -1514,9 +1552,16 @@ impl Object for Controller {
     fn get(&self, name: &str, args: &[Value]) -> VbResult<Value> {
         match &*name.to_ascii_lowercase() {
             "gamename" => Ok(Value::str(self.pending.borrow().as_str())),
-            "getmech" => Ok(Value::Long(
-                self.machine.mechanisms.borrow().read(Self::number(args)?),
-            )),
+            "getmech" => {
+                let index = Self::number(args)?;
+                #[cfg(all(windows, target_arch = "x86_64"))]
+                if let Hardware::Pinmame(b) = &*self.machine.board.borrow()
+                    && b.spike1.is_some()
+                {
+                    return Ok(Value::Long(b.mechanism(index)));
+                }
+                Ok(Value::Long(self.machine.mechanisms.borrow().read(index)))
+            }
             "run" => self.run(),
             "stop" => Ok(Value::Empty),
             "pause" => Ok(Value::Bool(false)),
@@ -2084,6 +2129,16 @@ mod tests {
         let g = s11_score_groups();
         assert_eq!(g[1].digits.end, 14, "the top row is fourteen slots");
         assert!(g[0].alphanumeric && !g[3].alphanumeric);
+    }
+
+    #[test]
+    fn spike_archives_cannot_fall_back_to_expanding_every_member() {
+        let machine = Machine::new();
+        for set in ["GBUST_117H", "primus_103", "gbust_113h"] {
+            let reason = machine.load(set, b"not a ZIP", None).unwrap_err();
+            assert!(reason.contains("SPIKE 1"), "{reason}");
+            assert!(!machine.is_running());
+        }
     }
 
     #[test]

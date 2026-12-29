@@ -38,13 +38,15 @@ pub(super) struct Board {
     write: Write,
     coil: Read,
     lamp: Read,
+    mech: Read,
     gi: Read,
     elapsed: f64,
     period: f64,
     clock: Arc<Clock>,
     resume: Option<mpsc::Sender<()>>,
     frames: mpsc::Receiver<f64>,
-    pub(super) sam: bool,
+    sam: bool,
+    pub(super) spike1: Option<vpw_spike1::Game>,
     _library: Library,
     _dir: Rc<SessionDir>,
     _lock: Rc<MutexGuard<'static, ()>>,
@@ -68,7 +70,7 @@ impl Board {
         let lock = Rc::new(_lock);
         // A new WPC-S/95 set halts at Factory Settings Restored until
         // power is cycled. Only reuse the NVRAM of this isolated session.
-        if set != "twenty4_150" {
+        if set != "twenty4_150" && vpw_spike1::find(set).is_none() {
             let mut first = Self::boot(set, &path, dir.clone(), lock.clone())?;
             if is_theatre_of_magic(set) {
                 // The VPX script closes the door and the always-closed contact
@@ -109,14 +111,18 @@ impl Board {
             let write = api!("SetSwitch", Write);
             let coil = api!("GetSolenoid", Read);
             let lamp = api!("GetLamp", Read);
+            let mech = api!("GetMech", Read);
             let gi = api!("GetGI", Read);
             let run = api!("Run", unsafe extern "C" fn(*const i8) -> i32);
             let userdata = api!("SetUserData", unsafe extern "C" fn(Ptr));
             (api!("SetConfig", unsafe extern "C" fn(*const Config)))(&cfg);
             (api!("SetHandleKeyboard", unsafe extern "C" fn(i32)))(0);
             (api!("SetHandleMechanics", unsafe extern "C" fn(i32)))(i32::from(
-                is_theatre_of_magic(set),
+                is_theatre_of_magic(set) || vpw_spike1::find(set).is_some(),
             ));
+            if vpw_spike1::find(set).is_some() {
+                (api!("SetSolenoidMask", unsafe extern "C" fn(i32, u32)))(2, 2);
+            }
             userdata(Arc::as_ptr(&clock).cast_mut().cast());
             let code = run(name.as_ptr());
             if code != 0 {
@@ -132,6 +138,7 @@ impl Board {
                 write,
                 coil,
                 lamp,
+                mech,
                 gi,
                 elapsed: 0.,
                 period: 0.,
@@ -139,6 +146,7 @@ impl Board {
                 resume: Some(resume),
                 frames,
                 sam: set == "twenty4_150",
+                spike1: vpw_spike1::find(set),
                 _library: lib,
                 _dir: dir,
                 _lock,
@@ -193,7 +201,40 @@ impl Board {
     pub(super) fn switch(&self, n: i32) -> bool {
         self.valid_switch(n) && unsafe { (self.switch)(n) != 0 }
     }
+    pub(super) fn sequential_lamps(&self) -> bool {
+        self.sam || self.spike1.is_some()
+    }
+    pub(super) fn mechanism(&self, index: i32) -> i32 {
+        if !(0..8).contains(&index) {
+            return 0;
+        }
+        unsafe { (self.mech)(index) }
+    }
+    pub(super) fn lamp_level(&self, n: u8) -> f32 {
+        if self.spike1.is_some() {
+            return (unsafe { (self.lamp)(n.into()) }).clamp(0, 255) as f32 / 255.0;
+        }
+        u8::from(self.lamp(n)) as f32
+    }
+    pub(super) fn coil_level(&self, n: u8) -> f32 {
+        if self.spike1.is_some() && (1..=32).contains(&n) {
+            return (unsafe { (self.coil)(n.into()) }).clamp(0, 255) as f32 / 255.0;
+        }
+        u8::from(self.coil(n)) as f32
+    }
+    pub(super) fn diagnostic_switches(&self) -> (i32, i32) {
+        if self.spike1.is_some() {
+            (110, 111)
+        } else if self.sam {
+            (-1, 0)
+        } else {
+            (7, 8)
+        }
+    }
     fn valid_switch(&self, n: i32) -> bool {
+        if self.spike1.is_some() {
+            return matches!(n, 1..=95 | 101..=116 | 121..=131);
+        }
         if self.sam {
             (-7..=88).contains(&n)
         } else {
