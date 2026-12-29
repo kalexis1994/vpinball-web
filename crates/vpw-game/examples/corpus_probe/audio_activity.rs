@@ -50,6 +50,8 @@ pub(super) struct Activity {
     variation: f32,
     full_scale_frames: u64,
     sample_frames: u64,
+    sum: [f64; 2],
+    sum_squares: [f64; 2],
     first: Option<u32>,
     peak: [u16; 2],
     window: [u16; 2],
@@ -62,6 +64,11 @@ impl Activity {
         for i in 0..count {
             let frame = queue.get(i).copied().unwrap_or_default();
             self.sample_frames += 1;
+            for (channel, value) in frame.iter().enumerate() {
+                let sample = f64::from(*value);
+                self.sum[channel] += sample;
+                self.sum_squares[channel] += sample * sample;
+            }
             if frame.iter().any(|sample| sample.abs() >= 32767.0 / 32768.0) {
                 self.full_scale_frames += 1;
             }
@@ -108,14 +115,54 @@ impl Activity {
         self.varying >= 60
     }
 
+    /// AC RMS in signed 16-bit units. A held output must not inflate the level.
+    fn rms_pcm16(&self) -> [f64; 2] {
+        let frames = self.sample_frames.max(1) as f64;
+        std::array::from_fn(|channel| {
+            let mean = self.sum[channel] / frames;
+            let variance = self.sum_squares[channel] / frames - mean * mean;
+            variance.max(0.).sqrt() * 32768.
+        })
+    }
+
+    pub fn level_error(&self, set: &str) -> Option<&'static str> {
+        // Only apply calibrated bounds to sets measured with factory settings.
+        if !set.eq_ignore_ascii_case("apollo13") && !set.eq_ignore_ascii_case("jupk_600") {
+            return None;
+        }
+        if self.full_scale_frames != 0 {
+            return Some("DE2S gameplay audio reached full scale");
+        }
+        if self.rms_pcm16().iter().all(|level| *level < 256.) {
+            return Some("DE2S gameplay audio below -42 dBFS RMS");
+        }
+        None
+    }
+
     pub fn report(&self) -> serde_json::Value {
         json!({
             "frames":self.blocks, "active":self.active, "first":self.first,
             "varying":self.varying, "full_scale_frames":self.full_scale_frames,
             "sample_frames":self.sample_frames,
+            "ac_rms_pcm16":self.rms_pcm16(),
             "peak":self.peak, "quiet_runs":self.gaps, "trailing_quiet":self.quiet
         })
     }
+}
+
+#[test]
+fn calibrated_sets_reject_quiet_ac_hidden_by_dc_and_isolated_rail_hits() {
+    let mut monitor = Activity::default();
+    let quiet = [[0.501, -0.501], [0.499, -0.499]].repeat(AUDIO_RATE as usize);
+    monitor.observe(&quiet, quiet.len());
+    assert!(monitor.has_sustained_signal());
+    assert!(monitor.level_error("APOLLO13").is_some());
+    assert!(monitor.level_error("unmeasured").is_none());
+    let audible = [[0.25, -0.25], [-0.25, 0.25]].repeat(AUDIO_RATE as usize);
+    monitor.observe(&audible, audible.len());
+    assert!(monitor.level_error("apollo13").is_none());
+    monitor.observe(&[[0., -1.]], 1);
+    assert!(monitor.level_error("jupk_600").is_some());
 }
 
 #[test]

@@ -22,6 +22,8 @@
 //! The register address arriving inverted is just how the board wired the
 //! bus; PinMAME undoes it the same way (`~offset & 0xff`, `desound.c:361`).
 
+mod playback;
+use playback::Playback;
 use vpw_audio::bsmt2000::Bsmt2000;
 use vpw_m6809::{Bus, Cpu};
 
@@ -43,6 +45,7 @@ pub struct De2s {
     /// Resampling state for [`De2s::take_audio_at`].
     phase: f64,
     previous: f32,
+    playback: Playback,
 }
 
 struct De2sBus {
@@ -58,7 +61,7 @@ struct De2sBus {
     /// Last value written to the reset port, for its falling edge.
     last_reset: u8,
     /// Stereo samples the chip has rendered, waiting to be taken.
-    pending: Vec<(i16, i16)>,
+    pending: Vec<(i32, i32)>,
     /// How far sample production has kept up with the CPU, in cycles.
     rendered_to: u64,
 }
@@ -129,6 +132,7 @@ impl De2s {
             produced: 0,
             phase: 0.0,
             previous: 0.0,
+            playback: Playback::default(),
         };
         board.cpu.reset(&mut board.bus);
         board
@@ -150,6 +154,7 @@ impl De2s {
         self.produced = 0;
         self.phase = 0.0;
         self.previous = 0.0;
+        self.playback.reset();
     }
 
     /// A sound command from the CPU board (`soundlatch_w`). The program
@@ -194,16 +199,20 @@ impl De2s {
         if owed > 0 {
             let start = self.bus.pending.len();
             self.bus.pending.resize(start + owed, (0, 0));
-            self.bus.chip.render(&mut self.bus.pending[start..]);
+            self.bus.chip.render_wide(&mut self.bus.pending[start..]);
         }
         self.bus.rendered_to = cycle;
     }
 
-    /// The stereo samples made since last asked, at the chip's own rate.
+    /// Configure the cabinet amplifier without changing the ROM's commands.
+    pub fn set_playback_gain(&mut self, gain: f32) {
+        self.playback.set_gain(gain);
+    }
+
+    /// The raw hardware stream, with PinMAME's signed 16-bit saturation.
     pub fn take_audio(&mut self) -> Vec<(i16, i16)> {
-        let out = std::mem::take(&mut self.bus.pending);
-        self.produced += out.len() as u64;
-        out
+        self.produced += self.bus.pending.len() as u64;
+        self.bus.pending.drain(..).map(Bsmt2000::pcm16).collect()
     }
 
     pub fn pending_audio_at(&self, rate: u32) -> usize {
@@ -211,17 +220,18 @@ impl De2s {
         (remaining * f64::from(rate) / self.bus.chip.sample_rate()).ceil() as usize
     }
 
-    /// The same audio as one mono stream at `rate`, ready for a mixer.
+    /// Fold down and apply cabinet gain before any 16-bit clipping.
     pub fn take_audio_at(&mut self, rate: u32) -> Vec<f32> {
         let from = self.bus.chip.sample_rate();
-        let taken = self.take_audio();
-        if from <= 0.0 || taken.is_empty() {
+        if from <= 0.0 || self.bus.pending.is_empty() || rate == 0 {
             return Vec::new();
         }
         let step = from / f64::from(rate);
-        let mut out = Vec::with_capacity((taken.len() as f64 / step) as usize + 2);
-        for (l, r) in taken {
-            let sample = (f32::from(l) + f32::from(r)) / 2.0 / 32768.0;
+        let mut out = Vec::with_capacity(self.pending_audio_at(rate) + 1);
+        self.produced += self.bus.pending.len() as u64;
+        self.playback.set_rate(from);
+        for frame in self.bus.pending.drain(..) {
+            let sample = self.playback.process(frame);
             while self.phase < 1.0 {
                 let at = self.phase as f32;
                 out.push(self.previous + (sample - self.previous) * at);
@@ -320,6 +330,21 @@ mod tests {
             "made {} samples, wanted about {expect}",
             audio.len()
         );
+    }
+
+    #[test]
+    fn cabinet_gain_survives_reset_without_changing_raw_samples() {
+        let mut board = idle_board();
+        board.set_playback_gain(48.);
+        board.bus.pending.push((100, 100));
+        assert_eq!(board.take_audio(), [(100, 100)]);
+        board.bus.pending.push((45000, 45000));
+        let _ = board.take_audio_at(48000);
+        board.reset();
+        board.bus.pending.extend([(100, 100); 2]);
+        let output = board.take_audio_at(48000);
+        assert_eq!(output[0], 0.);
+        assert_eq!(output[3], 4800. / 32768.);
     }
 
     #[test]

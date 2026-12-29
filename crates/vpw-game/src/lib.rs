@@ -1612,8 +1612,8 @@ impl Game {
     /// Above one is a boost, and it is offered because it is needed: a table
     /// whose ROM was mastered quietly cannot be balanced against its own
     /// bumpers by turning the bumpers down — that just makes the whole
-    /// machine quiet. The mixer clamps its output, so the worst a boost can
-    /// do is flatten the loudest moments rather than wrap them into noise.
+    /// machine quiet. The stereo limiter reduces the combined gain when
+    /// a loud effect coincides with a peak from the board.
     pub const MAX_MIX_GAIN: f32 = 1.2;
 
     /// Master volume, 0 to 1.

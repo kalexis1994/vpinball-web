@@ -111,6 +111,7 @@ pub(super) fn play(
     let mut sam_at_start = None;
     let mut audio_activity = audio_activity::Activity::default();
     let mut gameplay_audio = audio_activity::Activity::default();
+    let mut mixed_full_scale_frames = 0_u64;
     let mut flipper_audio = audio_activity::Flippers::detect(&game.audio());
     let mut audio = vec![0.0; (super::AUDIO_RATE / 100 * 2) as usize];
     let mut max_balls = 0;
@@ -236,6 +237,14 @@ pub(super) fn play(
                 }
             }
             game.render_audio(&mut audio);
+            if progress.started() {
+                mixed_full_scale_frames += audio
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .filter(|frame| frame.iter().any(|sample| sample.abs() >= 1.0))
+                    .count() as u64;
+            }
             if audio.iter().any(|s| !s.is_finite()) {
                 return Err(format!("invalid audio at tick {ticks}"));
             }
@@ -347,6 +356,13 @@ pub(super) fn play(
         None
     } else if !gameplay_audio.has_sustained_signal() {
         Some("No sustained ROM audio during gameplay")
+    } else if mixed_full_scale_frames != 0 {
+        Some("Final mix reached full scale during gameplay")
+    } else if let Some(error) = set
+        .as_deref()
+        .and_then(|set| gameplay_audio.level_error(set))
+    {
+        Some(error)
     } else if flips > 1 && peaks.is_some_and(|levels| levels.iter().any(|&level| level < 0.001)) {
         Some("Missing left or right VPW flipper audio during gameplay")
     } else {
@@ -377,6 +393,7 @@ pub(super) fn play(
         "last_movement":last_movement,"recent":recent,"switch_closures_20ms":edges.as_slice(),"flips":flips,"inputs":input_log,"t2":progress.t2_report(),
         "board_activity":audio_activity.report(),
         "gameplay_board_activity":gameplay_audio.report(),
+        "mixed_full_scale_frames":mixed_full_scale_frames,
         "flipper_peaks":peaks,"audio_error":audio_error,
         "game_state":progress.report(),
         "display_ms":display_ms,"motion_ticks":motion_ticks,"first_motion":first_motion,"last_motion":last_motion,

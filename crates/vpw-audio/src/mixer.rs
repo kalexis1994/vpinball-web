@@ -88,6 +88,7 @@ impl Voice {
 /// The stream from the sound board, and everything the table is playing.
 pub struct Mixer {
     rate: u32,
+    output_limiter: crate::PeakLimiter,
     voices: Vec<Voice>,
     /// Left/right frames from the emulated sound board.
     stream: Vec<[f32; 2]>,
@@ -130,6 +131,9 @@ impl Mixer {
     pub fn new(rate: u32) -> Self {
         Self {
             rate: rate.max(1),
+            // Recover quickly after mechanical transients, independently
+            // of the slower dynamics of the cabinet sound board.
+            output_limiter: crate::PeakLimiter::new(0.98, 0.1, f64::from(rate.max(1))),
             voices: Vec::new(),
             stream: Vec::new(),
             stream_at: 0,
@@ -296,8 +300,15 @@ impl Mixer {
         }
         self.voices.retain(|v| v.at < v.frames() as f64);
 
-        for s in out.iter_mut() {
-            *s = (*s * self.master).clamp(-1.0, 1.0);
+        for frame in out.as_chunks_mut::<2>().0 {
+            let [left, right] = frame.map(|value| value * self.master);
+            let gain = self
+                .output_limiter
+                .gain_for_peak(left.abs().max(right.abs()));
+            *frame = [left * gain, right * gain];
+        }
+        if !out.len().is_multiple_of(2) {
+            out[out.len() - 1] = 0.;
         }
         self.compact();
     }
@@ -604,16 +615,33 @@ mod tests {
     }
 
     #[test]
+    fn overlapping_table_and_rom_sounds_keep_their_stereo_balance_across_buffers() {
+        let mut mixer = Mixer::new(48000);
+        let mut hit = play(mono(&[1.0]), 48000);
+        hit.pan = -1.0;
+        mixer.play(hit);
+        mixer.push_stereo_board(&[[0.75, -0.5], [0.5, 0.25]]);
+        let mut first = [0.; 2];
+        mixer.render(&mut first);
+        assert!((first[0] - 0.98).abs() < 1e-5);
+        assert!((first[1] / first[0] + 0.5 / 1.75).abs() < 1e-5);
+        let mut second = [0.; 2];
+        mixer.render(&mut second);
+        assert!((second[0] - 0.28).abs() < 0.001);
+        assert_eq!(second[0], second[1] * 2.);
+    }
+
+    #[test]
     fn the_output_does_not_clip_past_full_scale() {
         // Eight loud sounds at once is a real thing during multiball, and a
-        // sum past 1.0 wraps into a very audible crackle if it is not clamped.
+        // combined level can exceed full scale even at default volume.
         let mut m = Mixer::new(1000);
         for _ in 0..8 {
             m.play(play(mono(&[1.0; 100]), 1000));
         }
         let mut out = vec![0.0; 2 * 50];
         m.render(&mut out);
-        assert!(out.iter().all(|s| s.abs() <= 1.0));
+        assert!(out.iter().all(|s| s.abs() < 1.0));
     }
 
     #[test]

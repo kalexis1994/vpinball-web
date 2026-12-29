@@ -704,7 +704,7 @@ impl Machine {
             }
             Which::Whitestar(game) => {
                 let det = detected_from_row(game, &images)?;
-                self.load_whitestar(det, cmos)?;
+                self.load_whitestar(set, det, cmos)?;
             }
             Which::Detect => {
                 // A System 80 first, because its shape is unmistakable and the
@@ -722,7 +722,7 @@ impl Machine {
                         )
                     })?;
                     log::trace!("'{set}': read from the zip's own shape");
-                    self.load_whitestar(det, cmos)?;
+                    self.load_whitestar(set, det, cmos)?;
                 }
             }
         }
@@ -761,12 +761,10 @@ impl Machine {
 
     /// Sega and Stern's Whitestar. See [`vpw_ws`].
     ///
-    /// Simpler to build than a System 11 because there is less of it: one CPU
-    /// image and no wiring table. The display and the sound are separate boards
-    /// and neither is emulated, so their images are read from the zip and left
-    /// there.
+    /// The CPU, display and sound boards run their own firmware.
     fn load_whitestar(
         &self,
+        set: &str,
         det: vpw_ws::games::Detected<'_>,
         cmos: Option<&[u8]>,
     ) -> Result<(), String> {
@@ -799,6 +797,9 @@ impl Machine {
             }
             Some(vpw_ws::games::DetectedSound::Bsmt { u7, samples }) => {
                 machine.load_sound_bsmt(u7, samples);
+                if let Some(vpw_ws::AnySound::Bsmt(board)) = &mut machine.sound {
+                    board.set_playback_gain(vpw_ws::games::bsmt_playback_gain(set));
+                }
             }
             None => log::warn!("the sound board's images are not all here"),
         }

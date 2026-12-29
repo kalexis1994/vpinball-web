@@ -56,13 +56,12 @@ struct Voice {
 
 impl Voice {
     fn fresh() -> Self {
-        let mut reg = [0u16; REGS];
-        // Full volume both sides, as `init_voice` leaves them
-        // (`bsmt2000.c:459`): a game that never touches a volume still hears
-        // that voice.
-        reg[LEFTVOL] = 0x7fff;
-        reg[RIGHTVOL] = 0x7fff;
-        Self { reg, fraction: 0 }
+        // The DSP clears its whole register file, including the volumes
+        // (PinMAME bsmt2000.c, init_voice).
+        Self {
+            reg: [0; REGS],
+            fraction: 0,
+        }
     }
 }
 
@@ -262,14 +261,32 @@ impl Bsmt2000 {
     /// voice at full volume, the compressed voice first, then the PCM ones,
     /// then the TMS's final `SACH` — take the top sixteen bits and saturate.
     pub fn render(&mut self, out: &mut [(i16, i16)]) {
+        self.render_with(out, Self::pcm16);
+    }
+
+    /// Preserve the accumulator's headroom for a host that mixes in float.
+    /// Units are the same as the signed PCM output, before saturation.
+    pub fn render_wide(&mut self, out: &mut [(i32, i32)]) {
+        self.render_with(out, |frame| frame);
+    }
+
+    /// PinMAME's final stereo conversion for raw board output.
+    pub fn pcm16((left, right): (i32, i32)) -> (i16, i16) {
+        (
+            left.clamp(-32768, 32767) as i16,
+            right.clamp(-32768, 32767) as i16,
+        )
+    }
+
+    fn render_with<T>(&mut self, out: &mut [T], convert: fn((i32, i32)) -> T) {
         // Data East can request one sample per call. Keep scratch space on
         // the stack even when the host asks for an entire frame of audio.
         for block in out.chunks_mut(64) {
-            self.render_block(block);
+            self.render_block(block, convert);
         }
     }
 
-    fn render_block(&mut self, out: &mut [(i16, i16)]) {
+    fn render_block<T>(&mut self, out: &mut [T], convert: fn((i32, i32)) -> T) {
         let left = &mut [0i64; 64][..out.len()];
         let right = &mut [0i64; 64][..out.len()];
         let mut modulation = [0i32; 64];
@@ -330,10 +347,7 @@ impl Bsmt2000 {
         }
 
         for ((l, r), o) in left.iter().zip(right.iter()).zip(out.iter_mut()) {
-            *o = (
-                (l >> 16).clamp(-32768, 32767) as i16,
-                (r >> 16).clamp(-32768, 32767) as i16,
-            );
+            *o = convert(((l >> 16) as i32, (r >> 16) as i32));
         }
     }
 
@@ -451,6 +465,33 @@ mod tests {
         assert_eq!(c.voices[0].fraction, 0x400);
         c.render(&mut [(0, 0)]);
         assert_eq!(c.voices[0].reg[CURRPOS], 1);
+    }
+
+    #[test]
+    fn reset_clears_volumes_even_with_nonzero_sample_data() {
+        let mut chip = Bsmt2000::new(vec![64; BANK], 11);
+        chip.write(0x42, 0xffff);
+        chip.write(0x4d, 0xffff);
+        chip.write(1, 0);
+        chip.reset();
+        let mut output = [(1, 1); 8];
+        chip.render(&mut output);
+        assert_eq!(output, [(0, 0); 8]);
+    }
+
+    #[test]
+    fn wide_output_preserves_overloads_while_raw_hardware_saturates() {
+        let mut chip = Bsmt2000::new(vec![100; BANK], 11);
+        for voice in 0..2 {
+            chip.write(0x42 + voice, 0xffff);
+            chip.write(0x4d + voice, 0xffff);
+        }
+        let mut wide = [(0, 0); 1];
+        chip.render_wide(&mut wide);
+        assert_eq!(wide[0], (51199, 51199));
+        let mut raw = [(0, 0); 1];
+        chip.render(&mut raw);
+        assert_eq!(raw[0], (32767, 32767));
     }
 
     #[test]

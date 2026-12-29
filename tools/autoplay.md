@@ -185,6 +185,24 @@ This excludes a constant DC level and a single startup click.
 one channel. Divide by `sample_frames` for the fraction at full scale.
 These checks detect silent output but cannot certify loudness or fidelity.
 
+For `apollo13` and `jupk_600`, the probe also checks the AC RMS level
+after Start. The `ac_rms_pcm16` array reports each channel in signed 16-bit
+units after subtracting its mean. Both channels below 256 (about -42 dBFS)
+or any board output reaching full scale fail the factory-settings run.
+`mixed_full_scale_frames` measures frames reaching 1.0 in either channel
+after adding table effects and applying the mixer gains. This count must
+stay at zero for every completed ROM game. The final mixer limits peaks
+to 0.98 and uses the same gain on both channels, with a 100 ms detector
+half-life. This also covers loud flippers coinciding with callouts.
+
+The raw DE2S stereo API keeps PinMAME's 16-bit saturation. The player
+combines both channels before saturation, preserving headroom for a peak
+limiter at 0.89 full scale. It releases at approximately 6 dB per second.
+Apollo 13 uses a fixed 48x cabinet gain before this limiter. Its factory
+volume command `FE 2C FD` produced a peak of about 300 in the original
+DLL during a 32-second switch replay. The gain targets a peak near 0.44
+at that level while preserving the ROM controls and saved settings.
+
 Run `cargo test --release -p vpw-game --test rom_boards` with `VPW_ROMS`
 set to include the SAM coin and Start sequence without a VPX. A positive
 browser sound rate alone only confirms that the firmware writes samples.
