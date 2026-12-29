@@ -3,6 +3,7 @@ import type { RomInfo } from './types';
 const compatibleSets = new Map([
   ['tom_14hb', { set: 'tom_13', preferParent: true }],
   ['primus_103', { set: 'primus_104', preferParent: false }],
+  ['pabst_101', { set: 'pabst_102', preferParent: false }],
 ]);
 
 export function hasCompatibleSet(rom: RomInfo): boolean {

@@ -9,11 +9,13 @@ const tables = [
   ['vpw', process.env.VPW_GHOSTBUSTERS_VPW, ghostbustersRom, 'gbust_117h', 1],
   ['mod', process.env.VPW_GHOSTBUSTERS_MOD, ghostbustersRom, 'gbust_117h', 1],
   ['primus', process.env.VPW_PRIMUS_TABLE, process.env.VPW_PRIMUS_104, 'primus_104', 6],
+  ['pabst', process.env.VPW_PABST_TABLE, process.env.VPW_PABST_102, 'pabst_102', 6],
 ] as const;
 const output = resolve('../target/spike1-test', process.env.VPW_BROWSER_RUN ?? 'browser');
 test.use({ viewport: { width: 1280, height: 720 }, launchOptions: { args: ['--enable-gpu'] } });
 
 for (const [name, table, rom, expectedSet, troughCoil] of tables) {
+  const hasReels = name === 'primus' || name === 'pabst';
   test('SPIKE 1 browser performance ' + name, async ({page, browser}) => {
     test.skip(!rom || !table, 'Set the local SPIKE 1 table and ROM paths.');
     test.setTimeout(300_000);
@@ -58,7 +60,7 @@ for (const [name, table, rom, expectedSet, troughCoil] of tables) {
         ['ShownCredits', 'ShownBall', 'ShownScore', 'ShownGameOver'].map(key => host.call<number>('scriptNumber', [key])),
       ) : undefined;
       return { wallMs: performance.now(), simMs: dump.tableTimeMs, host: host.kind, reels, ...loop };
-    }, name === 'primus');
+    }, hasReels);
     await expect.poll(read, { timeout: 100_000 }).toBeTruthy();
     const loadMs = Date.now() - launch;
     await page.evaluate(async fixed => {
@@ -77,12 +79,23 @@ for (const [name, table, rom, expectedSet, troughCoil] of tables) {
         await page.waitForTimeout(Math.min(500, deadline - frame.simMs));
       }
     };
-    await waitForTime(10000);
-    for (let i = 0; i < 4; ++i) {
-      await page.keyboard.press('5', {delay: 140});
-      await page.waitForTimeout(460);
-    }
-    await waitForTime(14000);
+    const insertCredit = async (atMs: number) => {
+      await waitForTime(atMs);
+      for (let i = 0; i < 4; ++i) {
+        await page.keyboard.press('5', {delay: 140});
+        await page.waitForTimeout(460);
+      }
+      await waitForTime(atMs + 4000);
+      if (!hasReels) return;
+      // The cabinet script delays each coin switch by 750 ms. Confirm
+      // that the credit reel has actually advanced before pressing Start.
+      const credited = () => (samples.at(-1)?.reels?.[0] ?? 0) > 0;
+      while (!credited() && samples.at(-1)!.simMs < atMs + 8000 && !errors.length) {
+        await waitForTime(samples.at(-1)!.simMs + 250);
+      }
+      expect(credited(), 'credit on the reel before Start').toBe(true);
+    };
+    await insertCredit(10000);
     await page.keyboard.press('1', {delay: 350});
     await waitForTime(16000);
     for (let i = 0; i < 10; ++i) {
@@ -128,22 +141,26 @@ for (const [name, table, rom, expectedSet, troughCoil] of tables) {
     expect(telemetry.samples.balls.some((balls: number[][], index: number) =>
       telemetry.samples.t[index] > serve.t &&
       balls.some(([, y, , vx, vy]) => y < 1000 && Math.hypot(vx, vy) > 3))).toBe(true);
-    if (name !== 'primus') return;
-    expect(samples.some(s => s.reels && s.reels[0] > 0)).toBe(true);
+    if (!hasReels) return;
+    for (const coil of [1, 2, 3, 4]) {
+      expect(telemetry.events.some((event: {kind: string; n: number; on: boolean; t: number}) =>
+        event.t > serve.t && event.kind === 'solenoid' && event.n === coil && event.on),
+      'flipper coil ' + coil).toBe(true);
+    }
     expect(samples.some(s => s.simMs > serve.t && s.reels?.[1] === 1)).toBe(true);
     if (process.env.VPW_FULL_GAME !== '1') return;
 
     // The backbox lamps are driven by the board. Wait for Game Over after
     // actual ball changes, rather than assuming the factory ball count.
     const history = samples.filter(s => s.simMs > serve.t).map(s => ({ ms: s.simMs, reels: s.reels! }));
-    const balls = new Set(history.map(s => s.reels[1]).filter(n => n > 0));
+    const balls = new Set(history.filter(s => s.reels[3] === 0).map(s => s.reels[1]).filter(n => n > 0));
     for (let turn = 0; turn < 110 && !errors.length; turn++) {
       const frame = await read();
       if (!frame?.reels) throw new Error('Lost the SPIKE 1 board or backbox');
       const [, ball, score, gameOver] = frame.reels;
       history.push({ ms: frame.simMs, reels: frame.reels });
       writeFileSync(resolve(output, name + '-game.json'), JSON.stringify(history));
-      if (ball > 0 && !balls.has(ball)) {
+      if (gameOver === 0 && ball > 0 && !balls.has(ball)) {
         balls.add(ball);
         console.log('Ball', ball, 'score', score);
       }
@@ -154,29 +171,36 @@ for (const [name, table, rom, expectedSet, troughCoil] of tables) {
     await page.screenshot({ path: resolve(output, name + '-end.png') });
     expect(errors).toEqual([]);
     expect([...balls].slice(0, 3)).toEqual([1, 2, 3]);
-    expect(history.some(s => s.reels[2] > 0)).toBe(true);
+    expect(history.some(s => s.reels[3] === 0 && s.reels[2] > 0)).toBe(true);
     expect(history.at(-1)?.reels[3]).toBe(1);
+    console.log('Game Over', history.at(-1));
     // Let the attract sequence render again before asking for another game.
     // Starting immediately skips the logo animation and its decompression.
     const idleUntil = history.at(-1)!.ms + 25000;
-    await waitForTime(idleUntil);
-    for (let coin = 0; coin < 4; coin++) {
-      await page.keyboard.press('5', { delay: 140 });
-      await page.waitForTimeout(460);
-    }
-    await waitForTime(idleUntil + 4000);
+    await insertCredit(idleUntil);
+    const startMs = samples.at(-1)!.simMs;
     await page.keyboard.press('1', { delay: 350 });
-    await waitForTime(idleUntil + 7500);
-    const restart = samples.at(-1)!;
-    expect(restart.reels?.[1]).toBe(1);
-    expect(restart.reels?.[3]).toBe(0);
+    // The reels must return to zero before a new game. Wait for the
+    // ball-in-play lamp instead of guessing the duration of the reset.
+    const ready = () => samples.at(-1)!.reels?.[1] === 1 && samples.at(-1)!.reels?.[3] === 0;
+    while (!ready() && samples.at(-1)!.simMs < startMs + 12000 && !errors.length) {
+      await waitForTime(samples.at(-1)!.simMs + 250);
+    }
+    await waitForTime(samples.at(-1)!.simMs + 1000);
     const restartEvents = await page.evaluate(async () => {
       const host = await (await import('/src/lib/host.ts')).getHost();
-      return JSON.parse(await host.call('telemetryDump', [6, 'restart'])).events;
+      return JSON.parse(await host.call('telemetryDump', [20, 'restart'])).events;
     });
-    expect(restartEvents.some((event: {kind: string; n: number; on: boolean}) =>
-      event.kind === 'solenoid' && event.n === troughCoil && event.on)).toBe(true);
-    expect(errors).toEqual([]);
+    const restart = samples.filter(s => s.simMs >= idleUntil).map(s => ({ ms: s.simMs, reels: s.reels }));
+    writeFileSync(resolve(output, name + '-restart.json'), JSON.stringify({ startMs, restart, restartEvents, errors }));
     await page.screenshot({ path: resolve(output, name + '-restart.png') });
+    expect(errors).toEqual([]);
+    expect(ready(), 'first ball lit and Game Over off after restart').toBe(true);
+    const eject = restartEvents.find((event: {kind: string; n: number; on: boolean; t: number}) =>
+      event.t >= startMs && event.kind === 'solenoid' && event.n === troughCoil && event.on);
+    expect(eject, 'second game requested a trough eject').toBeDefined();
+    expect(restartEvents.some((event: {kind: string; n: number; closed: boolean; t: number}) =>
+      event.t >= eject.t && event.kind === 'switch' && event.n === 17 && !event.closed),
+    'ball left the trough in the second game').toBe(true);
   });
 }

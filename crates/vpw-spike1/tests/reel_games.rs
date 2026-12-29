@@ -5,9 +5,19 @@ use vpw_spike1::{Firmware, Stop, find};
 #[test]
 #[ignore = "set VPW_PRIMUS_104 to the complete local firmware ZIP"]
 fn primus_104_accepts_coins_and_serves_the_trough_ball() {
-    let path = std::env::var_os("VPW_PRIMUS_104").expect("VPW_PRIMUS_104");
+    check_single_ball_game("primus_104", "VPW_PRIMUS_104");
+}
+
+#[test]
+#[ignore = "set VPW_PABST_102 to the complete local firmware ZIP"]
+fn pabst_102_accepts_coins_and_serves_the_trough_ball() {
+    check_single_ball_game("pabst_102", "VPW_PABST_102");
+}
+
+fn check_single_ball_game(set: &str, variable: &str) {
+    let path = std::env::var_os(variable).expect(variable);
     let firmware = Firmware::open(
-        find("primus_104").unwrap(),
+        find(set).unwrap(),
         BufReader::new(File::open(path).unwrap()),
     )
     .unwrap();
@@ -16,7 +26,7 @@ fn primus_104_accepts_coins_and_serves_the_trough_ball() {
     let mut credit = false;
     let mut serve = false;
     let mut first_ball_lit = false;
-    let mut audible = false;
+    let mut audible_after_serve = false;
     for ms in (0..20000).step_by(10) {
         match ms {
             10000 | 10600 | 11200 | 11800 => assert!(board.set_switch(53, true)),
@@ -34,15 +44,18 @@ fn primus_104_accepts_coins_and_serves_the_trough_ball() {
             assert!(board.set_switch(17, false));
         }
         first_ball_lit |= serve && board.lamp_level(54) > 0;
-        audible |= board.drain_audio().any(|frame| frame != [0; 2]);
+        for frame in board.drain_audio() {
+            audible_after_serve |= serve && frame != [0; 2];
+        }
     }
     let stats = board.bus_stats();
+    assert_eq!(board.node_addresses().len(), 7);
     for node in board.node_addresses() {
         assert_eq!(stats.versions.get(node), Some(&[0, 65, 0]));
     }
     assert!(credit, "credit reel did not advance");
     assert!(serve, "no trough pulse after Start");
     assert!(first_ball_lit, "ball one lamp stayed dark");
-    assert!(audible, "silent board");
+    assert!(audible_after_serve, "silent board after trough eject");
     assert_eq!(stats.rejected, 0);
 }

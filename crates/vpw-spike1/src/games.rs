@@ -18,6 +18,18 @@ pub fn find(set: &str) -> Option<Game> {
         .find(|game| game.set.eq_ignore_ascii_case(set))
 }
 
+impl Game {
+    /// PinMAME documents identical switch, coil and LED tables for these
+    /// revisions. Use the parent only when the requested archive is absent.
+    pub fn compatible_parent(self) -> Option<&'static str> {
+        match self.set {
+            "pabst_101" => Some("pabst_102"),
+            "primus_103" => Some("primus_104"),
+            _ => None,
+        }
+    }
+}
+
 /// Keep other SPIKE revisions away from the legacy ROM detector. It expands
 /// the entire archive, which can exceed the browser's memory budget.
 pub fn is_spike_set(set: &str) -> bool {
@@ -35,6 +47,41 @@ pub fn is_spike_set(set: &str) -> bool {
 }
 
 const GAMES: &[Game] = &[
+    Game {
+        set: "pabst_102",
+        folder: "can_crusher",
+        lamps: 76,
+        files: &[
+            ("game", 3264289, 0x585a_5aa6),
+            ("image.bin", 1577810560, 0x8f78_9f02),
+            ("coil4node-LPC1112_101-0_65_0.hex", 34692, 0x9c38_3348),
+            ("coil4node-LPC1112_201-0_65_0.hex", 34692, 0x7163_c0ca),
+            ("coil4node-LPC1313-0_65_0.hex", 60661, 0x1272_e04c),
+            ("lcdnode-LPC1113_302-0_65_0.hex", 46228, 0xcd35_475a),
+            ("node4-LPC1124_303-0_65_0.hex", 40460, 0x21ee_aef9),
+            ("pinnode-LPC1112_101-0_65_0.hex", 34692, 0x26eb_d38b),
+            ("pinnode-LPC1112_201-0_65_0.hex", 34692, 0xd448_0ab6),
+            ("pinnode-LPC1313-0_65_0.hex", 63545, 0x8a61_f24d),
+            ("ws2812node-LPC1313-0_65_0.hex", 31808, 0x766a_fd83),
+        ],
+    },
+    Game {
+        set: "pabst_101",
+        folder: "can_crusher",
+        lamps: 76,
+        files: &[
+            ("game", 4268769, 0x0a11_4c42),
+            ("image.bin", 965726916, 0x424b_b457),
+            ("coil4node-LPC1112_101-0_28_0.hex", 33927, 0x29d4_8577),
+            ("coil4node-LPC1112_201-0_28_0.hex", 33927, 0x19aa_c926),
+            ("coil4node-LPC1313-0_28_0.hex", 49722, 0xe019_995b),
+            ("lcdnode-LPC1113_302-0_28_0.hex", 46212, 0xd139_cac7),
+            ("pinnode-LPC1112_101-0_28_0.hex", 32540, 0x83ca_12dc),
+            ("pinnode-LPC1112_201-0_28_0.hex", 32614, 0xcee9_2fdc),
+            ("pinnode-LPC1313-0_28_0.hex", 51289, 0x18c1_7d1d),
+            ("ws2812node-LPC1313-0_28_0.hex", 21904, 0x921d_c0f7),
+        ],
+    },
     Game {
         set: "primus_104",
         folder: "primus",

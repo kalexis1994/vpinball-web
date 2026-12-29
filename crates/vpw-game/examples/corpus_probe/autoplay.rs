@@ -100,7 +100,7 @@ pub(super) fn play(
     // four seconds after the first one. The cabinet script delays each pulse.
     let spike1 = set.as_deref().is_some_and(vpw_spike1::is_spike_set);
     let trough_coil_mask = match set.as_deref() {
-        Some("primus_103" | "primus_104") => 1 << 5,
+        Some("primus_103" | "primus_104" | "pabst_101" | "pabst_102") => 1 << 5,
         Some("gbust_117h") => 1,
         _ => 0,
     };

@@ -1594,9 +1594,7 @@ impl Controller {
         if set.is_empty() {
             return Err(VbError::new(5, "the game name was never set"));
         }
-        // Primus 1.04 keeps 1.03's switch, driver and lamp numbering. Only
-        // fall back when the exact set is absent, never on validation failure.
-        let fallback = set.eq_ignore_ascii_case("primus_103").then_some("primus_104");
+        let fallback = vpw_spike1::find(&set).and_then(vpw_spike1::Game::compatible_parent);
         let mut resolved = None;
         for candidate in std::iter::once(set.as_str()).chain(fallback) {
             if let Some(game) = vpw_spike1::find(candidate)
@@ -2255,7 +2253,14 @@ mod tests {
     #[test]
     fn spike_archives_cannot_fall_back_to_expanding_every_member() {
         let machine = Machine::new();
-        for set in ["GBUST_117H", "primus_103", "primus_104", "gbust_113h"] {
+        for set in [
+            "GBUST_117H",
+            "primus_103",
+            "primus_104",
+            "gbust_113h",
+            "pabst_101",
+            "pabst_102",
+        ] {
             let reason = machine.load(set, b"not a ZIP", None).unwrap_err();
             assert!(reason.contains("SPIKE 1"), "{reason}");
             assert!(!machine.is_running());

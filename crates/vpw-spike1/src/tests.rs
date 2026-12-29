@@ -3,6 +3,19 @@ use arm32_cpu::Memory;
 use std::io::{Cursor, Write};
 use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
+#[test]
+fn only_equivalent_revisions_can_supply_a_missing_reel_game() {
+    for (requested, parent) in [("PABST_101", "pabst_102"), ("primus_103", "primus_104")] {
+        let game = find(requested).unwrap();
+        assert_eq!(game.compatible_parent(), Some(parent));
+        let replacement = find(parent).unwrap();
+        assert_eq!(replacement.folder, game.folder);
+        assert_eq!(replacement.lamps, game.lamps);
+        assert_eq!(replacement.compatible_parent(), None);
+    }
+    assert_eq!(find("gbust_117h").unwrap().compatible_parent(), None);
+}
+
 const SAMPLE: Game = Game {
     set: "test_100",
     folder: "test",
