@@ -48,6 +48,8 @@ pub mod io;
 pub mod levels;
 mod sound;
 mod sound_cs;
+mod sound_overlay;
+mod speech;
 mod xs_playback;
 
 pub use board::{
@@ -60,6 +62,8 @@ pub use display::{
 pub use io::{LampMatrix, Solenoids, SwitchMatrix, matrix_position, switches};
 pub use sound::{SOUND_CPU_CLOCK_HZ, SoundBoard, SoundBus};
 pub use sound_cs::{CS_CPU_CLOCK_HZ, CsSoundBoard, CsSoundBus, YM_CLOCK_HZ, YM_SAMPLE_RATE};
+pub use sound_overlay::SOUND_OVERLAY_OUTPUTS;
+pub use speech::SpeechDecoder;
 
 pub use vpw_audio::{DcBlocker, SampleClock};
 pub use vpw_m6800::{Bus, Cpu};
@@ -280,12 +284,20 @@ impl System11 {
         levels::weighted(&sources[..n])
     }
 
-    /// Select the measured mixer for this ROM without changing the individual boards.
+    /// Select the cabinet mixer and speech chips after loading the sound ROMs.
     pub fn configure_cabinet_playback(&mut self, game: &games::Game) {
         self.xs_playback = match game.set {
-            "esha_la3" | "taxi_l4" => Some(xs_playback::XsPlayback::new(self.audio_rate)),
+            "esha_la3" | "taxi_l4" | "f14_l1" | "whirl_l3" | "pb_l5" => {
+                Some(xs_playback::XsPlayback::new(self.audio_rate))
+            }
             _ => None,
         };
+        if let Some(xs) = &mut self.sound {
+            xs.bus.cvsd = SpeechDecoder::for_cabinet(self.xs_playback.is_some());
+        }
+        if let Some(cs) = &mut self.sound_cs {
+            cs.bus.cvsd = SpeechDecoder::for_cabinet(self.xs_playback.is_some());
+        }
     }
 
     /// Changes the sample rate of the output audio.
@@ -340,6 +352,9 @@ impl System11 {
             sound.reset();
         }
         self.board.de2s_command = None;
+        if let Some(overlay) = &mut self.board.solenoids.overlay {
+            *overlay = Default::default();
+        }
         if let Some(sound) = &mut self.de2s {
             sound.reset();
         }
@@ -536,7 +551,7 @@ impl System11 {
         self.board.lamps.is_lit(number)
     }
 
-    /// Whether a solenoid (1-16) fired during the last sweep.
+    /// Whether a driver, auxiliary output or flipper fired during the last sweep.
     pub fn solenoid_fired(&self, number: u8) -> bool {
         self.board.solenoids.did_fire(number)
     }
@@ -595,6 +610,16 @@ impl System11 {
         let cs_latch = self.board.pias[pia::WIDGET].port_b_output();
         let cs_handshake = self.board.pias[pia::WIDGET].cb2_output();
         let cs_pulse = self.board.pias[pia::WIDGET].take_cb2_pulse();
+        let forward_strobe = match &mut self.board.solenoids.overlay {
+            Some(overlay) => overlay.route_strobe(
+                cs_latch,
+                cs_handshake,
+                cs_pulse,
+                self.board.pias[pia::WIDGET].cb2_is_output(),
+                self.cycle,
+            ),
+            None => true,
+        };
 
         if let Some(sound) = &mut self.sound {
             sound.bus.set_sound_latch(xs_latch);
@@ -607,10 +632,12 @@ impl System11 {
             sound.bus.set_sound_latch(cs_latch);
             // A CB2 pulse lasts one E cycle. By the end of the CPU instruction
             // the pin is high again, so forward its falling edge explicitly.
-            if cs_pulse {
-                sound.bus.set_handshake(false);
+            if forward_strobe {
+                if cs_pulse {
+                    sound.bus.set_handshake(false);
+                }
+                sound.bus.set_handshake(cs_handshake);
             }
-            sound.bus.set_handshake(cs_handshake);
             // The CS runs at twice the clock, so its target is twice as far.
             sound.run_until(target * 2);
         }

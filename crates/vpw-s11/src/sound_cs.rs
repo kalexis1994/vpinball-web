@@ -36,8 +36,9 @@
 //! And the PIA's two interrupt lines do not go together: the A side goes to the
 //! 6809's **FIRQ** and the B side to the **NMI**.
 
+use crate::SpeechDecoder;
 use crate::levels;
-use vpw_audio::{Cvsd, Dac, Ym2151};
+use vpw_audio::{Dac, Ym2151};
 use vpw_m6809::{Bus, Cpu};
 use vpw_pia6821::Pia;
 
@@ -63,7 +64,7 @@ pub struct CsSoundBus {
 
     pub pia: Pia,
     pub dac: Dac,
-    pub cvsd: Cvsd,
+    pub cvsd: SpeechDecoder,
     pub ym: Ym2151,
 
     /// Bit the CVSD is waiting for, set by the write to `$6000`.
@@ -95,7 +96,7 @@ impl CsSoundBus {
             window: 0,
             pia: Pia::new(),
             dac: Dac::new(),
-            cvsd: Cvsd::new(),
+            cvsd: SpeechDecoder::for_cabinet(false),
             ym: Ym2151::new(YM_CLOCK_HZ, YM_SAMPLE_RATE),
             cvsd_bit: false,
             cvsd_clock: false,
@@ -311,6 +312,8 @@ impl CsSoundBoard {
         self.bus.pia.reset();
         self.bus.dac.reset();
         self.bus.cvsd.reset();
+        self.bus.cvsd_clock = false;
+        self.bus.cvsd_bit = false;
         self.bus.ym.reset();
         self.bus.cvsd_bits = 0;
         self.bus.dac_writes = 0;

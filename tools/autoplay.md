@@ -188,8 +188,9 @@ These checks detect silent output but cannot certify loudness or fidelity.
 The `ac_rms_pcm16` array reports each channel in signed 16-bit units after
 subtracting its mean. At factory settings the minimum gameplay AC RMS is
 256 for `apollo13` and `jupk_600`, 768 for `monopoly`, `afm_113b`,
-`tom_13`, `mm_109b`, `lotr` and `sprk_103`, and 1024 for `esha_la3`,
-`taxi_l4` and `simpprty`. These sets fail if both channels
+`tom_13`, `mm_109b`, `lotr` and `sprk_103`, 1024 for `esha_la3`,
+`taxi_l4` and `simpprty`, 1600 for `pb_l5` and `whirl_l3`, and 3000
+for `f14_l1`. These sets fail if both channels
 fall below their threshold or either channel reaches full scale after Start.
 `mixed_full_scale_frames` measures frames reaching 1.0 in either channel
 after adding table effects and applying the mixer gains. This count must
@@ -237,12 +238,30 @@ NVRAM and restart it before replaying the switches. A single cold boot can
 leave the game at the factory settings prompt. Compare AC RMS after
 subtracting the mean, as a held DAC level can dominate the raw RMS.
 
-With PinMAME `a979b50`, the seed 1 replay window from seconds 24 to 45
-measured 1669 for Earthshaker and 2121 for Taxi. The Rust cabinet path
-measured 1719 and 2118. It applies the original percentage sends, including
-both FM channels, and a 10 Hz high-pass on the unsigned DAC signals. Only
-the two tested XS revisions use this path. The Simpsons Pinball Party
-measured 728 in PinMAME and 731 in Rust before its 2.5x player gain.
+For the five XS sets, use the switch events from the current run. Changes
+to the relay or auxiliary drivers can change the ball trajectory. Replay
+switches 1 through 64 at 60 Hz in libpinmame and measure the 48 kHz mono
+output. The seed 1 window from seconds 24 to 45 gave these AC RMS values
+in PCM16 units before table effects.
+
+| Table | PinMAME `a979b50` | Rust | PinMAME full-scale samples |
+| --- | ---: | ---: | ---: |
+| Earthshaker | 1669 | 1709 | 0 |
+| Taxi | 2121 | 2172 | 0 |
+| F-14 Tomcat, Prueba PHPR 10.9 | 10702 | 7766 | 7373 |
+| F-14 Tomcat, v1.0 | 8802 | 7185 | 5654 |
+| F-14 Tomcat, VPW Mod v1.0 | 10193 | 8475 | 3911 |
+| Whirlwind | 5402 | 5313 | 43 |
+| Pin-Bot | 3128 | 3112 | 0 |
+
+The XS path applies the original percentage sends, including both FM
+channels, a 10 Hz high-pass on the unsigned DAC signals and integer
+HC55536 speech decoding. The player retains its 0.89 peak ceiling, which
+lowers RMS on loud passages in F-14. These windows compare levels only.
+Speech resampling and switch timing differ between the two emulators.
+
+The Simpsons Pinball Party measured 728 in PinMAME and 731 in Rust before
+its 2.5x player gain.
 
 Run `cargo test --release -p vpw-game --test rom_boards` with `VPW_ROMS`
 set to include the SAM coin and Start sequence without a VPX. A positive

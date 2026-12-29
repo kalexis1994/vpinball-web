@@ -320,6 +320,7 @@ impl Board {
     /// Install the game's relay and return contact before the ROM boots.
     pub fn configure_wiring(&mut self, wiring: crate::games::Wiring, data_east: bool) {
         self.data_east = data_east;
+        self.solenoids.overlay = wiring.sound_overlay.then(Default::default);
         if let Some(mux) = wiring.mux {
             self.solenoids.set_mux(mux);
         }

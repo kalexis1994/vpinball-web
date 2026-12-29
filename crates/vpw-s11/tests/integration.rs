@@ -91,9 +91,15 @@ fn the_three_cpus_run_at_their_own_clock() {
 
 #[test]
 fn xs_cabinet_mixes_each_dac_at_25_percent_then_rejects_held_levels() {
-    for set in ["ESHA_LA3", "taxi_l4"] {
+    for set in ["ESHA_LA3", "taxi_l4", "f14_l1", "whirl_l3", "pb_l5"] {
         let mut machine = complete_machine();
         machine.configure_cabinet_playback(&vpw_s11::games::find(set).unwrap());
+        for decoder in [
+            &machine.sound.as_ref().unwrap().bus.cvsd,
+            &machine.sound_cs.as_ref().unwrap().bus.cvsd,
+        ] {
+            assert!(matches!(decoder, vpw_s11::SpeechDecoder::Hc55536(_)));
+        }
         for rate in [48000, 44100] {
             machine.set_audio_rate(rate);
             machine.reset();
@@ -114,6 +120,52 @@ fn xs_cabinet_mixes_each_dac_at_25_percent_then_rejects_held_levels() {
             assert!((machine.drain_audio()[0] - 2. * expected).abs() < 1e-6);
         }
     }
+}
+
+#[test]
+fn whirlwind_only_interrupts_the_cs_board_for_sound_commands() {
+    let mut machine = complete_machine();
+    machine
+        .board
+        .configure_wiring(vpw_s11::games::wiring("whirl_l3"), false);
+    machine.reset();
+    prepare_port(&mut machine, pia::WIDGET, true);
+    let widget = PIA_BASES[pia::WIDGET];
+    machine.board.write(widget + 3, 0x2c); // Pulse CB2 on writes.
+    machine.step();
+    let receiver = &mut machine.sound_cs.as_mut().unwrap().bus.pia;
+    receiver.write(3, 0x05); // Interrupt on falling CB1.
+    receiver.set_cb1(true);
+    receiver.read(2);
+
+    for command in [0x1e, 0x0d, 0x1f, 0x20] {
+        machine.board.write(widget + 2, command);
+        machine.step();
+        let receiver = &mut machine.sound_cs.as_mut().unwrap().bus.pia;
+        assert_eq!(receiver.irq_b(), command == 0x20);
+        assert_eq!(receiver.read(2), command);
+    }
+    machine.board.refresh_outputs();
+    for number in 37..=41 {
+        assert_eq!(
+            machine.solenoid_fired(number),
+            matches!(number, 37 | 38 | 41)
+        );
+    }
+    machine.board.refresh_outputs();
+    assert!(!(37..=41).any(|number| machine.solenoid_fired(number)));
+}
+
+#[test]
+fn pinbot_maps_the_relay_special_switches_and_knocker() {
+    let wiring = vpw_s11::games::wiring("pb_l5");
+    assert_eq!(wiring.mux, Some(14));
+    assert_eq!(wiring.special_switches, [53, 0, 48, 54, 55, 52]);
+    assert_eq!(wiring.flipper_buttons, (10, 11));
+    assert!(!wiring.sound_overlay);
+    let bulbs = vpw_s11::games::bulb_outputs("pb_l5");
+    assert!(!bulbs.iter().any(|&(number, _)| number == 25));
+    assert!(bulbs.iter().any(|&(number, _)| number == 26));
 }
 
 #[test]

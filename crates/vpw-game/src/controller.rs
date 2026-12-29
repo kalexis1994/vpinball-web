@@ -121,20 +121,17 @@ const SEGMENTS: usize = 64;
 
 /// Every solenoid number a script is told about, in order.
 ///
-/// The thirty-two real driver outputs, and then the four flipper ones the
-/// hardware raises from the cabinet buttons without the CPU ever seeing them
-/// ([`vpw_s11::io::FIRST_FLIPPER`]). There is nothing between 33 and 44 on this
-/// machine, so the run is not contiguous and the position in this sequence —
-/// not the number — is what indexes the record of what the script has seen.
-fn solenoid_numbers() -> impl Iterator<Item = u8> {
+/// Keep the optional System 11 overlay separate from other board mappings.
+fn solenoid_numbers(system_11: bool) -> impl Iterator<Item = u8> {
     (1..=SOLENOIDS as u8)
         .chain(AUX_SOLENOIDS)
+        .chain(vpw_s11::SOUND_OVERLAY_OUTPUTS.filter(move |_| system_11))
         .chain(FLIPPER_SOLENOIDS)
 }
 
 /// Whitestar expander outputs and the four upper Fliptronics coils.
 const AUX_SOLENOIDS: std::ops::RangeInclusive<u8> = 33..=36;
-const TRACKED_SOLENOIDS: usize = SOLENOIDS + 4 + 4;
+const TRACKED_SOLENOIDS: usize = SOLENOIDS + 4 + 5 + 4;
 
 /// The flipper solenoids, which come after the driver outputs.
 const FLIPPER_SOLENOIDS: std::ops::RangeInclusive<u8> = 45..=48;
@@ -1373,7 +1370,7 @@ impl Machine {
         let board = self.board.borrow();
         let mut seen = self.seen_solenoids.borrow_mut();
         let mut rows = Vec::new();
-        for (i, number) in solenoid_numbers().enumerate() {
+        for (i, number) in solenoid_numbers(matches!(&*board, Hardware::S11(_))).enumerate() {
             // Only System 11 flashers currently have a continuous filament model.
             // Digital coils still need full-scale endpoints in both PWM modes.
             let now = if scaled {

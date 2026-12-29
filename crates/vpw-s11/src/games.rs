@@ -111,6 +111,25 @@ pub fn bulb_outputs(set: &str) -> &'static [(u8, Drive)] {
     }
     match set.split('_').next() {
         Some("diner") => return flash_bank!(FLASH; (9, FLASH), (10, GI), (11, FLASH)),
+        // Pin-Bot uses 25 for the knocker. Only 26 through 32 are flashers.
+        Some("pb") => {
+            return &[
+                (9, FLASH),
+                (10, GI),
+                (11, GI),
+                (15, FLASH),
+                (16, FLASH),
+                (18, FLASH),
+                (19, FLASH),
+                (26, FLASH),
+                (27, FLASH),
+                (28, FLASH),
+                (29, FLASH),
+                (30, FLASH),
+                (31, FLASH),
+                (32, FLASH),
+            ];
+        }
         Some("whirl") => return flash_bank!(FLASH; (11, GI), (16, GI)),
         Some("taxi") => return flash_bank!(FLASH; (10, GI), (11, GI), (15, FLASH), (16, FLASH)),
         Some("esha") => {
@@ -165,7 +184,16 @@ pub fn wiring(set: &str) -> Wiring {
             return Wiring {
                 mux: Some(12),
                 mux_switch_2: true,
+                sound_overlay: set.starts_with("whirl_"),
                 flipper_buttons: (58, 57),
+                ..Wiring::default()
+            };
+        }
+        Some("pb") => {
+            return Wiring {
+                mux: Some(14),
+                special_switches: [53, 0, 48, 54, 55, 52],
+                flipper_buttons: (10, 11),
                 ..Wiring::default()
             };
         }
@@ -184,6 +212,7 @@ pub fn wiring(set: &str) -> Wiring {
             mux_switch_2: false,
             special_switches: [57, 58, 0, 28, 0, 0],
             flipper_buttons: (63, 15),
+            ..Wiring::default()
         };
     }
     Wiring::default()
@@ -193,6 +222,8 @@ pub fn wiring(set: &str) -> Wiring {
 /// System 11. See [`wiring`].
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Wiring {
+    /// S11_SNDOVERLAY routes low Widget commands to auxiliary drivers.
+    pub sound_overlay: bool,
     /// The solenoid that throws the A/C mux relay, if this game has one.
     pub mux: Option<u8>,
     /// S11_MUXSW2: the relay also closes switch 2 on these boards.

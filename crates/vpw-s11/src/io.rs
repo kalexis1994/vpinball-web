@@ -321,6 +321,7 @@ const SOLENOID_SMOOTHING: usize = 2;
 /// as well.
 #[derive(Debug, Clone, Default)]
 pub struct Solenoids {
+    pub(crate) overlay: Option<crate::sound_overlay::SoundOverlay>,
     /// Solenoids 1-8, from the `$2200` latch.
     low: u8,
     /// Solenoids 9-16, from PIA 0's port B.
@@ -443,6 +444,9 @@ impl Solenoids {
     /// Brings the bulbs up to `now`, under the drive they have had since the
     /// last call.
     pub fn integrate(&mut self, now: f32) {
+        if let Some(overlay) = &mut self.overlay {
+            overlay.integrate(now);
+        }
         for (i, bulb) in self.bulbs.iter_mut().enumerate() {
             if let Some(bulb) = bulb {
                 bulb.integrate(now, self.bulb_driven & (1u32 << i) != 0);
@@ -453,6 +457,9 @@ impl Solenoids {
     /// How brightly a bulb output is showing, or `None` if that output is a
     /// coil and the question does not apply.
     pub fn level(&self, number: u8) -> Option<f32> {
+        if crate::SOUND_OVERLAY_OUTPUTS.contains(&number) {
+            return self.overlay.as_ref()?.level(number);
+        }
         self.bulbs[Self::index(number)?].map(|b| b.brightness())
     }
 
@@ -617,6 +624,12 @@ impl Solenoids {
 
     /// Whether a solenoid (1-32) fired during the last couple of frames.
     pub fn did_fire(&self, number: u8) -> bool {
+        if crate::SOUND_OVERLAY_OUTPUTS.contains(&number) {
+            return self
+                .overlay
+                .as_ref()
+                .is_some_and(|overlay| overlay.did_fire(number));
+        }
         // The flipper solenoids are not driver outputs and have no pulse to
         // accumulate: they are up for exactly as long as the button is held,
         // so "did it fire this frame" and "is it up" are the same question.
@@ -638,6 +651,9 @@ impl Solenoids {
     /// playfield lighting, so the whole playfield blinked and the relay sound
     /// clacked along with it.
     pub fn refresh(&mut self) {
+        if let Some(overlay) = &mut self.overlay {
+            overlay.refresh();
+        }
         self.frames[self.frame] = self.fired_accum;
         self.frame = (self.frame + 1) % SOLENOID_SMOOTHING;
         self.fired_accum = self.active();

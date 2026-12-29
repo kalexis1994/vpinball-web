@@ -30,8 +30,9 @@
 //! Which means the speech is **bit-banged**: the CPU puts the bit on CB2 and
 //! then pulses CA2, and the CVSD shifts it in on the rising edge.
 
+use crate::SpeechDecoder;
 use crate::levels;
-use vpw_audio::{Cvsd, Dac};
+use vpw_audio::Dac;
 use vpw_m6800::{Bus, Cpu};
 use vpw_pia6821::Pia;
 
@@ -61,7 +62,7 @@ pub struct SoundBus {
 
     pub pia: Pia,
     pub dac: Dac,
-    pub cvsd: Cvsd,
+    pub cvsd: SpeechDecoder,
 
     /// Previous level of CA2, to detect the edge that shifts the CVSD.
     last_cvsd_clock: bool,
@@ -91,7 +92,7 @@ impl SoundBus {
             high_window: 0x4000,
             pia: Pia::new(),
             dac: Dac::new(),
-            cvsd: Cvsd::new(),
+            cvsd: SpeechDecoder::for_cabinet(false),
             last_cvsd_clock: false,
             cvsd_bits: 0,
             dac_writes: 0,
@@ -263,6 +264,7 @@ impl SoundBoard {
         self.bus.pia.reset();
         self.bus.dac.reset();
         self.bus.cvsd.reset();
+        self.bus.last_cvsd_clock = false;
         self.bus.cvsd_bits = 0;
         self.bus.dac_writes = 0;
         self.cycle = 0;
