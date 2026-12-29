@@ -154,7 +154,17 @@ impl CsSoundBus {
         self.pia.set_cb1(level);
     }
 
-    fn service_audio(&mut self) {
+    fn fm_reset_asserted(&self) -> bool {
+        self.pia.ca2_is_output() && !self.pia.ca2_output()
+    }
+
+    fn service_audio(&mut self, reset_was_asserted: bool) {
+        // PinMAME s11cs_pia0ca2_w resets the YM2151 on a driven low
+        // transition. A one-cycle CA2 pulse has already returned high.
+        if self.pia.take_ca2_pulse() || (!reset_was_asserted && self.fm_reset_asserted()) {
+            self.ym.reset();
+            self.ym_sample = 0.;
+        }
         let level = self.pia.port_a_output();
         if level != self.dac.level() {
             self.dac_writes += 1;
@@ -229,8 +239,9 @@ impl Bus for CsSoundBus {
                 }
             }
             0x4000..=0x4FFF => {
+                let reset_was_asserted = self.fm_reset_asserted();
                 let value = self.pia.read((addr & 3) as u8);
-                self.service_audio();
+                self.service_audio(reset_was_asserted);
                 value
             }
             0x8000..=0xFFFF => self.rom[self.window + (addr as usize - 0x8000)],
@@ -252,8 +263,9 @@ impl Bus for CsSoundBus {
                 }
             }
             0x4000..=0x4FFF => {
+                let reset_was_asserted = self.fm_reset_asserted();
                 self.pia.write((addr & 3) as u8, value);
-                self.service_audio();
+                self.service_audio(reset_was_asserted);
             }
             // Sets the bit and lowers the clock.
             0x6000..=0x67FF => {
@@ -315,6 +327,7 @@ impl CsSoundBoard {
         self.bus.cvsd_clock = false;
         self.bus.cvsd_bit = false;
         self.bus.ym.reset();
+        self.bus.ym_sample = 0.;
         self.bus.cvsd_bits = 0;
         self.bus.dac_writes = 0;
         self.bus.window = 0;

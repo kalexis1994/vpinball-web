@@ -123,6 +123,31 @@ fn xs_cabinet_mixes_each_dac_at_25_percent_then_rejects_held_levels() {
 }
 
 #[test]
+fn diner_uses_a_single_full_level_dac_and_hc55536_across_resets() {
+    let mut machine = System11::new();
+    machine.board.load_rom(ROM_START, &main_rom()).unwrap();
+    assert!(machine.load_cs_sound_roms(&[&cs_rom()]));
+    machine.configure_cabinet_playback(&vpw_s11::games::find("DINER_L4").unwrap());
+    for rate in [48000, 44100] {
+        machine.set_audio_rate(rate);
+        machine.reset();
+        let bus = &mut machine.sound_cs.as_mut().unwrap().bus;
+        assert!(matches!(bus.cvsd, vpw_s11::SpeechDecoder::Hc55536(_)));
+        assert_eq!(bus.cvsd_bits(), 0);
+        // Stay below the limiter to measure the DAC send directly.
+        bus.dac.write(128);
+        machine.run_cycles(200_000);
+        let audio = machine.drain_audio();
+        assert!((audio[0] - 16448. / 32768.).abs() < 1e-6);
+        assert!(audio.last().unwrap().abs() < 1e-5);
+        machine.reset();
+        let bus = &mut machine.sound_cs.as_mut().unwrap().bus;
+        bus.dac.write(255);
+        assert!((machine.audio_sample() - 0.89).abs() < 1e-6);
+    }
+}
+
+#[test]
 fn whirlwind_only_interrupts_the_cs_board_for_sound_commands() {
     let mut machine = complete_machine();
     machine

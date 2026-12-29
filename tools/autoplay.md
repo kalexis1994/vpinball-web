@@ -190,7 +190,7 @@ subtracting its mean. At factory settings the minimum gameplay AC RMS is
 256 for `apollo13` and `jupk_600`, 768 for `monopoly`, `afm_113b`,
 `tom_13`, `mm_109b`, `lotr` and `sprk_103`, 1024 for `esha_la3`,
 `taxi_l4` and `simpprty`, 1600 for `pb_l5` and `whirl_l3`, and 3000
-for `f14_l1`. These sets fail if both channels
+for `f14_l1` and `diner_l4`. These sets fail if both channels
 fall below their threshold or either channel reaches full scale after Start.
 `mixed_full_scale_frames` measures frames reaching 1.0 in either channel
 after adding table effects and applying the mixer gains. This count must
@@ -238,7 +238,7 @@ NVRAM and restart it before replaying the switches. A single cold boot can
 leave the game at the factory settings prompt. Compare AC RMS after
 subtracting the mean, as a held DAC level can dominate the raw RMS.
 
-For the five XS sets, use the switch events from the current run. Changes
+For the Williams XS and CS sets, use the switch events from the current run. Changes
 to the relay or auxiliary drivers can change the ball trajectory. Replay
 switches 1 through 64 at 60 Hz in libpinmame and measure the 48 kHz mono
 output. The seed 1 window from seconds 24 to 45 gave these AC RMS values
@@ -253,12 +253,20 @@ in PCM16 units before table effects.
 | F-14 Tomcat, VPW Mod v1.0 | 10193 | 8475 | 3911 |
 | Whirlwind | 5402 | 5313 | 43 |
 | Pin-Bot | 3128 | 3112 | 0 |
+| Diner, VPW Mod v1.0.2 | 6146 | 5931 | 4 |
 
 The XS path applies the original percentage sends, including both FM
 channels, a 10 Hz high-pass on the unsigned DAC signals and integer
 HC55536 speech decoding. The player retains its 0.89 peak ceiling, which
 lowers RMS on loud passages in F-14. These windows compare levels only.
 Speech resampling and switch timing differ between the two emulators.
+
+Diner uses the standalone System 11C board in `wmssnd_s11cs`. Its DAC
+feeds the mixer at 100%, while `wmssnd_s11xs` uses two DACs at 25% each.
+Both configurations send HC55536 speech at 100% and each YM2151 output
+at 10%. For the Diner replay the two runs had matching quiet intervals
+before Start. Over the full game, seeds 1 through 5 measured 4662 to 4881
+in Rust. The 3000 floor catches the previous seed 1 result of 2037.
 
 The Simpsons Pinball Party measured 728 in PinMAME and 731 in Rust before
 its 2.5x player gain.

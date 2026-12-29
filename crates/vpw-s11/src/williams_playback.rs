@@ -1,8 +1,15 @@
-//! Williams XS and CS cabinet wiring from PinMAME's wmssnd_s11xs.
-use crate::{CsSoundBoard, SoundBoard, levels};
+//! Cabinet wiring from PinMAME's wmssnd_s11cs and wmssnd_s11xs.
+use crate::{CsSoundBoard, SoundBoard, games, levels};
 use vpw_audio::{CabinetPlayback, DcBlocker, OutputFilter};
 
-pub(super) struct XsPlayback {
+#[derive(Clone, Copy)]
+enum SoundLayout {
+    XsAndCs,
+    CsOnly,
+}
+
+pub(super) struct WilliamsPlayback {
+    layout: SoundLayout,
     dac_coupling: DcBlocker,
     cabinet: CabinetPlayback,
     bit_counts: [u64; 2],
@@ -10,11 +17,25 @@ pub(super) struct XsPlayback {
     gap_frames: u32,
 }
 
-impl XsPlayback {
-    pub(super) fn new(rate: u32) -> Self {
+impl WilliamsPlayback {
+    pub(super) fn for_game(game: &games::Game, rate: u32) -> Option<Self> {
+        let layout = match (game.family, game.set) {
+            ("S11C", _) => SoundLayout::CsOnly,
+            (_, "esha_la3" | "taxi_l4" | "f14_l1" | "whirl_l3" | "pb_l5") => SoundLayout::XsAndCs,
+            _ => return None,
+        };
+        Some(Self::new(layout, rate))
+    }
+
+    pub(super) fn reset(&mut self, rate: u32) {
+        *self = Self::new(self.layout, rate);
+    }
+
+    fn new(layout: SoundLayout, rate: u32) -> Self {
         let mut cabinet = CabinetPlayback::default();
         cabinet.set_rate(f64::from(rate.max(1)));
         Self {
+            layout,
             dac_coupling: DcBlocker::with_cutoff(rate, 10.0),
             cabinet,
             bit_counts: [0; 2],
@@ -48,7 +69,7 @@ impl XsPlayback {
         let mut dac = 0.;
         let mut voice = 0.;
         let mut fm = 0.;
-        if let Some(xs) = xs {
+        if let (SoundLayout::XsAndCs, Some(xs)) = (self.layout, xs) {
             dac += dac_level(xs.bus.dac.level());
             voice += speech[0].step(self.voice(0, xs.bus.cvsd_bits(), xs.bus.cvsd.sample()));
         }
@@ -61,7 +82,11 @@ impl XsPlayback {
         // Identical linear high-pass filters commute with the DAC sum.
         // Leave FM and speech off that path and limit only the final mix.
         let effects = self.dac_coupling.process(dac);
-        let mixed = (effects * levels::DAC + voice * levels::CVSD + fm * levels::YM2151) / 100.;
+        let dac_percent = match self.layout {
+            SoundLayout::XsAndCs => levels::DAC,
+            SoundLayout::CsOnly => levels::CS_ONLY_DAC,
+        };
+        let mixed = (effects * dac_percent + voice * levels::CVSD + fm * levels::YM2151) / 100.;
         self.cabinet.process_mono(mixed)
     }
 }
@@ -75,7 +100,7 @@ fn dac_level(code: u8) -> f32 {
 #[test]
 fn speech_clocks_expire_independently_after_half_a_millisecond() {
     for (rate, gap) in [(48000, 24), (44100, 23)] {
-        let mut mix = XsPlayback::new(rate);
+        let mut mix = WilliamsPlayback::new(SoundLayout::XsAndCs, rate);
         assert_eq!(mix.voice(0, 1, 0.25), 0.25);
         for counter in 1..gap {
             assert_eq!(mix.voice(0, 1, 0.25), 0.25);

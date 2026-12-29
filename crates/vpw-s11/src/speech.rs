@@ -1,15 +1,15 @@
 use vpw_audio::{Cvsd, Hc55536};
 
-/// Standalone probes retain the floating-point decoder. The Williams XS
-/// configuration uses HC55536 chips on both the MPU and the CS board.
+/// Williams cabinet playback uses an HC55536 on each populated sound board.
+/// Standalone probes retain the floating-point decoder.
 pub enum SpeechDecoder {
     Analog(Cvsd),
     Hc55536(Hc55536),
 }
 
 impl SpeechDecoder {
-    pub(crate) fn for_cabinet(xs: bool) -> Self {
-        if xs {
+    pub(crate) fn for_cabinet(use_hc55536: bool) -> Self {
+        if use_hc55536 {
             Self::Hc55536(Hc55536::default())
         } else {
             Self::Analog(Cvsd::new())

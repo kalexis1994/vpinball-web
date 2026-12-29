@@ -128,7 +128,7 @@ impl Activity {
     pub fn level_error(&self, set: &str) -> Option<&'static str> {
         // Only apply calibrated bounds to sets measured with factory settings.
         let minimum_rms = match set.to_ascii_lowercase().as_str() {
-            "f14_l1" => 3000.,
+            "f14_l1" | "diner_l4" => 3000.,
             "whirl_l3" | "pb_l5" => 1600.,
             "esha_la3" | "taxi_l4" | "simpprty" => 1024.,
             "monopoly" | "afm_113b" | "tom_13" | "mm_109b" | "lotr" | "sprk_103" => 768.,
@@ -156,9 +156,10 @@ impl Activity {
 }
 
 #[test]
-fn xs_gameplay_levels_reject_the_previous_mix_and_full_scale_peaks() {
+fn williams_gameplay_levels_reject_the_previous_mix_and_full_scale_peaks() {
     for (set, previous, expected) in [
         ("F14_L1", 2400., 6000.),
+        ("DINER_L4", 2037., 4800.),
         ("whirl_l3", 1100., 4000.),
         ("pb_l5", 1400., 3000.),
     ] {

@@ -150,6 +150,28 @@ fn the_ym2151_is_addressed_by_parity() {
 }
 
 #[test]
+fn ca2_resets_fm_only_on_a_driven_low_transition_or_pulse() {
+    let mut bus = CsSoundBus::new();
+    bus.write(0x2000, 0x20);
+    bus.write(0x2001, 0xc7);
+    bus.write(0x4001, 0x04); // Input
+    bus.write(0x4001, 0x3c); // High
+    assert_eq!(bus.ym.register(0x20), 0xc7);
+    bus.write(0x4001, 0x34); // Falling edge
+    assert_eq!(bus.ym.register(0x20), 0);
+
+    bus.write(0x2000, 0x20);
+    bus.write(0x2001, 0xc7);
+    bus.read(0x4002); // CA2 is still low.
+    assert_eq!(bus.ym.register(0x20), 0xc7);
+    bus.write(0x4001, 0x2c); // Pulse on port A read
+    assert_eq!(bus.ym.register(0x20), 0xc7);
+    bus.read(0x4000);
+    assert_eq!(bus.ym.register(0x20), 0);
+    assert!(bus.pia.ca2_output());
+}
+
+#[test]
 fn the_ym_status_is_read_at_the_odd_address() {
     let mut bus = CsSoundBus::new();
     // Timer A at maximum speed, with its interrupt enabled.

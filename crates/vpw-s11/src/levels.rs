@@ -34,6 +34,9 @@
 /// The sound effects, both boards (`s11xs_dacInt2`, `wmssnd.c:479`).
 pub const DAC: f32 = 25.0;
 
+/// The single DAC on System 11C (wmssnd.c, s11cs_dacInt).
+pub const CS_ONLY_DAC: f32 = 100.0;
+
 /// The speech, both boards (`s11xs_hc55516Int2`, `wmssnd.c:481`).
 pub const CVSD: f32 = 100.0;
 

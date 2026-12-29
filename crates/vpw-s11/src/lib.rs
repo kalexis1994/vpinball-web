@@ -50,7 +50,9 @@ mod sound;
 mod sound_cs;
 mod sound_overlay;
 mod speech;
-mod xs_playback;
+mod williams_playback;
+
+use williams_playback::WilliamsPlayback;
 
 pub use board::{
     Board, PIA_BASES, RAM_SIZE, ROM_SIZE, ROM_START, RomError, SOLENOID_LATCH, UnmappedAccess, pia,
@@ -114,7 +116,7 @@ pub struct System11 {
     /// The coupling capacitor between the sound boards and the amplifier.
     /// Both boards idle well off zero; see [`vpw_audio::DcBlocker`].
     dc: DcBlocker,
-    xs_playback: Option<xs_playback::XsPlayback>,
+    playback: Option<WilliamsPlayback>,
     /// The two op-amp stages each speech channel goes through on the way out of
     /// the cabinet, one set per board. Not part of the chip: they are on the
     /// sound board, and the machine driver names which pair
@@ -149,7 +151,7 @@ impl System11 {
             audio_frames: 0,
             audio_clock: SampleClock::new(CPU_CLOCK_HZ, DEFAULT_AUDIO_RATE),
             dc: DcBlocker::new(DEFAULT_AUDIO_RATE),
-            xs_playback: None,
+            playback: None,
             speech: [vpw_audio::OutputFilter::new(
                 vpw_audio::biquad::Board::System11,
                 f64::from(DEFAULT_AUDIO_RATE),
@@ -243,18 +245,20 @@ impl System11 {
         self.sound_cs.as_ref().map_or(0.0, CsSoundBoard::sample)
     }
 
-    /// The two boards mixed together: what comes out of the cabinet.
+    /// Mix one frame from the configured sound boards.
     ///
-    /// One sum over every source there is, not a board at a time. The original
-    /// puts all five channels into a single mixer and each carries its own
-    /// level (`wmssnd.c:479-501`); mixing each board down first and then
-    /// averaging the two gives each board half the total regardless of what is
-    /// inside it, which is a different weighting. See [`crate::levels`].
-    /// It takes `&mut` because the speech goes through the board's output
-    /// filter on the way, and a filter has a memory. Call it once per output
-    /// sample and no more: calling it twice for the same instant advances the
-    /// filter twice and is not the same signal.
+    /// PinMAME mixes the individual sources with sends determined by the
+    /// sound board layout. See [`crate::levels`]. Call once per output frame
+    /// because sampling advances the speech filters and the cabinet limiter.
     pub fn audio_sample(&mut self) -> f32 {
+        if let Some(playback) = &mut self.playback {
+            return playback.sample(
+                self.sound.as_ref(),
+                self.sound_cs.as_ref(),
+                &mut self.speech,
+            );
+        }
+
         let mut sources = [(0.0f32, 0.0f32); 5];
         let mut n = 0;
         if let Some(xs) = &self.sound {
@@ -286,17 +290,12 @@ impl System11 {
 
     /// Select the cabinet mixer and speech chips after loading the sound ROMs.
     pub fn configure_cabinet_playback(&mut self, game: &games::Game) {
-        self.xs_playback = match game.set {
-            "esha_la3" | "taxi_l4" | "f14_l1" | "whirl_l3" | "pb_l5" => {
-                Some(xs_playback::XsPlayback::new(self.audio_rate))
-            }
-            _ => None,
-        };
+        self.playback = WilliamsPlayback::for_game(game, self.audio_rate);
         if let Some(xs) = &mut self.sound {
-            xs.bus.cvsd = SpeechDecoder::for_cabinet(self.xs_playback.is_some());
+            xs.bus.cvsd = SpeechDecoder::for_cabinet(self.playback.is_some());
         }
         if let Some(cs) = &mut self.sound_cs {
-            cs.bus.cvsd = SpeechDecoder::for_cabinet(self.xs_playback.is_some());
+            cs.bus.cvsd = SpeechDecoder::for_cabinet(self.playback.is_some());
         }
     }
 
@@ -308,8 +307,8 @@ impl System11 {
         }
         self.audio_clock = SampleClock::new(CPU_CLOCK_HZ, hz);
         self.dc = DcBlocker::new(hz);
-        if let Some(playback) = &mut self.xs_playback {
-            *playback = xs_playback::XsPlayback::new(hz);
+        if let Some(playback) = &mut self.playback {
+            playback.reset(hz);
         }
         // The cutoffs come from resistors and capacitors, so where they land in
         // a digital filter depends on the rate it runs at. A filter built for
@@ -362,8 +361,8 @@ impl System11 {
         self.audio_frames = 0;
         self.audio_clock.reset();
         self.dc.reset();
-        if let Some(playback) = &mut self.xs_playback {
-            *playback = xs_playback::XsPlayback::new(self.audio_rate);
+        if let Some(playback) = &mut self.playback {
+            playback.reset(self.audio_rate);
             for filter in &mut self.speech {
                 filter.reset();
             }
@@ -450,17 +449,11 @@ impl System11 {
         } else {
             self.run_sound_boards();
             for _ in 0..frames {
-                let sample = match &mut self.xs_playback {
-                    Some(playback) => playback.sample(
-                        self.sound.as_ref(),
-                        self.sound_cs.as_ref(),
-                        &mut self.speech,
-                    ),
-                    None => {
-                        let mixed = self.audio_sample();
-                        self.dc.process(mixed)
-                    }
-                };
+                let mut sample = self.audio_sample();
+                // Williams playback couples only the DACs, before summing.
+                if self.playback.is_none() {
+                    sample = self.dc.process(sample);
+                }
                 self.audio.push(sample);
             }
         }
