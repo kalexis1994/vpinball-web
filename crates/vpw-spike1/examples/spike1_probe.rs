@@ -23,7 +23,28 @@ fn main() -> Result<(), String> {
     let mut process = firmware.start()?;
     process.trace = std::env::args_os().any(|arg| arg == "--trace");
     println!("{}: guest entry {:#010x}", game.set, process.pc());
-    let stop = process.run(1_200_000_000);
+    let seconds = std::env::var("VPW_PROBE_SECONDS")
+        .ok()
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(10);
+    let mut stop = vpw_spike1::Stop::Budget;
+    for second in 1..=seconds {
+        stop = process.run(400_000_000);
+        println!(
+            "{second}s: {} frames, {} DMD, {} instructions",
+            process.bus_stats().received,
+            process.dmd_frames(),
+            process.instructions()
+        );
+        if stop != vpw_spike1::Stop::Budget {
+            break;
+        }
+    }
+    println!(
+        "Nodes {:?} {:?}",
+        process.node_addresses(),
+        process.bus_stats()
+    );
     let audio: Vec<_> = process.drain_audio().collect();
     println!(
         "{} stereo frames at {} Hz, {} nonzero",
@@ -49,8 +70,22 @@ fn main() -> Result<(), String> {
         process.instructions(),
         process.syscalls()
     );
-    if !matches!(stop, vpw_spike1::Stop::Exit(0)) {
-        return Err("guest did not complete".into());
+    // The game normally keeps running. Require positive evidence of a boot
+    // instead of treating every time budget stop as a successful probe.
+    let stats = process.bus_stats();
+    if stop != vpw_spike1::Stop::Budget
+        || process.node_addresses().is_empty()
+        || !process.node_addresses().iter().all(|node| {
+            stats
+                .versions
+                .get(node)
+                .is_some_and(|version| *version != [0; 3])
+        })
+        || stats.commands.get(&0x11).copied().unwrap_or_default() == 0
+        || stats.rejected != 0
+        || process.dmd_frames() == 0
+    {
+        return Err("SPIKE 1 boot and node scan did not complete".into());
     }
     Ok(())
 }

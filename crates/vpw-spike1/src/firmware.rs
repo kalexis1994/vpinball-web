@@ -95,6 +95,22 @@ impl<R: Read + Seek> Firmware<R> {
 
     /// Load the ARM executable independently of graphics, audio and node firmware.
     pub fn start(&mut self) -> Result<Process<'_>, String> {
+        let mut process = self.load_process()?;
+        process.memory.files.source = Some(Box::new(self));
+        Ok(process)
+    }
+
+    /// Move the archive into the running machine without copying its asset image.
+    pub fn into_process(mut self) -> Result<Process<'static>, String>
+    where
+        R: 'static,
+    {
+        let mut process = self.load_process()?;
+        process.memory.files.source = Some(Box::new(self));
+        Ok(process)
+    }
+
+    fn load_process<'a>(&mut self) -> Result<Process<'a>, String> {
         let slot = self
             .game
             .files
@@ -112,8 +128,24 @@ impl<R: Read + Seek> Firmware<R> {
                 ));
             }
         }
-        process.memory.files.source = Some(self);
+        if let Some(slot) = self
+            .game
+            .files
+            .iter()
+            .position(|entry| entry.0 == "lcdinsert.bin")
+        {
+            let mut id = [0; 4];
+            crate::memory::files::Source::read_at(self, slot, 8, &mut id)
+                .map_err(|e| e.to_string())?;
+            process.set_lcd_id(u32::from_le_bytes(id));
+        }
         Ok(process)
+    }
+}
+
+impl<R: Read + Seek> crate::memory::files::Source for &mut Firmware<R> {
+    fn read_at(&mut self, slot: usize, offset: u64, out: &mut [u8]) -> io::Result<()> {
+        (**self).read_at(slot, offset, out)
     }
 }
 

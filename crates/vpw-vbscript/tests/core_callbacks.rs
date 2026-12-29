@@ -57,6 +57,48 @@ fn timer() -> Interpreter {
 }
 
 #[test]
+fn magnet_events_accept_object_and_name_without_changing_the_caller() {
+    let script = timer();
+    for (start, end) in [
+        ("Private vpmMagnetEventTargets", "End Class"),
+        ("Private Function vpmCheckEvent", "End Function"),
+        ("Private Sub vpmBuildEvent", "\nEnd Sub"),
+        ("Private Function vpmIsCollection", "End Function"),
+        ("Private Function vpmIsArray", "End Function"),
+    ] {
+        script.load(definition(start, end)).unwrap();
+    }
+    script
+        .load(
+            r#"
+        Const conFastTicks = 2
+        Class MagnetTrigger
+            Public Name, X, Y, Radius, TimerInterval, TimerEnabled
+        End Class
+        Dim vpmTimer, left, right, first, second, ActiveBall
+        Set vpmTimer = queue
+        Set ActiveBall = New MagnetTrigger
+        Set first = New MagnetTrigger : first.Name = "FirstTrigger"
+        Set second = New MagnetTrigger : second.Name = "SecondTrigger"
+        Set left = New cvpmMagnet : left.InitMagnet first, 10
+        Set right = New cvpmMagnet : right.InitMagnet second, 10
+        left.CreateEvents left
+        right.CreateEvents "right"
+        FirstTrigger_Hit
+        trace = UBound(left.Balls) & "," & UBound(right.Balls)
+        SecondTrigger_Hit
+        FirstTrigger_UnHit
+        trace = trace & "," & UBound(left.Balls) & "," & UBound(right.Balls)
+        "#,
+        )
+        .unwrap();
+    assert_eq!(
+        &*script.get_global("trace").unwrap().to_str().unwrap(),
+        "0,-1,-1,0"
+    );
+}
+
+#[test]
 fn stacked_pulses_leave_a_visible_open_interval_even_with_an_instr_table_part() {
     let script = timer();
     script

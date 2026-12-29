@@ -30,9 +30,9 @@ pub enum Stop {
 }
 
 pub struct Process<'a> {
-    clock: crate::clock::Clock,
+    pub(crate) clock: crate::clock::Clock,
     umask: u32,
-    descriptors: crate::descriptors::Descriptors,
+    pub(crate) descriptors: crate::descriptors::Descriptors,
     pub trace: bool,
     current: Thread,
     queue: std::collections::VecDeque<Thread>,
@@ -47,7 +47,13 @@ pub struct Process<'a> {
 
 impl Process<'_> {
     pub fn load(game: Game, program: &[u8]) -> Result<Self, String> {
-        let executable = executable::load(program, game.folder)?;
+        let mut executable = executable::load(program, game.folder)?;
+        let mut descriptors = crate::descriptors::Descriptors::new(game);
+        descriptors
+            .nodes
+            .discover(game, program, &mut executable.memory);
+        let (closed, polarity) = descriptors.nodes.cpu_inputs();
+        descriptors.inputs.set(closed, polarity);
         let mut cpu = Cpu::new();
         let thumb = (executable.entry & 1) << 5;
         cpu.reg_set(Mode::User, reg::CPSR, 0x10 | thumb);
@@ -56,7 +62,7 @@ impl Process<'_> {
         Ok(Self {
             clock: crate::clock::Clock::new(),
             umask: 0o22,
-            descriptors: crate::descriptors::Descriptors::new(game),
+            descriptors,
             trace: false,
             current: Thread::main(cpu),
             queue: Default::default(),
@@ -72,6 +78,30 @@ impl Process<'_> {
 
     pub fn instructions(&self) -> u64 {
         self.instructions
+    }
+    pub fn bus_stats(&self) -> &crate::BusStats {
+        &self.descriptors.nodes.stats
+    }
+    pub fn set_node_switch(&mut self, node: u8, position: u8, closed: bool) {
+        self.descriptors
+            .nodes
+            .set_switch(node, position, closed, self.clock.now())
+    }
+    pub fn take_node_coil(&mut self, node: u8, position: u8) -> u8 {
+        self.descriptors
+            .nodes
+            .coil(node, position, self.clock.now())
+    }
+    pub fn node_light(&self, node: u8, position: u8) -> u8 {
+        self.descriptors
+            .nodes
+            .light(node, position, self.clock.now())
+    }
+    pub fn node_addresses(&self) -> &[u8] {
+        &self.descriptors.nodes.order
+    }
+    pub(crate) fn set_lcd_id(&mut self, id: u32) {
+        self.descriptors.nodes.lcd_id = id
     }
     pub fn file_page_reads(&self) -> u64 {
         self.memory.files.reads

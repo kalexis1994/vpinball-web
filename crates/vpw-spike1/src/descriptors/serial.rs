@@ -1,4 +1,4 @@
-//! Linux ARM tty setup for the node bus. Payloads require a board response.
+//! Linux ARM tty setup for the node bus.
 use crate::memory::AddressSpace;
 use arm32_cpu::Memory;
 const STANDARD: [u32; 16] = [
@@ -54,7 +54,7 @@ impl Serial {
                 self.configure(mem.r32(arg + 8));
                 0
             }
-            // Before the first transfer the transmit and receive queues are empty.
+            // The syscall layer handles drain and flush before changing settings.
             0x5409..=0x540b | 0x541e | 0x541f => 0,
             _ => return None,
         })

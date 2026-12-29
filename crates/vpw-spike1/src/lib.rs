@@ -8,6 +8,8 @@ mod executable;
 mod firmware;
 mod games;
 mod memory;
+mod node_bus;
+pub use node_bus::BusStats;
 mod process;
 pub mod update;
 

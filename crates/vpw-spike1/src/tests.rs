@@ -72,7 +72,7 @@ fn unmap_splits_and_merges_ranges_and_file_pages_remain_read_only() {
     assert_eq!(mem.r32(addr + 4096), 0);
     mem.unmap(addr, 12288).unwrap();
     assert_eq!(mem.map_anonymous(12288), Some(addr));
-    mem.files.source = Some(&mut rom);
+    mem.files.source = Some(Box::new(&mut rom));
     let base = mem.files.map(1, 3, 0, 3).unwrap();
     assert_eq!(mem.r32(base), u32::from_le_bytes(*b"abc\0"));
     assert_eq!(mem.r8(base + 1), b'b');

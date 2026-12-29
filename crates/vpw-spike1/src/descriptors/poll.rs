@@ -15,7 +15,11 @@ impl Descriptors {
                 !queue.borrow().is_empty() || std::rc::Rc::strong_count(queue) == 1
             }
             File::Console | File::Writer(_) => false,
-            File::Node(Node::Device(path)) => path == "/dev/adc" && self.adc.ready(now),
+            File::Node(Node::Device(path)) => match path.as_str() {
+                "/dev/adc" => self.adc.ready(now),
+                "/dev/ttyS3" | "/dev/ttyS4" => self.nodes.arrival().is_some_and(|t| t <= now),
+                _ => false,
+            },
             _ => true,
         };
         requested & (4 | u16::from(readable))
@@ -106,7 +110,12 @@ impl Descriptors {
         let end = deadline.unwrap_or_else(|| now.saturating_add(timeout));
         if count == 0 && end > now {
             *deadline = Some(end);
-            return Err(Wait(end.min(now + RECHECK_NS)));
+            let next = self
+                .nodes
+                .arrival()
+                .filter(|&at| at > now)
+                .unwrap_or(u64::MAX);
+            return Err(Wait(end.min(now + RECHECK_NS).min(next)));
         }
         for (set, address) in sets.iter().zip([b, c, d]) {
             if address != 0 {

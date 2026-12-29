@@ -192,6 +192,7 @@ fn lamp_number(i: usize) -> u8 {
 const GTS80_SELF_TEST: i32 = 7;
 
 enum Hardware {
+    Spike1(Box<spike1::Board>),
     Sam(Box<vpw_at91::sam::Sam>),
     #[cfg(all(windows, target_arch = "x86_64"))]
     Pinmame(Box<pinmame::Board>),
@@ -204,6 +205,9 @@ enum Hardware {
 
 impl Hardware {
     fn spike1_lamps(&self) -> Option<usize> {
+        if let Self::Spike1(b) = self {
+            return Some(b.game.lamps);
+        }
         #[cfg(all(windows, target_arch = "x86_64"))]
         if let Self::Pinmame(b) = self {
             return b.spike1.map(|game| game.lamps);
@@ -215,6 +219,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(b) => b.advance(seconds),
+            Self::Spike1(b) => b.advance(seconds),
             Self::Sam(b) => b.run_seconds(seconds),
             Self::Wpc(b) => {
                 b.run_seconds(seconds);
@@ -233,6 +238,11 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(_) => Vec::new(),
+            Self::Spike1(b) => b
+                .stereo(vpw_s11::DEFAULT_AUDIO_RATE)
+                .into_iter()
+                .map(|[l, r]| (l + r) * 0.5)
+                .collect(),
             Self::Sam(board) => board
                 .take_stereo()
                 .into_iter()
@@ -259,6 +269,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(_) => (false, 0),
+            Self::Spike1(b) => (true, b.samples),
             Self::Sam(board) => (true, board.audio_stats().written),
             Self::Wpc(b) if let Some(board) = &b.bus.asic.wpcs => (true, board.produced),
             Self::Wpc(b) => b
@@ -280,6 +291,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(_) => Vec::new(),
+            Self::Spike1(_) => Vec::new(),
             Self::Sam(b) => b.nvram().to_vec(),
             Self::Wpc(b) => b.bus.nvram().to_vec(),
             Self::S11(b) => b.cmos().to_vec(),
@@ -292,6 +304,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(b) => b.lamp(number),
+            Self::Spike1(b) => b.lamp(number) != 0,
             Self::Sam(b) => b.outputs().lamp(number),
             Self::Wpc(b) => b.lamp_lit(number),
             Self::S11(b) => b.lamp_lit(number),
@@ -304,6 +317,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(b) => b.lamp_level(number),
+            Self::Spike1(b) => f32::from(b.lamp(number)) / 255.,
             Self::Sam(b) => u8::from(b.outputs().lamp(number)) as f32,
             Self::Wpc(b) => u8::from(b.lamp_lit(number)) as f32,
             Self::S11(b) => b.board.lamps.level(number),
@@ -326,6 +340,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(b) => b.switch(number),
+            Self::Spike1(b) => b.switch(number),
             Self::Sam(b) => b.switches().closed(number),
             Self::Wpc(b) => u8::try_from(number).is_ok_and(|n| b.bus.asic.switch_closed(n)),
             Self::S11(b) => u8::try_from(number).is_ok_and(|n| b.switch_closed(n)),
@@ -338,6 +353,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(b) => b.set(number, closed),
+            Self::Spike1(b) => b.set(number, closed),
             Self::Sam(b) => b.set_switch(number, closed),
             Self::Wpc(b) => u8::try_from(number).is_ok_and(|n| b.set_switch(n, closed)),
             Self::S11(b) => u8::try_from(number).is_ok_and(|n| b.set_switch(n, closed)),
@@ -367,6 +383,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(_) => None,
+            Self::Spike1(_) => None,
             Self::Sam(_) => None,
             Self::Wpc(_) => None,
             Self::S11(_) => Door::of(number),
@@ -382,6 +399,9 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(b) => (1..=32).fold(0, |s, n| s | ((b.coil(n) as u32) << (n - 1))),
+            Self::Spike1(b) => {
+                (1..=32).fold(0, |bits, n| bits | (u32::from(b.level(n) != 0) << (n - 1)))
+            }
             Self::Sam(b) => b.outputs().coils,
             Self::Wpc(b) => b.bus.solenoids(),
             Self::S11(b) => b.solenoids_active(),
@@ -394,6 +414,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(b) => b.coil(number),
+            Self::Spike1(b) => b.level(number) != 0,
             Self::Sam(b) => b.coil(number),
             Self::Wpc(b) => b.bus.solenoid_fired(number),
             Self::S11(b) => b.solenoid_fired(number),
@@ -408,6 +429,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(b) => b.switch(b.diagnostic_switches().0),
+            Self::Spike1(b) => b.switch(110),
             Self::Sam(b) => b.switches().closed(-1),
             Self::Wpc(b) => b.bus.asic.switch_closed(7),
             Self::S11(b) => b.board.diagnostic_up,
@@ -423,6 +445,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(b) => b.switch(b.diagnostic_switches().1),
+            Self::Spike1(b) => b.switch(111),
             Self::Sam(b) => b.switches().closed(0),
             Self::Wpc(b) => b.bus.asic.switch_closed(8),
             Self::S11(b) => b.board.diagnostic_advance,
@@ -449,6 +472,9 @@ impl Hardware {
             Self::Pinmame(b) => {
                 b.set(b.diagnostic_switches().0, closed);
             }
+            Self::Spike1(b) => {
+                b.set(110, closed);
+            }
             Self::Sam(b) => {
                 b.set_switch(-1, closed);
             }
@@ -471,6 +497,9 @@ impl Hardware {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(b) => {
                 b.set(b.diagnostic_switches().1, closed);
+            }
+            Self::Spike1(b) => {
+                b.set(111, closed);
             }
             Self::Sam(b) => {
                 b.set_switch(0, closed);
@@ -496,6 +525,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(b) => b.gi(),
+            Self::Spike1(_) => Vec::new(),
             Self::Sam(b) => vec![u8::from(b.outputs().gi) as f32],
             Self::Wpc(b) => (0..5)
                 .map(|i| ((b.bus.asic.register(vpw_wpc::registers::GILAMPS) >> i) & 1) as f32)
@@ -513,6 +543,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(b) => Some(b.dmd()),
+            Self::Spike1(b) => Some(b.process.dmd().iter().map(|level| level * 17).collect()),
             Self::Sam(b) => Some(b.dmd()),
             Self::Wpc(b) => Some(b.bus.dmd.luminance()),
             Self::S11(_) => None,
@@ -527,6 +558,7 @@ impl Hardware {
         match self {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(_) => Vec::new(),
+            Self::Spike1(_) => Vec::new(),
             Self::Sam(_) => Vec::new(),
             Self::Wpc(_) => Vec::new(),
             Self::S11(b) => b.segments(),
@@ -565,6 +597,7 @@ pub struct Machine {
 mod mech;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod pinmame;
+mod spike1;
 
 impl Machine {
     pub fn new() -> Self {
@@ -583,6 +616,9 @@ impl Machine {
 
     /// Whether a ROM is loaded and running.
     pub fn is_running(&self) -> bool {
+        if let Hardware::Spike1(board) = &*self.board.borrow() {
+            return board.stopped.is_none();
+        }
         #[cfg(all(windows, target_arch = "x86_64"))]
         if let Hardware::Pinmame(board) = &*self.board.borrow() {
             return !board.stalled;
@@ -590,10 +626,20 @@ impl Machine {
         self.running.get()
     }
 
-    // Script reference cycles may retain a Machine after the player exits.
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    pub(crate) fn stop_native(&self) {
-        if matches!(*self.board.borrow(), Hardware::Pinmame(_)) {
+    /// Snapshot for corpus reports. Only the Rust SPIKE backend exposes raw bus traffic.
+    pub fn spike1_bus_stats(&self) -> Option<vpw_spike1::BusStats> {
+        match &*self.board.borrow() {
+            Hardware::Spike1(board) => Some(board.process.bus_stats().clone()),
+            _ => None,
+        }
+    }
+
+    // Break retention of large firmware archives through script reference cycles.
+    pub(crate) fn release_board(&self) {
+        let release = matches!(*self.board.borrow(), Hardware::Spike1(_));
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        let release = release || matches!(*self.board.borrow(), Hardware::Pinmame(_));
+        if release {
             self.running.set(false);
             *self.board.borrow_mut() = Hardware::S11(Box::new(System11::new()));
         }
@@ -610,6 +656,16 @@ impl Machine {
     /// manifest, because it differs by family and getting it wrong runs the CPU
     /// on garbage rather than failing.
     pub fn load(&self, set: &str, zip: &[u8], cmos: Option<&[u8]>) -> Result<(), String> {
+        self.load_archive(set, std::borrow::Cow::Borrowed(zip), cmos)
+    }
+
+    fn load_archive(
+        &self,
+        set: &str,
+        archive: std::borrow::Cow<'_, [u8]>,
+        cmos: Option<&[u8]>,
+    ) -> Result<(), String> {
+        let zip = archive.as_ref();
         // The registries answer first: a row is an override that knows
         // something no zip can say. A set in neither registry is no longer an
         // error — most Whitestar zips are self-describing, and
@@ -627,38 +683,12 @@ impl Machine {
         #[cfg(not(all(windows, target_arch = "x86_64")))]
         let reference = false;
         let which = if let Some(game) = vpw_spike1::find(set) {
-            let mut firmware = vpw_spike1::Firmware::open(game, std::io::Cursor::new(zip))?;
             if !reference {
-                let mut program = firmware.start()?;
-                // Keep interactive loads short until the node bus can serve a ball.
-                // The local corpus probe can opt into the entire cold boot.
-                let extended = cfg!(not(target_arch = "wasm32"))
-                    && std::env::var_os("VPW_SPIKE1_PROBE").is_some();
-                let stop = program.run(if extended { 1_200_000_000 } else { 4_000_000 });
-                let reason = match stop {
-                    vpw_spike1::Stop::Budget => "startup budget reached".to_string(),
-                    vpw_spike1::Stop::UnsupportedDevice {
-                        fd, call, request, ..
-                    } => {
-                        let path = program.device_path(fd).unwrap_or("unknown device");
-                        match call {
-                            3 => format!("unsupported read of {request} bytes from {path}"),
-                            4 => format!("unsupported write of {request} bytes to {path}"),
-                            _ => format!("unsupported ioctl {request:#x} on {path}"),
-                        }
-                    }
-                    _ => format!("{stop:?}"),
-                };
-                return Err(format!(
-                    "SPIKE 1 {} Rust startup: {reason} after {} instructions, {} syscalls, {} threads, {} DMD frames ({} lit dots). Gameplay is unavailable.",
-                    game.set,
-                    program.instructions(),
-                    program.syscalls(),
-                    program.threads_created(),
-                    program.dmd_frames(),
-                    program.dmd().iter().filter(|&&level| level != 0).count()
-                ));
+                let board = spike1::Board::open(game, archive.into_owned())?;
+                *self.board.borrow_mut() = Hardware::Spike1(Box::new(board));
+                return self.finish_loading(set);
             }
+            vpw_spike1::Firmware::open(game, std::io::Cursor::new(zip))?;
             Which::Native(game.set)
         } else if vpw_spike1::is_spike_set(set) {
             return Err(format!("Unsupported SPIKE 1 revision '{set}'"));
@@ -776,6 +806,10 @@ impl Machine {
             }
         }
 
+        self.finish_loading(set)
+    }
+
+    fn finish_loading(&self, set: &str) -> Result<(), String> {
         *self.game.borrow_mut() = Some(set.to_string());
         self.mechanisms.replace(mech::Mechanisms::default());
         self.running.set(true);
@@ -966,6 +1000,7 @@ impl Machine {
             return;
         }
         match &mut *self.board.borrow_mut() {
+            Hardware::Spike1(b) => mixer.push_stereo_board(&b.stereo(mixer.rate())),
             Hardware::Sam(board) => mixer.push_stereo_board(&board.take_stereo()),
             board => mixer.push_board(&board.drain_audio()),
         }
@@ -1015,6 +1050,7 @@ impl Machine {
                 .ram
                 .get(address % 128)
                 .copied(),
+            Hardware::Spike1(_) => None,
             Hardware::Sam(board) => board.ram_byte(address),
             #[cfg(all(windows, target_arch = "x86_64"))]
             Hardware::Pinmame(_) => None,
@@ -1055,6 +1091,7 @@ impl Machine {
             // that reads this cares which board it is talking to.
             #[cfg(all(windows, target_arch = "x86_64"))]
             Hardware::Pinmame(_) => (0, 0),
+            Hardware::Spike1(_) => (0, 0),
             Hardware::Sam(_) => (0, 0),
             Hardware::Wpc(_) | Hardware::Whitestar(_) | Hardware::Gts80(_) => (0, 0),
         }
@@ -1090,6 +1127,11 @@ impl Machine {
                     })) << r)
                 })
             }),
+            Hardware::Spike1(b) => std::array::from_fn(|col| {
+                (0..8).fold(0, |bits, r| {
+                    bits | (u8::from(b.lamp(col as u8 * 8 + r + 1) != 0) << r)
+                })
+            }),
             Hardware::Sam(b) => std::array::from_fn(|col| b.outputs().lamps[col]),
             Hardware::Wpc(b) => b.bus.asic.lamp_columns(),
             Hardware::Gts80(b) => {
@@ -1106,6 +1148,7 @@ impl Machine {
             Hardware::Whitestar(b) => ((b.board.lamps.column() & 0xff) as u8, b.board.lamps.rows()),
             #[cfg(all(windows, target_arch = "x86_64"))]
             Hardware::Pinmame(_) => (0, 0),
+            Hardware::Spike1(_) => (0, 0),
             Hardware::Sam(b) => (b.outputs().lamp_strobe as u8, b.outputs().lamp_rows),
             Hardware::Wpc(b) => (
                 b.bus.asic.register(vpw_wpc::registers::LAMPCOLUMN),
@@ -1177,6 +1220,7 @@ impl Machine {
             // whose nine coils are two enabled banks and a spare pin.
             #[cfg(all(windows, target_arch = "x86_64"))]
             Hardware::Pinmame(_) => false,
+            Hardware::Spike1(_) => false,
             Hardware::Sam(_) => false,
             Hardware::Wpc(_) | Hardware::Whitestar(_) | Hardware::Gts80(_) => false,
         }
@@ -1206,6 +1250,7 @@ impl Machine {
             // and on a tilt and takes the flippers with it.
             #[cfg(all(windows, target_arch = "x86_64"))]
             Hardware::Pinmame(b) => b.coil(if b.sequential_lamps() { 33 } else { 31 }),
+            Hardware::Spike1(b) => b.level(33) != 0,
             Hardware::Sam(b) => b.coil(33),
             Hardware::Wpc(b) => b.bus.solenoid_fired(31),
             Hardware::Gts80(b) => b.mem.io.game_on(),
@@ -1266,6 +1311,7 @@ impl Machine {
             // The dot matrix is a board of its own and is not here yet.
             #[cfg(all(windows, target_arch = "x86_64"))]
             Hardware::Pinmame(_) => (String::new(), String::new()),
+            Hardware::Spike1(_) => (String::new(), String::new()),
             Hardware::Sam(_) => (String::new(), String::new()),
             Hardware::Wpc(_) | Hardware::Whitestar(_) => (String::new(), String::new()),
             // On a System 80 or 80A, two banks of sixteen: players one and two
@@ -1318,6 +1364,7 @@ impl Machine {
             Hardware::Whitestar(b) => b.board.sound_latch,
             #[cfg(all(windows, target_arch = "x86_64"))]
             Hardware::Pinmame(_) => 0,
+            Hardware::Spike1(_) => 0,
             Hardware::Sam(_) => 0,
             Hardware::Wpc(b) => b.bus.asic.register(vpw_wpc::registers::SND_DATA),
             Hardware::Gts80(b) => b.mem.io.sound_command,
@@ -1434,6 +1481,7 @@ impl Machine {
             // Digital coils still need full-scale endpoints in both PWM modes.
             let now = if scaled {
                 let level = match &*board {
+                    Hardware::Spike1(b) => Some(f32::from(b.level(number)) / 255.),
                     Hardware::S11(b) => b.board.solenoids.level(number),
                     #[cfg(all(windows, target_arch = "x86_64"))]
                     Hardware::Pinmame(b) if b.spike1.is_some() => Some(b.coil_level(number)),
@@ -1534,7 +1582,11 @@ impl Controller {
             // cannot start, and that is the truth.
             return Err(VbError::new(5, why));
         };
-        match self.machine.load(set, &zip, self.roms.cmos(set).as_deref()) {
+        match self.machine.load_archive(
+            set,
+            std::borrow::Cow::Owned(zip),
+            self.roms.cmos(set).as_deref(),
+        ) {
             Ok(()) => {
                 log::trace!("ROM '{set}' running");
                 *self.failure.borrow_mut() = None;
@@ -1577,6 +1629,11 @@ impl Object for Controller {
             "gamename" => Ok(Value::str(self.pending.borrow().as_str())),
             "getmech" => {
                 let index = Self::number(args)?;
+                if let Hardware::Spike1(b) = &*self.machine.board.borrow() {
+                    return Ok(Value::Long(i32::from(
+                        b.process.motor_position(index as usize),
+                    )));
+                }
                 #[cfg(all(windows, target_arch = "x86_64"))]
                 if let Hardware::Pinmame(b) = &*self.machine.board.borrow()
                     && b.spike1.is_some()

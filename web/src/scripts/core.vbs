@@ -1393,6 +1393,7 @@ End Class
 '--------------------
 '		Magnet
 '--------------------
+Private vpmMagnetEventTargets
 Class cvpmMagnet
 	Private mEnabled, mBalls, mTrigger
 	Public X, Y, Strength, Size, GrabCenter, Solenoid
@@ -1413,10 +1414,21 @@ Class cvpmMagnet
 	End Sub
 
 	Public Sub CreateEvents(aName)
-		If vpmCheckEvent(aName, Me) Then
-			vpmBuildEvent mTrigger, "Hit", aName & ".AddBall ActiveBall"
-			vpmBuildEvent mTrigger, "UnHit", aName & ".RemoveBall ActiveBall"
+		' Some scripts pass the magnet itself. Keep it accessible to global
+		' trigger handlers without replacing the caller's ByRef variable.
+		Dim target, index
+		If IsObject(aName) Then
+			If Not (aName Is Me) Then Exit Sub
+			If Not IsObject(vpmMagnetEventTargets) Then Set vpmMagnetEventTargets = CreateObject("Scripting.Dictionary")
+			index = vpmMagnetEventTargets.Count
+			vpmMagnetEventTargets.Add index, Me
+			target = "vpmMagnetEventTargets.Item(" & index & ")"
+		Else
+			If Not vpmCheckEvent(aName, Me) Then Exit Sub
+			target = aName
 		End If
+		vpmBuildEvent mTrigger, "Hit", target & ".AddBall ActiveBall"
+		vpmBuildEvent mTrigger, "UnHit", target & ".RemoveBall ActiveBall"
 	End Sub
 
 	Public Property Let MagnetOn(aEnabled) : mEnabled = aEnabled : End Property

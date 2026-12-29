@@ -72,6 +72,26 @@ impl Process<'_> {
                 eprint!("{:?} ", self.memory.path(ptr));
             }
         }
+        if number == 54
+            && matches!(
+                self.descriptors.device(args[0]),
+                Some("/dev/ttyS3" | "/dev/ttyS4")
+            )
+        {
+            let now = self.clock.now();
+            let nodes = &mut self.descriptors.nodes;
+            if (matches!(args[1], 0x5403 | 0x5404) || (args[1] == 0x5409 && args[2] != 0))
+                && nodes.sent_ns > now
+            {
+                self.current.state = threads::State::Sleep(nodes.sent_ns);
+                self.remaining = 0;
+                self.current.cpu.reg_set(Mode::User, reg::PC, pc);
+                return None;
+            }
+            if args[1] == 0x5404 || (args[1] == 0x540b && matches!(args[2], 0 | 2)) {
+                nodes.flush(now)
+            }
+        }
         let result = match number {
             3 | 4 | 142 | 168 => match if matches!(number, 142 | 168) {
                 Some(self.descriptors.poll(

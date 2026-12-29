@@ -1,9 +1,10 @@
-# Stern SPIKE 1 startup
+# Stern SPIKE 1
 
-The Rust path runs the ARM Linux program through its first node-bus write on
-Ghostbusters LE. It schedules guest threads, decodes DMD frames and accepts
-stereo DAC writes. The serial board protocol and its connection to playfield
-switches, coils and lamps are still missing. Gameplay remains unavailable.
+The Rust controller runs the ARM Linux program, schedules guest threads and
+connects the Node Bus to playfield switches, solenoids, lamps and motors.
+It also delivers DMD frames and stereo DAC samples to the player.
+Ghostbusters LE 1.17.0 has been tested through ball launch and playfield
+motion on both VPW 1.0 and CakeLancelot 1.3. Primus remains untested.
 
 The reference is [PinMAME a979b50](https://github.com/vpinball/pinmame/tree/a979b50/src/spike1)
 and its [driver](https://github.com/vpinball/pinmame/blob/a979b50/src/wpc/spike1.c).
@@ -28,8 +29,10 @@ cargo run -p vpw-spike1 --example spike1_probe -- gbust_117h.zip --verify
 The probe checks file names, sizes and directory CRCs before loading the
 program. Use `--verify` to stream every file through its CRC check and
 `--trace` to log syscalls except high-frequency scheduler yields. The probe
-allows three seconds of virtual time at 400 MHz, including idle time.
-An unsupported device, syscall, fault or budget stop returns a nonzero exit.
+allows ten seconds of virtual time at 400 MHz, including idle time.
+Override this with `VPW_PROBE_SECONDS`. A successful boot requires the guest
+to keep running, report versions for all nodes, poll inputs, deliver DMD
+frames and complete the interval without rejected packets.
 The last audio buffer can hold a second of samples. Check for nonzero PCM
 and lit DMD dots separately from the transfer counts.
 
@@ -50,8 +53,24 @@ and lit DMD dots separately from the transfer counts.
   for the original ZIP. Only the full audit verifies every asset CRC.
 - GPIO setup and scheduling hints follow the reference's permissive behavior.
   CPU-board input levels can be supplied with `set_cpu_inputs`. No physical
-  cabinet is attached. Serial setup is available, but a payload stops with
-  `UnsupportedDevice` until the corresponding device model is implemented.
+  cabinet is attached.
+
+## Node Bus
+
+The guest's ELF symbols and SDK tables define the node order, part IDs,
+input polarity and the mapping between script numbers and device pins.
+Both UART paths share one half-duplex line. Replies become readable after
+the request and response transmission times have elapsed on the guest
+clock. Poll, select, partial reads, flush and drain use that clock.
+
+The device models handle switch transitions, coil pulses and reflexes,
+packed and contiguous LED fades, stepper moves and home switches, and
+encoder feedback including Slimer's travel limits. The Ecto insert tracks
+frame and brightness commands.
+Rendering the secondary LCD and persisting NVRAM across boots are pending.
+The probe reports fallback commands separately from malformed frames.
+Ghostbusters sends `0x43`, `0xf0`, `0xf1` and `0xfa` during the launch
+test. These use the reference's default reply behavior.
 
 ## Regression checks
 
@@ -62,13 +81,13 @@ cargo test -p vpw-spike1 --test ghostbusters -- --ignored
 cargo check -p vpw-player --target wasm32-unknown-unknown
 ```
 
-The player limits the startup check to 10 ms of virtual time. To exercise
-the full probe through a table script on a native host, run the following
-in a separate PowerShell session without `VPW_PINMAME_DLL`. Expect an init
-failure with the last device and counters in the report's messages.
+The opt-in ROM test verifies the archive and replays boot with different
+cycle budgets. It checks node discovery, motor calibration, coin and start
+inputs, the trough solenoid and nonzero audio. To exercise a VPX with
+`gbust_117h.zip` in the current directory, use a fresh PowerShell session
+without `VPW_PINMAME_DLL`. Inspect `spike1_bus` in the resulting JSON.
 
 ```powershell
-$env:VPW_SPIKE1_PROBE = '1'
 cargo run -p vpw-game --example corpus_probe -- table.vpx web/src/scripts 28 . --physics-profile 10.9 --autoplay 1
 ```
 

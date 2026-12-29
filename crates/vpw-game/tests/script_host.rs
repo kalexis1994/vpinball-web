@@ -749,6 +749,11 @@ fn ball_handles_survive_compaction_but_never_retarget_a_destroyed_ball() {
         Set a = FirstCup.CreateBall
         Set b = SecondCup.CreateBall
         allBalls = GetBalls
+        Dim enumerated, ball
+        enumerated = 0
+        For Each ball In GetBalls
+            If ball Is allBalls(enumerated) Then enumerated = enumerated + 1
+        Next
         a.Visible = False
         a.BulbIntensityScale = 0.25
         a.PlayfieldReflectionScale = 0.5
@@ -775,6 +780,14 @@ fn ball_handles_survive_compaction_but_never_retarget_a_destroyed_ball() {
             .unwrap()
             .to_bool()
             .unwrap()
+    );
+    assert_eq!(
+        game.script()
+            .get_global("enumerated")
+            .unwrap()
+            .to_int()
+            .unwrap(),
+        2
     );
     assert!(game.script().get_global("same").unwrap().to_bool().unwrap());
     assert!(game.script().get_global("tags").unwrap().to_bool().unwrap());

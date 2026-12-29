@@ -15,7 +15,7 @@ struct View {
 const CACHE_PAGES: usize = 256;
 #[derive(Default)]
 pub(crate) struct Mappings<'a> {
-    pub source: Option<&'a mut dyn Source>,
+    pub source: Option<Box<dyn Source + 'a>>,
     views: Vec<View>,
     cache: Vec<Option<(u32, Box<Page>)>>,
     pub reads: u64,

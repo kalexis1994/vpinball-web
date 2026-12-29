@@ -416,6 +416,15 @@ pub(super) fn play(
         "ticks":ticks,"wall_seconds":elapsed,"load_seconds":boot,"max_balls":max_balls,"output_changes":changes,"rom_audio":rom_audio,
         "last_movement":last_movement,"recent":recent,"switch_closures_20ms":edges.as_slice(),"flips":flips,"inputs":input_log,"t2":progress.t2_report(),
         "board_activity":audio_activity.report(),
+        "spike1_bus":game.machine().spike1_bus_stats().map(|stats|json!({
+            "polls":stats.polls,"frames":stats.received,"rejected":stats.rejected,
+            "replies":stats.replies,"busy_ns":stats.busy_ns,"versions":stats.versions,
+            "commands":stats.commands,"unmodeled":stats.unknown,
+            "motors":stats.motor_status.into_iter().map(|((node,index),status)|json!({
+                "node":node,"motor":index,"position":i16::from_le_bytes([status[0],status[1]]),
+                "status":u16::from_le_bytes([status[2],status[3]])
+            })).collect::<Vec<_>>()
+        })),
         "gameplay_board_activity":gameplay_audio.report(),
         "mixed_full_scale_frames":mixed_full_scale_frames,
         "gameplay_mix":balance.report(game.audio().table_volume),

@@ -291,10 +291,9 @@ pub struct Game {
     profile: Profile,
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
 impl Drop for Game {
     fn drop(&mut self) {
-        self.machine().stop_native();
+        self.machine().release_board();
     }
 }
 
@@ -2562,22 +2561,30 @@ struct GetBalls {
     state: Rc<GameState>,
 }
 
-impl Object for GetBalls {
-    fn type_name(&self) -> &'static str {
-        "GetBalls"
-    }
-
-    fn get(&self, _name: &str, _args: &[Value]) -> VbResult<Value> {
-        let balls = self
-            .state
+impl GetBalls {
+    fn snapshot(&self) -> Vec<Value> {
+        self.state
             .engine
             .borrow()
             .balls
             .iter()
             .map(|b| self.state.items.ball_refs.object(b.id))
-            .collect();
+            .collect()
+    }
+}
+
+impl Object for GetBalls {
+    fn type_name(&self) -> &'static str {
+        "GetBalls"
+    }
+
+    fn enumerate(&self) -> Option<Vec<Value>> {
+        Some(self.snapshot())
+    }
+
+    fn get(&self, _name: &str, _args: &[Value]) -> VbResult<Value> {
         Ok(Value::Array(Rc::new(RefCell::new(
-            vpw_vbscript::value::Array::from_values(balls),
+            vpw_vbscript::value::Array::from_values(self.snapshot()),
         ))))
     }
 

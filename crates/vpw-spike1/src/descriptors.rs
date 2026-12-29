@@ -58,6 +58,7 @@ impl Descriptor {
 }
 
 pub(crate) struct Descriptors {
+    pub nodes: crate::node_bus::NodeBus,
     pub audio: audio::Audio,
     pub serial: serial::Serial,
     adc: line_sense::LineSense,
@@ -77,6 +78,32 @@ impl Descriptors {
     ) -> Option<Result<u32, Wait>> {
         let [fd, buf, len, ..] = args;
         Some(match (self.device(fd), nr) {
+            (Some("/dev/ttyS3" | "/dev/ttyS4"), 4) => {
+                if len > 258 {
+                    return Some(Ok((-90i32) as u32));
+                }
+                if !mem.accessible(buf, len) {
+                    return Some(Ok((-14i32) as u32));
+                }
+                let mut packet = [0u8; 258];
+                for i in 0..len {
+                    packet[i as usize] = mem.r8(buf + i)
+                }
+                Ok(self
+                    .nodes
+                    .write(mem, &packet[..len as usize], now, self.serial.character_ns)
+                    as u32)
+            }
+            (Some("/dev/ttyS3" | "/dev/ttyS4"), 3) => {
+                if len != 0
+                    && let Some(at) = self.nodes.arrival()
+                    && at > now
+                {
+                    Err(Wait(at))
+                } else {
+                    Ok(self.nodes.read(now, mem, buf, len) as u32)
+                }
+            }
             (Some("/dev/i2s"), 4) => self.audio.write(mem, buf, len, now, self.bus.volume()),
             (Some("/dev/adc"), 3) => self.adc.read(mem, buf, len, now),
             (Some("/dev/spi0"), 4) if len == 2048 => {
@@ -141,6 +168,7 @@ impl Descriptors {
             (Some("/dev/adc"), 0x4202) => 3600,
             (Some("/dev/adc"), 0x4204 | 0x4206) => 0,
             (Some("/dev/amp"), 0x3f00) => 0,
+            (Some("/dev/backlight"), 0x4001) => 0,
             // The reference accepts GPIO setup, with no external pins attached.
             (Some("/dev/gpio"), 0x3c00..=0x3c04) => 0,
             (Some("/dev/spi0" | "/dev/spi1"), 0x40046b04 | 0x40016b01 | 0x40016b03) => 0,
@@ -154,6 +182,7 @@ impl Descriptors {
         }
         Self {
             slots,
+            nodes: Default::default(),
             paths: paths::Paths::new(game),
             bus: i2c::Bus::new(),
             inputs: Default::default(),
