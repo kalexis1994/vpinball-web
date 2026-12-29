@@ -30,6 +30,7 @@
 pub mod ay8910;
 pub mod biquad;
 pub mod bsmt2000;
+mod cabinet;
 mod cvsd;
 mod dac;
 mod dcblock;
@@ -41,6 +42,7 @@ mod ym2151;
 
 pub use ay8910::Ay8910;
 pub use biquad::{Biquad, OutputFilter};
+pub use cabinet::CabinetPlayback;
 pub use cvsd::Cvsd;
 pub use dac::{Dac, SILENCE};
 pub use dcblock::DcBlocker;

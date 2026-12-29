@@ -185,10 +185,11 @@ This excludes a constant DC level and a single startup click.
 one channel. Divide by `sample_frames` for the fraction at full scale.
 These checks detect silent output but cannot certify loudness or fidelity.
 
-For `apollo13` and `jupk_600`, the probe also checks the AC RMS level
-after Start. The `ac_rms_pcm16` array reports each channel in signed 16-bit
-units after subtracting its mean. Both channels below 256 (about -42 dBFS)
-or any board output reaching full scale fail the factory-settings run.
+The `ac_rms_pcm16` array reports each channel in signed 16-bit units after
+subtracting its mean. At factory settings the minimum gameplay AC RMS is
+256 for `apollo13` and `jupk_600`, and 768 for `monopoly`, `afm_113b` and
+`tom_13`. These sets fail if both channels fall below their threshold or
+either channel reaches full scale after Start.
 `mixed_full_scale_frames` measures frames reaching 1.0 in either channel
 after adding table effects and applying the mixer gains. This count must
 stay at zero for every completed ROM game. The final mixer limits peaks
@@ -202,6 +203,14 @@ Apollo 13 uses a fixed 48x cabinet gain before this limiter. Its factory
 volume command `FE 2C FD` produced a peak of about 300 in the original
 DLL during a 32-second switch replay. The gain targets a peak near 0.44
 at that level while preserving the ROM controls and saved settings.
+
+During seconds 24–45 of a seed 1 switch replay, PinMAME produced RMS
+levels of 131 for Monopoly, 262 for Attack from Mars and 257 for Theatre
+of Magic. Rust produced 136, 260 and 259 before calibration. The player
+applies 16x to `monopoly` after stereo fold-down and 8x to `afm_113b` and
+`tom_13` after DCS resampling, using the same limiter. These gains target
+roughly 1800–2000 PCM units of gameplay AC RMS. Raw board measurements
+and other revisions retain their original levels.
 
 Run `cargo test --release -p vpw-game --test rom_boards` with `VPW_ROMS`
 set to include the SAM coin and Start sequence without a VPX. A positive

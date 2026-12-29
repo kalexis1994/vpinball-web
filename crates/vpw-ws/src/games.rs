@@ -84,12 +84,13 @@ pub fn find(set: &str) -> Option<Game> {
         .find(|g| g.set.eq_ignore_ascii_case(set))
 }
 
-/// Line gain for the player. The Apollo 13 factory volume command (FE 2C FD)
-/// peaks around 300 PCM units in both PinMAME and Rust. Leave that setting,
-/// service adjustments and the raw chip output intact.
+/// Player line gain at factory settings. Apollo 13 and Monopoly both send
+/// FE 2C FD, but their sound programs produce very different levels.
 pub fn bsmt_playback_gain(set: &str) -> f32 {
     if set.eq_ignore_ascii_case("apollo13") {
         48.0
+    } else if set.eq_ignore_ascii_case("monopoly") {
+        16.0
     } else {
         1.0
     }
@@ -275,8 +276,10 @@ mod tests {
     }
 
     #[test]
-    fn only_the_measured_apollo_set_uses_cabinet_compensation() {
+    fn bsmt_compensation_is_specific_to_measured_rom_sets() {
         assert_eq!(bsmt_playback_gain("APOLLO13"), 48.);
+        assert_eq!(bsmt_playback_gain("MONOPOLY"), 16.);
+        assert_eq!(bsmt_playback_gain("monop301"), 1.);
         assert_eq!(bsmt_playback_gain("sprk_103"), 1.);
         assert_eq!(bsmt_playback_gain("unknown"), 1.);
     }

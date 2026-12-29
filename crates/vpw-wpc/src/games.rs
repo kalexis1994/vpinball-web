@@ -108,7 +108,14 @@ impl Game {
                 self.boot_machine(image, saved, None, sound)
             }
             Board::Security | Board::Wpc95 => {
-                let sound = crate::dcs::Dcs::from_images(self.set, images)?;
+                let mut sound = crate::dcs::Dcs::from_images(self.set, images)?;
+                // The measured sets run near 240 PCM units RMS at factory
+                // volume. Limit calibration to these exact revisions.
+                if matches!(self.set, "afm_113b" | "tom_13")
+                    && let Some(board) = &mut sound
+                {
+                    board.set_playback_gain(8.0);
+                }
                 self.boot_with_sound(image, saved, sound)
             }
         }

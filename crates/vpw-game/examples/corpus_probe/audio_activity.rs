@@ -127,14 +127,16 @@ impl Activity {
 
     pub fn level_error(&self, set: &str) -> Option<&'static str> {
         // Only apply calibrated bounds to sets measured with factory settings.
-        if !set.eq_ignore_ascii_case("apollo13") && !set.eq_ignore_ascii_case("jupk_600") {
-            return None;
-        }
+        let minimum_rms = match set.to_ascii_lowercase().as_str() {
+            "monopoly" | "afm_113b" | "tom_13" => 768.,
+            "apollo13" | "jupk_600" => 256.,
+            _ => return None,
+        };
         if self.full_scale_frames != 0 {
-            return Some("DE2S gameplay audio reached full scale");
+            return Some("Sound board reached full scale during gameplay");
         }
-        if self.rms_pcm16().iter().all(|level| *level < 256.) {
-            return Some("DE2S gameplay audio below -42 dBFS RMS");
+        if self.rms_pcm16().iter().all(|level| *level < minimum_rms) {
+            return Some("Gameplay audio below the calibrated RMS threshold");
         }
         None
     }
@@ -147,6 +149,26 @@ impl Activity {
             "ac_rms_pcm16":self.rms_pcm16(),
             "peak":self.peak, "quiet_runs":self.gaps, "trailing_quiet":self.quiet
         })
+    }
+}
+
+#[test]
+fn quiet_sustained_playback_fails_the_calibrated_gameplay_floor() {
+    let mut monitor = Activity::default();
+    let quiet = [[0.015625; 2], [-0.015625; 2]].repeat(AUDIO_RATE as usize / 2);
+    monitor.observe(&quiet, quiet.len());
+    assert!(monitor.has_sustained_signal());
+    assert_eq!(monitor.rms_pcm16(), [512.; 2]);
+    let sets = ["MONOPOLY", "afm_113b", "tom_13"];
+    for set in sets {
+        assert!(monitor.level_error(set).is_some());
+    }
+    assert!(monitor.level_error("apollo13").is_none());
+    assert!(monitor.level_error("tom_14hb").is_none());
+    let audible = [[0.0625; 2], [-0.0625; 2]].repeat(AUDIO_RATE as usize / 2);
+    monitor.observe(&audible, audible.len());
+    for set in sets {
+        assert!(monitor.level_error(set).is_none());
     }
 }
 

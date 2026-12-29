@@ -140,6 +140,41 @@ fn circular_serial_dma_is_invariant_to_mixer_chunk_size() {
 }
 
 #[test]
+fn cabinet_gain_preserves_dac_statistics_and_survives_cold_reset() {
+    fn render(board: &mut Dcs, level: u16) -> Vec<f32> {
+        board.cpu.idle = true;
+        board.control[31] = 0x800;
+        board.control[15] = 2;
+        board.control[17] = 9;
+        board.cpu.index[0] = 0x1001;
+        board.cpu.modify[0] = 1;
+        board.cpu.length[0] = 8;
+        board.data[0x1000..0x1008].fill(level);
+        board.start_transmit();
+        board.advance(12800);
+        board.take_audio_at(48000)
+    }
+
+    let mut board = synthetic_board();
+    let raw = render(&mut board, 1024);
+    assert_eq!(board.audio_stats().peak, 1024);
+    board.reset();
+    board.set_playback_gain(8.);
+    let loud = render(&mut board, 0x4000);
+    assert!(loud.iter().any(|sample| *sample > 0.8));
+    assert!(loud.iter().all(|sample| sample.abs() < 0.891));
+
+    board.reset();
+    let calibrated = render(&mut board, 1024);
+    assert_eq!(board.audio_stats().peak, 1024);
+    assert_eq!(calibrated.len(), raw.len());
+    assert!(calibrated.iter().any(|sample| *sample > 0.24));
+    for (sample, original) in calibrated.iter().zip(raw) {
+        assert!((sample - 8. * original).abs() < 1e-6);
+    }
+}
+
+#[test]
 fn sport_snapshots_quarters_and_interrupts_on_the_next_wrap() {
     let mut board = synthetic_board();
     board.cpu.idle = true;

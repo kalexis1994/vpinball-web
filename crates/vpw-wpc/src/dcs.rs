@@ -31,6 +31,7 @@ pub struct Dcs {
     reply: u8,
     reply_ready: bool,
     transmitter: Transmitter,
+    playback: Option<vpw_audio::CabinetPlayback>,
 }
 impl Dcs {
     /// A CPU-only ZIP retains the silent WPC boot path. Once the sound
@@ -99,6 +100,7 @@ impl Dcs {
             reply: 0,
             reply_ready: false,
             transmitter: Transmitter::default(),
+            playback: None,
         });
         board.boot(0);
         Ok(Some(board))
@@ -126,6 +128,9 @@ impl Dcs {
     }
     pub fn reset(&mut self) {
         self.transmitter = Transmitter::default();
+        if let Some(playback) = &mut self.playback {
+            playback.reset();
+        }
         self.cpu = Cpu::default();
         self.command_ready = false;
         self.reply_ready = false;

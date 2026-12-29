@@ -22,8 +22,7 @@
 //! The register address arriving inverted is just how the board wired the
 //! bus; PinMAME undoes it the same way (`~offset & 0xff`, `desound.c:361`).
 
-mod playback;
-use playback::Playback;
+use vpw_audio::CabinetPlayback;
 use vpw_audio::bsmt2000::Bsmt2000;
 use vpw_m6809::{Bus, Cpu};
 
@@ -45,7 +44,7 @@ pub struct De2s {
     /// Resampling state for [`De2s::take_audio_at`].
     phase: f64,
     previous: f32,
-    playback: Playback,
+    playback: CabinetPlayback,
 }
 
 struct De2sBus {
@@ -132,7 +131,7 @@ impl De2s {
             produced: 0,
             phase: 0.0,
             previous: 0.0,
-            playback: Playback::default(),
+            playback: CabinetPlayback::default(),
         };
         board.cpu.reset(&mut board.bus);
         board
@@ -231,7 +230,7 @@ impl De2s {
         self.produced += self.bus.pending.len() as u64;
         self.playback.set_rate(from);
         for frame in self.bus.pending.drain(..) {
-            let sample = self.playback.process(frame);
+            let sample = self.playback.process_stereo_pcm(frame);
             while self.phase < 1.0 {
                 let at = self.phase as f32;
                 out.push(self.previous + (sample - self.previous) * at);

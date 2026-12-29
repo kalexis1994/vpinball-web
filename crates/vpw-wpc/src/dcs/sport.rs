@@ -153,8 +153,22 @@ impl Dcs {
     pub fn audio_stats(&self) -> AudioStats {
         self.transmitter.stats
     }
+    /// The raw board and its DAC counters remain at firmware levels. Only
+    /// the player opts into cabinet amplification after interpolation.
+    pub(crate) fn set_playback_gain(&mut self, gain: f32) {
+        let mut playback = vpw_audio::CabinetPlayback::default();
+        playback.set_gain(gain);
+        self.playback = Some(playback);
+    }
+
     /// Resample without restarting the fractional phase at frame boundaries.
     pub fn take_audio_at(&mut self, rate: u32) -> Vec<f32> {
+        if rate == 0 {
+            return Vec::new();
+        }
+        if let Some(playback) = &mut self.playback {
+            playback.set_rate(f64::from(rate));
+        }
         let tx = &mut self.transmitter;
         let interval = u64::from(rate) * u64::from(tx.period);
         let mut out = Vec::with_capacity(tx.samples.len() * 2);
@@ -162,7 +176,11 @@ impl Dcs {
             tx.filter.push([f32::from(value) / 32768.]);
             while tx.phase < interval {
                 let mix = tx.phase as f32 / interval as f32;
-                out.push(tx.filter.at(mix)[0].clamp(-1., 1.));
+                let sample = tx.filter.at(mix)[0];
+                out.push(match &mut self.playback {
+                    Some(playback) => playback.process_mono(sample),
+                    None => sample.clamp(-1., 1.),
+                });
                 tx.phase += u64::from(DSP_HZ);
             }
             tx.phase -= interval;
