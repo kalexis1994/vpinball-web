@@ -61,7 +61,7 @@ use vpw_vbscript::{Error as VbError, Interpreter};
 
 use controller::{Controller, Machine, NoRoms, RomSource};
 use items::{Item, Items};
-use sound::{Request, Sounds};
+use sound::Sounds;
 
 /// How many milliseconds of table time one physics step is.
 const STEP_MS: f64 = PHYSICS_STEPTIME_S * 1000.0;
@@ -460,7 +460,11 @@ impl Game {
             current_item: RefCell::new(None),
             sounds: RefCell::new(Vec::new()),
             telemetry: RefCell::new(telemetry::Telemetry::new()),
-            audio: RefCell::new(Sounds::new(vpw_table::sound::extract(vpx), AUDIO_RATE)),
+            audio: RefCell::new(Sounds::with_table_volume(
+                vpw_table::sound::extract(vpx),
+                AUDIO_RATE,
+                g.table_sound_volume,
+            )),
             messages: RefCell::new(Vec::new()),
             clock_ms: Cell::new(0.0),
             resolved: RefCell::new(HashMap::new()),
@@ -1627,12 +1631,14 @@ impl Game {
     /// Up to [`MAX_MIX_GAIN`] rather than to one: plenty of ROMs were mastered
     /// quietly and a fader that stops at "as recorded" cannot rescue them.
     pub fn set_machine_volume(&mut self, volume: f32) {
-        self.state.audio.borrow_mut().mixer.board_gain = volume.clamp(0.0, Self::MAX_MIX_GAIN);
+        self.state.audio.borrow_mut().mixer.board_gain =
+            volume.clamp(0.0, Self::MAX_MIX_GAIN).sqrt();
     }
 
     /// And the other half: the bumpers, the flippers and the ball.
     pub fn set_table_volume(&mut self, volume: f32) {
-        self.state.audio.borrow_mut().mixer.voice_gain = volume.clamp(0.0, Self::MAX_MIX_GAIN);
+        self.state.audio.borrow_mut().mixer.voice_gain =
+            volume.clamp(0.0, Self::MAX_MIX_GAIN).sqrt();
     }
 
     /// The sounds the script asked for since the last time this was called.
@@ -1973,6 +1979,7 @@ impl TableHost {
             )))),
             "playsound" | "playsoundat" | "playsoundatball" | "playmusic" => {
                 Some(Value::Object(Rc::new(PlaySound {
+                    positioned: name.eq_ignore_ascii_case("playsoundat"),
                     state: self.state.clone(),
                 })))
             }
@@ -2245,6 +2252,11 @@ impl Object for TableObject {
             // rolling sound was missing.
             "width" => Ok(Value::Double(f64::from(self.state.size.0))),
             "height" => Ok(Value::Double(f64::from(self.state.size.1))),
+            "tablesoundvolume" => {
+                // VP quantizeUnsignedPercent uses 101 buckets including 100.
+                let level = self.state.audio.borrow().table_volume;
+                Ok(Value::Long(((level * 101.) as i32).clamp(0, 100)))
+            }
 
             // Anything the script reads off the table and we do not model
             // answers `Empty` rather than failing. These are almost all
@@ -2268,6 +2280,11 @@ impl Object for TableObject {
     }
 
     fn set(&self, name: &str, _args: &[Value], value: Value, _by_ref: bool) -> VbResult<()> {
+        if name.eq_ignore_ascii_case("TableSoundVolume") {
+            let level = value.to_int()?.clamp(0, 100);
+            self.state.audio.borrow_mut().table_volume = level as f32 / 100.;
+            return Ok(());
+        }
         let mut settings = self.state.lighting.get();
         table_lighting::set(&mut settings, &name.to_ascii_lowercase(), value)?;
         self.state.lighting.set(settings);
@@ -2446,6 +2463,7 @@ impl Object for BallObject {
 /// through the host interface. The script cannot tell.
 struct PlaySound {
     state: Rc<GameState>,
+    positioned: bool,
 }
 
 impl Object for PlaySound {
@@ -2471,10 +2489,11 @@ impl Object for PlaySound {
                 .borrow_mut()
                 .event(clock, telemetry::Event::Sound(name.as_ref().into()));
         }
-        self.state
-            .audio
-            .borrow_mut()
-            .play(&name, Request::from_args(args));
+        self.state.audio.borrow_mut().play_script(
+            &name,
+            args,
+            self.positioned.then_some(self.state.size.0),
+        );
         Ok(Value::Empty)
     }
 

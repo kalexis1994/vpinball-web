@@ -15,20 +15,19 @@
 //! that makes noise but does not sound right, which is harder to notice and
 //! harder to track down than silence.
 //!
-//! Ported from `pintable.cpp:4149`, `AudioPlayer.cpp:474` and
-//! `SoundPlayer.cpp:376`; the defaults are the ones in `vpinball.idl:711`.
+//! Follows PinTable::PlaySound, AudioPlayer::PlaySoundInternal and
+//! SoundPlayer::ApplyVolume. Argument defaults come from vpinball.idl.
 
 use std::rc::Rc;
 
-use vpw_audio::mixer::{Mixer, Play};
+use vpw_audio::mixer::{Mixer, Output, Play};
 use vpw_table::sound::Bank;
 use vpw_vbscript::value::Value;
 
 /// The arguments of `PlaySound`, as the original declares them.
 ///
 /// `vpinball.idl:711`. A script that leaves one out gets these, and several of
-/// them are not what you would guess: `restart` defaults to true, so the common
-/// `PlaySound "x"` restarts the sound rather than layering another copy.
+/// them affect only reused players. Independent one-shots may overlap.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Request {
     pub loop_count: i32,
@@ -68,34 +67,30 @@ impl Request {
     /// Pinball is a `Sub` that cannot fail, and a table that would stop on a
     /// malformed sound call is worse than one that plays it plainly.
     pub fn from_args(args: &[Value]) -> Self {
+        Self::read_args(args, false)
+    }
+
+    fn read_args(args: &[Value], positioned: bool) -> Self {
+        // PlaySoundAt places x, y, z before LoopCount and omits pan and fade.
+        let first = if positioned { 4 } else { 1 };
+        let pitch = if positioned { 7 } else { 5 };
         let mut r = Self::default();
-        let num = |i: usize| args.get(i).and_then(|v| v.to_number().ok());
+        let number = |i: usize| {
+            args.get(i)
+                .and_then(|v| v.to_number().ok())
+                .map(|v| v as f32)
+        };
         let int = |i: usize| args.get(i).and_then(|v| v.to_int().ok());
         let boolean = |i: usize| args.get(i).and_then(|v| v.to_bool().ok());
-
-        if let Some(v) = int(1) {
-            r.loop_count = v;
-        }
-        if let Some(v) = num(2) {
-            r.volume = v as f32;
-        }
-        if let Some(v) = num(3) {
-            r.pan = v as f32;
-        }
-        if let Some(v) = num(4) {
-            r.random_pitch = v as f32;
-        }
-        if let Some(v) = int(5) {
-            r.pitch = v;
-        }
-        if let Some(v) = boolean(6) {
-            r.use_same = v;
-        }
-        if let Some(v) = boolean(7) {
-            r.restart = v;
-        }
-        if let Some(v) = num(8) {
-            r.front_rear_fade = v as f32;
+        r.loop_count = int(first).unwrap_or(r.loop_count);
+        r.volume = number(first + 1).unwrap_or(r.volume);
+        r.random_pitch = number(pitch - 1).unwrap_or_default();
+        r.pitch = int(pitch).unwrap_or_default();
+        r.use_same = boolean(pitch + 1).unwrap_or_default();
+        r.restart = boolean(pitch + 2).unwrap_or(r.restart);
+        if !positioned {
+            r.pan = number(3).unwrap_or_default();
+            r.front_rear_fade = number(8).unwrap_or_default();
         }
         r
     }
@@ -120,6 +115,8 @@ impl Request {
 pub struct Sounds {
     pub bank: Bank,
     pub mixer: Mixer,
+    /// SVOL is applied before the output faders.
+    pub table_volume: f32,
     /// The decoded samples, shared with the voices playing them so that a
     /// twenty-megabyte bank is not copied every time a bumper is hit.
     pcm: Vec<Rc<[f32]>>,
@@ -135,75 +132,89 @@ pub struct Sounds {
 
 impl Sounds {
     pub fn new(bank: Bank, rate: u32) -> Self {
+        Self::with_table_volume(bank, rate, 1.)
+    }
+
+    pub fn with_table_volume(bank: Bank, rate: u32, table_volume: f32) -> Self {
         let pcm = bank
             .iter()
-            .map(|s| Rc::from(s.pcm.as_slice()))
-            .collect::<Vec<Rc<[f32]>>>();
+            .map(|s| {
+                if s.backglass || s.channels <= 1 {
+                    Rc::from(s.pcm.as_slice())
+                } else {
+                    // SoundPlayer.cpp averages playfield channels to mono and
+                    // compensates by the input count. Sum once at load time.
+                    s.pcm
+                        .chunks_exact(usize::from(s.channels))
+                        .map(|frame| frame.iter().sum::<f32>())
+                        .collect::<Rc<[f32]>>()
+                }
+            })
+            .collect();
         Self {
             bank,
             mixer: Mixer::new(rate),
+            table_volume,
             pcm,
             seed: 0x2545_F491_4F6C_DD1D,
             missing: Vec::new(),
         }
     }
 
-    /// `PlaySound name, ...`.
-    ///
-    /// Returns whether anything was started, which is what a test looks at.
+    pub(crate) fn play_script(&mut self, name: &str, args: &[Value], width: Option<f32>) -> bool {
+        if let Some(width) = width {
+            let x = args
+                .get(1)
+                .and_then(|v| v.to_number().ok())
+                .unwrap_or_default() as f32;
+            let pan = (2. * x / width - 1.).clamp(-1., 1.);
+            self.play_with_position(name, Request::read_args(args, true), Some(pan))
+        } else {
+            self.play(name, Request::from_args(args))
+        }
+    }
+
     pub fn play(&mut self, name: &str, request: Request) -> bool {
+        self.play_with_position(name, request, None)
+    }
+
+    fn play_with_position(&mut self, name: &str, request: Request, position: Option<f32>) -> bool {
         let Some(index) = self.bank.find(name) else {
             self.report_missing(name);
             return false;
         };
-        // Copied out rather than borrowed: `speed` needs `&mut self` for the
-        // random pitch, and the sample would still be borrowed otherwise.
-        let (rate, channels, stored_volume, stored_pan) = {
-            let s = self.bank.get(index).expect("just found it");
-            (s.rate, s.channels, s.volume, s.pan)
+        let sample = self.bank.get(index).expect("just found it");
+        let rate = sample.rate;
+        let channels = if sample.backglass { sample.channels } else { 1 };
+        let output = if sample.backglass {
+            Output::Backglass
+        } else {
+            Output::Playfield
         };
-        let key = index as u64;
-
-        let volume = (stored_volume + request.volume).clamp(0.0, 1.0);
-        // `SoundPlayer.cpp:372`: the gain is the square root of the level, not
-        // the level. A table asking for 0.25 expects half as loud, not a
-        // quarter — the curve is there to make the number behave the way a
-        // table author assumed it did.
-        let gain = volume.sqrt();
-        let pan = pan_curve(stored_pan + request.pan);
+        let volume = (sample.volume + request.volume) * self.table_volume;
+        let pan = position.unwrap_or_else(|| pan_curve(sample.pan + request.pan));
         if *PAN_DEBUG {
             eprintln!(
-                "PAN {name}: stored {stored_pan:+.3} request {:+.3} -> {pan:+.3}",
-                request.pan
+                "PAN {name}: stored {:+.3} request {:+.3} -> {pan:+.3}",
+                sample.pan, request.pan
             );
         }
         let speed = self.speed(rate, request);
-
-        // `AudioPlayer.cpp:486`. Three cases, and the middle one matters most:
-        //
-        // - `restart` stops what is playing and starts again.
-        // - `usesame` without `restart` **updates** the running voice and
-        //   leaves it running. That is how a rolling sound follows the ball:
-        //   the table re-asks for it on every tick of a timer with a new level
-        //   and pitch worked out from the ball's speed and position.
-        // - neither gives a second, independent voice, which is what a bumper
-        //   hit twice in quick succession wants.
-        if request.restart {
-            self.mixer.stop(key);
-        } else if request.use_same && self.mixer.update(key, gain, pan, speed, rate) {
-            return true;
-        }
-
-        self.mixer.play(Play {
-            pcm: self.pcm[index].clone(),
-            channels,
-            source_rate: rate,
-            gain,
-            pan,
-            speed,
-            loops: request.repeats(),
-            key,
-        })
+        self.mixer.play_table(
+            Play {
+                pcm: self.pcm[index].clone(),
+                channels,
+                source_rate: rate,
+                gain: volume.max(0.).sqrt(),
+                pan,
+                speed,
+                loops: request.repeats(),
+                key: index as u64,
+            },
+            output,
+            request.use_same,
+            request.restart,
+        )
     }
 
     /// `StopSound name`.
@@ -259,41 +270,14 @@ impl Sounds {
 static PAN_DEBUG: std::sync::LazyLock<bool> =
     std::sync::LazyLock::new(|| std::env::var("VPW_PAN").is_ok());
 
-/// How far off centre a sound is ever placed.
-///
-/// The curve below is the original's and is kept, but what it hands back is
-/// brutal: `core.vbs` works its pan out linearly from where the object stands
-/// across the table — `CoreAudioPan`, `(x*2/width)-1` — and the tenth root
-/// turns six per cent off centre into seventy-five. Measured on F-14, a ball
-/// rolling a little right of the middle came out at +0.76, which is most of
-/// the way to one speaker with nothing in the other, and a ball crossing the
-/// table swung from one ear to the other.
-///
-/// A pinball table is a metre wide and stands in front of you. Nothing on it
-/// is *hard* left or right; the ball is a few degrees off centre at the
-/// extremes, and what the ear wants is that much — a direction, not a
-/// destination. So the placed pan is scaled, once, at the end: the curve's
-/// full swing becomes half of one, which keeps both speakers in play at every
-/// point on the playfield and still says which side the sound came from.
-const STEREO_WIDTH: f32 = 0.5;
-
-/// The pan curve, `SoundPlayer.cpp:387`, narrowed to [`STEREO_WIDTH`].
-///
-/// Tables were written against a version that raised the pan to the tenth
-/// power, so they pass values chosen to survive that. The original now takes
-/// the tenth root to undo it, which means a table's `0.5` really is near hard
-/// over rather than half way. Skipping it leaves everything sounding like it
-/// came from the middle; keeping it unnarrowed leaves everything sounding
-/// like it came from one wall.
+/// Undo the tenth-power pan curve used by legacy table scripts.
 fn pan_curve(pan: f32) -> f32 {
-    let p = pan.clamp(-1.0, 1.0);
-    let curved = if p < 0.0 {
-        -(-p).powf(0.1)
-    } else {
-        p.powf(0.1)
-    };
-    curved * STEREO_WIDTH
+    let pan = pan.clamp(-1., 1.);
+    pan.signum() * pan.abs().powf(0.1)
 }
+
+#[cfg(test)]
+mod balance_tests;
 
 #[cfg(test)]
 mod tests {
@@ -305,6 +289,7 @@ mod tests {
         for name in names {
             b.push(Sample {
                 name: (*name).into(),
+                backglass: false,
                 rate: 1000,
                 channels: 1,
                 pcm: vec![1.0; 1000],
@@ -423,11 +408,19 @@ mod tests {
     }
 
     #[test]
-    fn restart_replaces_rather_than_layering() {
+    fn default_restart_allows_independent_hits_and_only_rewinds_a_reused_voice() {
         let mut s = sounds(&["a"]);
         s.play("a", Request::default());
         s.play("a", Request::default());
-        assert_eq!(s.mixer.voices(), 1, "restart should have stopped the first");
+        assert_eq!(s.mixer.voices(), 2);
+        s.play(
+            "a",
+            Request {
+                use_same: true,
+                ..Default::default()
+            },
+        );
+        assert_eq!(s.mixer.voices(), 2);
     }
 
     #[test]
@@ -479,15 +472,8 @@ mod tests {
                 .step_by(2)
                 .fold(0.0f32, |a, x| a.max(x.abs()))
         };
-        // Decisively right, and — since the width is limited on purpose, see
-        // `STEREO_WIDTH` — still present on the left.
-        assert!(
-            side(1) > side(0) * 2.0,
-            "it should have moved right: left {} right {}",
-            side(0),
-            side(1)
-        );
-        assert!(side(0) > 0.05, "and not abandoned the left: {}", side(0));
+        assert_eq!(side(0), 0.);
+        assert!(side(1) > 0.9);
     }
 
     #[test]
@@ -514,26 +500,11 @@ mod tests {
     }
 
     #[test]
-    fn a_sound_off_centre_leans_but_never_leaves_the_other_side() {
-        // Two things at once, and the second is why this test changed. The
-        // curve is the original's, so a middling value really does mean "well
-        // over to that side" rather than "slightly": without it everything
-        // sounds like it came from the middle.
-        assert!(pan_curve(0.5) > 0.4, "{}", pan_curve(0.5));
-        assert!(pan_curve(-0.5) < -0.4);
-        assert_eq!(pan_curve(0.0), 0.0);
-
-        // But the swing is bounded. A table is a metre wide and stands in
-        // front of you; nothing on it belongs hard against one speaker, and
-        // the measured case — a ball six per cent right of the middle, which
-        // used to come out at +0.76 — has to stay a lean.
-        assert!(pan_curve(1.0) <= STEREO_WIDTH + 1e-6);
-        assert!(pan_curve(0.063) < 0.45, "{}", pan_curve(0.063));
-        for p in [-4.0, -1.0, 0.06, 0.5, 1.0, 4.0] {
-            assert!(pan_curve(p).abs() <= STEREO_WIDTH + 1e-6, "pan {p}");
+    fn scripted_pan_restores_the_full_playfield_width() {
+        for pan in [-1.0_f32, -0.5, 0., 0.5, 1.] {
+            assert!((pan_curve(pan.signum() * pan.powi(10)) - pan).abs() < 1e-6);
         }
-        // And it stays inside the range whatever a table adds up to.
-        assert_eq!(pan_curve(4.0), STEREO_WIDTH);
+        assert_eq!(pan_curve(4.), 1.);
     }
 
     #[test]

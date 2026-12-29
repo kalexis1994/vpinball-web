@@ -85,7 +85,9 @@ fn only_driven_falling_edges_latch_the_active_low_outputs() {
     assert!(!overlay.route_strobe(0, false, false, false, 0));
     assert!(!overlay.route_strobe(0, true, false, true, 1));
     overlay.refresh();
-    assert!(!SOUND_OVERLAY_OUTPUTS.any(|number| overlay.did_fire(number)));
+    for number in SOUND_OVERLAY_OUTPUTS {
+        assert!(!overlay.did_fire(number));
+    }
 
     assert!(!overlay.route_strobe(0x12, false, false, true, 2));
     assert!(!overlay.route_strobe(0x1f, false, false, true, 3));

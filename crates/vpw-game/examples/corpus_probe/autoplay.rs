@@ -7,6 +7,7 @@ use std::time::Instant;
 mod audio_activity;
 mod dcs;
 mod game_state;
+mod mix_balance;
 mod serve;
 use serve::Serve;
 
@@ -112,6 +113,7 @@ pub(super) fn play(
     let mut audio_activity = audio_activity::Activity::default();
     let mut gameplay_audio = audio_activity::Activity::default();
     let mut mixed_full_scale_frames = 0_u64;
+    let mut balance = mix_balance::MixBalance::default();
     let mut flipper_audio = audio_activity::Flippers::detect(&game.audio());
     let mut audio = vec![0.0; (super::AUDIO_RATE / 100 * 2) as usize];
     let mut max_balls = 0;
@@ -230,20 +232,26 @@ pub(super) fn play(
         }
         if ticks % 10 == 0 {
             audio_activity.observe(game.audio().mixer.board_frames(), audio.len() / 2);
-            if progress.started() {
+            // Electromechanical tables lack a ROM state to confirm Start.
+            // Observe them from the simulated button press without marking a win.
+            if progress.started() || (script_only && t >= start_at) {
                 gameplay_audio.observe(game.audio().mixer.board_frames(), audio.len() / 2);
                 if let Some(flippers) = &mut flipper_audio {
                     flippers.observe(&game.audio());
                 }
-            }
-            game.render_audio(&mut audio);
-            if progress.started() {
+                game.audio_mut()
+                    .mixer
+                    .render_observed(&mut audio, |board, table, gain| {
+                        balance.observe(board, table, gain);
+                    });
                 mixed_full_scale_frames += audio
                     .as_chunks::<2>()
                     .0
                     .iter()
                     .filter(|frame| frame.iter().any(|sample| sample.abs() >= 1.0))
                     .count() as u64;
+            } else {
+                game.render_audio(&mut audio);
             }
             if audio.iter().any(|s| !s.is_finite()) {
                 return Err(format!("invalid audio at tick {ticks}"));
@@ -358,6 +366,12 @@ pub(super) fn play(
         Some("No sustained ROM audio during gameplay")
     } else if mixed_full_scale_frames != 0 {
         Some("Final mix reached full scale during gameplay")
+    } else if flips > 1
+        && !game.audio().bank.is_empty()
+        && game.audio().table_volume > 0.
+        && !balance.has_table_signal()
+    {
+        Some("No varying table audio during gameplay")
     } else if let Some(error) = set
         .as_deref()
         .and_then(|set| gameplay_audio.level_error(set))
@@ -394,6 +408,7 @@ pub(super) fn play(
         "board_activity":audio_activity.report(),
         "gameplay_board_activity":gameplay_audio.report(),
         "mixed_full_scale_frames":mixed_full_scale_frames,
+        "gameplay_mix":balance.report(game.audio().table_volume),
         "flipper_peaks":peaks,"audio_error":audio_error,
         "game_state":progress.report(),
         "display_ms":display_ms,"motion_ticks":motion_ticks,"first_motion":first_motion,"last_motion":last_motion,

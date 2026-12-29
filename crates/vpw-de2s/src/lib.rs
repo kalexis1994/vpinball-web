@@ -289,8 +289,8 @@ mod tests {
         let region = sample_region([&vec![0x17; 0x80000], &u21, &[], &[]]);
         assert_eq!(region.len(), 0x200000);
         assert_eq!(region[0xfffff], 0x17);
-        for copy in region[0x100000..].chunks_exact(0x40000) {
-            assert_eq!(copy, u21);
+        for copy in region[0x100000..].as_chunks::<0x40000>().0 {
+            assert_eq!(copy.as_slice(), u21.as_slice());
         }
     }
 

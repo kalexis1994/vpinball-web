@@ -198,6 +198,34 @@ stay at zero for every completed ROM game. The final mixer limits peaks
 to 0.98 and uses the same gain on both channels, with a 100 ms detector
 half-life. This also covers loud flippers coinciding with callouts.
 
+### ROM and table balance
+
+`gameplay_mix` observes both sources over the same stereo frames after
+Start, after their volume controls and before the master and limiter.
+`board_rms_pcm16` covers the ROM stream. `table_rms_pcm16` covers the
+recordings played by the script, including backglass clips. Both remove
+the mean independently per channel and average the two channel powers.
+For script-only tables the measurement starts at the simulated Start
+button press. This does not verify game completion.
+`table_over_board_db` is positive for louder table recordings and null
+when either signal is silent. A long quiet interval affects this metric.
+Use matched seeds and the same table revision for comparisons.
+
+`frames_reduced_over_10_percent` counts frames with limiter gain below
+0.9. Divide by `frames` to compare games of different lengths. A peak
+above 1 in the table bus can occur before limiting. The final output
+must remain below full scale. Completed ROM games with a nonempty sound
+bank, positive table volume and repeated flipper inputs also fail when
+the table bus falls below one PCM16 unit of AC RMS.
+
+The stereo reference is Visual Pinball `8e216d8c` and PinMAME `a979b50`.
+The Machine control follows the backglass output, including the ROM.
+Table controls playfield effects. A control value of 0.25 gives half
+amplitude. VPX `SVOL` and the script's `TableSoundVolume` apply to table
+recordings before the output controls. Playfield channels sum to mono
+before panning. Backglass clips retain their stereo balance. The player
+keeps its own master gain, linked limiter and optional boost above 100%.
+
 The raw DE2S stereo API keeps PinMAME's 16-bit saturation. The player
 combines both channels before saturation, preserving headroom for a peak
 limiter at 0.89 full scale. It releases at approximately 6 dB per second.

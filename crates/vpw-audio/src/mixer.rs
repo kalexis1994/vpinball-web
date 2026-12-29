@@ -27,6 +27,10 @@
 
 use std::rc::Rc;
 
+mod routing;
+pub use routing::Output;
+use routing::VoiceLevels;
+
 /// A sound asking to be played.
 pub struct Play {
     /// Interleaved samples in -1..1.
@@ -54,8 +58,7 @@ struct Voice {
     at: f64,
     /// How far the cursor moves per output frame.
     step: f64,
-    left: f32,
-    right: f32,
+    levels: VoiceLevels,
     loops: i32,
     key: u64,
 }
@@ -97,18 +100,9 @@ pub struct Mixer {
     stream_at: usize,
     /// Master gain, applied to everything.
     pub master: f32,
-    /// Gain for the board's stream on its own, so the machine can be balanced
-    /// against the mechanical sounds without touching either.
-    ///
-    /// The two halves of a pinball machine's noise do not come from the same
-    /// place and a player does not always want them at the same level: the
-    /// board is the game *talking* — its music, its speech, its effects — and
-    /// the voices below are the table being *hit*. Somebody who wants the
-    /// callouts over the bumpers, or the bumpers without the callouts, is
-    /// asking for these two and not for the master.
+    /// Linear gain for the ROM stream and sounds routed to the backglass.
     pub board_gain: f32,
-    /// Gain for everything the table itself plays: the bumpers, the flippers,
-    /// the ball on the wood. See [`Mixer::board_gain`].
+    /// Linear gain for playfield sounds such as bumpers, flippers and rolling.
     pub voice_gain: f32,
     /// How many voices can sound at once.
     ///
@@ -160,22 +154,48 @@ impl Mixer {
 
     /// Starts a sound. Returns false if it was dropped for want of a voice.
     pub fn play(&mut self, play: Play) -> bool {
-        if play.pcm.is_empty() || play.channels == 0 {
+        self.start(play, Output::Direct, false, false)
+    }
+
+    /// Visual Pinball uses a single player for infinite loops and UseSame.
+    /// Restart only rewinds that player. Other hits can overlap independently.
+    pub fn play_table(
+        &mut self,
+        play: Play,
+        output: Output,
+        use_same: bool,
+        restart: bool,
+    ) -> bool {
+        let reuse = use_same || play.loops < 0;
+        self.start(play, output, reuse, restart)
+    }
+
+    fn start(&mut self, play: Play, output: Output, reuse: bool, restart: bool) -> bool {
+        if play.channels == 0 || play.pcm.len() < usize::from(play.channels) {
             return false;
+        }
+        let levels = VoiceLevels::new(output, play.pan, play.gain);
+        let step =
+            f64::from(play.source_rate) * f64::from(play.speed.max(0.01)) / f64::from(self.rate);
+        if reuse && let Some(voice) = self.voices.iter_mut().find(|v| v.key == play.key) {
+            if restart {
+                voice.at = 0.;
+            }
+            voice.levels = levels;
+            voice.step = step;
+            voice.loops = play.loops;
+            return true;
         }
         if self.voices.len() >= self.max_voices {
             log::trace!("dropped a sound: {} already playing", self.voices.len());
             return false;
         }
-        let (left, right) = pan_gains(play.pan, play.gain);
         self.voices.push(Voice {
             channels: usize::from(play.channels),
             pcm: play.pcm,
             at: 0.0,
-            step: f64::from(play.source_rate) * f64::from(play.speed.max(0.01))
-                / f64::from(self.rate),
-            left,
-            right,
+            step,
+            levels,
             loops: play.loops,
             key: play.key,
         });
@@ -193,12 +213,10 @@ impl Mixer {
     ///
     /// Returns whether anything was updated.
     pub fn update(&mut self, key: u64, gain: f32, pan: f32, speed: f32, source_rate: u32) -> bool {
-        let (left, right) = pan_gains(pan, gain);
         let step = f64::from(source_rate) * f64::from(speed.max(0.01)) / f64::from(self.rate);
         let mut found = false;
         for voice in self.voices.iter_mut().filter(|v| v.key == key) {
-            voice.left = left;
-            voice.right = right;
+            voice.levels = VoiceLevels::new(voice.levels.output, pan, gain);
             // The cursor stays where it is on purpose: changing the speed moves
             // the pitch from here on, it does not seek.
             voice.step = step;
@@ -222,8 +240,9 @@ impl Mixer {
     pub fn voice_levels(&self) -> impl Iterator<Item = (u64, f32)> + '_ {
         self.voices.iter().map(|voice| {
             let (left, right) = voice.sample();
-            let level = (left * voice.left).abs().max((right * voice.right).abs());
-            (voice.key, level * self.voice_gain * self.master)
+            let [l, r] = voice.levels.gains(self.board_gain, self.voice_gain);
+            let level = (left * l).abs().max((right * r).abs());
+            (voice.key, level * self.master)
         })
     }
 
@@ -264,22 +283,29 @@ impl Mixer {
     /// Anything already in `out` is overwritten, so a caller does not have to
     /// clear it.
     pub fn render(&mut self, out: &mut [f32]) {
+        self.render_observed(out, |_, _, _| {});
+    }
+
+    /// Observe the two stereo buses after their faders and before the master,
+    /// plus the linked limiter gain. The normal player needs no extra buffers.
+    pub fn render_observed(
+        &mut self,
+        out: &mut [f32],
+        mut observe: impl FnMut([f32; 2], [f32; 2], f32),
+    ) {
         // `as_chunks_mut` rather than `chunks_exact_mut(2)`: the two say the
         // same thing, but this one says it in the type — a frame is a pair, and
         // the compiler knows it is a pair, so indexing it needs no bounds check.
         let (frames, _) = out.as_chunks_mut::<2>();
-        for frame in frames {
-            let [left, right] = self.next_board();
-            frame[0] = left * self.board_gain;
-            frame[1] = right * self.board_gain;
-        }
+        frames.fill([0.; 2]);
 
         for voice in &mut self.voices {
+            let [left, right] = voice.levels.gains(self.board_gain, self.voice_gain);
             let (frames, _) = out.as_chunks_mut::<2>();
             for frame in frames {
                 let (l, r) = voice.sample();
-                frame[0] += l * voice.left * self.voice_gain;
-                frame[1] += r * voice.right * self.voice_gain;
+                frame[0] += l * left;
+                frame[1] += r * right;
 
                 voice.at += voice.step;
                 if voice.at >= voice.frames() as f64 {
@@ -292,7 +318,19 @@ impl Mixer {
                     // Carry the overshoot rather than snapping to zero, or a
                     // short looping sound drifts flat by a fraction of a frame
                     // every repeat.
-                    voice.at -= voice.frames() as f64;
+                    let length = voice.frames() as f64;
+                    voice.at -= length;
+                    if voice.at >= length {
+                        // High pitch can skip several periods of a short loop.
+                        let skipped = (voice.at / length).floor() as i32;
+                        if voice.loops >= 0 {
+                            if skipped > voice.loops {
+                                break;
+                            }
+                            voice.loops -= skipped;
+                        }
+                        voice.at %= length;
+                    }
                 }
             }
             // A voice that ran out is marked by leaving the cursor past the
@@ -301,10 +339,13 @@ impl Mixer {
         self.voices.retain(|v| v.at < v.frames() as f64);
 
         for frame in out.as_chunks_mut::<2>().0 {
-            let [left, right] = frame.map(|value| value * self.master);
+            let board = self.next_board().map(|value| value * self.board_gain);
+            let left = (frame[0] + board[0]) * self.master;
+            let right = (frame[1] + board[1]) * self.master;
             let gain = self
                 .output_limiter
                 .gain_for_peak(left.abs().max(right.abs()));
+            observe(board, *frame, gain);
             *frame = [left * gain, right * gain];
         }
         if !out.len().is_multiple_of(2) {

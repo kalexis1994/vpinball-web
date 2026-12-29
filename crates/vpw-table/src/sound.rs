@@ -36,6 +36,8 @@ use vpin::vpx::sound::SoundData;
 pub struct Sample {
     /// What the script calls it: `PlaySound "fx_bumper"`.
     pub name: Box<str>,
+    /// Backglass recordings retain stereo and follow the machine fader.
+    pub backglass: bool,
     pub rate: u32,
     pub channels: u16,
     /// Interleaved samples in -1..1.
@@ -153,6 +155,10 @@ fn decode(data: &SoundData) -> Option<Sample> {
     };
     Some(Sample {
         name: data.name.as_str().into(),
+        backglass: matches!(
+            data.output_target,
+            vpin::vpx::sound::OutputTarget::Backglass
+        ),
         rate: w.samples_per_sec.max(1),
         channels: w.channels.max(1),
         pcm,
@@ -249,6 +255,7 @@ mod tests {
         // makes every stereo sound report half its real length.
         let s = Sample {
             name: "x".into(),
+            backglass: false,
             rate: 100,
             channels: 2,
             pcm: vec![0.0; 400],

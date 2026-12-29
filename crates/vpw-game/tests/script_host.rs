@@ -9,6 +9,30 @@ fn game(script: &str) -> Game {
 }
 
 #[test]
+fn table_sound_volume_round_trips_independently_of_output_faders() {
+    let mut game = game(
+        r#"
+        Dim saved
+        Sub Table1_Init()
+            Table1.TableSoundVolume = 25
+            saved = Table1.TableSoundVolume
+        End Sub
+    "#,
+    );
+    game.start().unwrap();
+    assert_eq!(
+        game.script().get_global("saved").unwrap().to_int().unwrap(),
+        25
+    );
+    game.set_machine_volume(0.25);
+    game.set_table_volume(0.09);
+    let audio = game.audio();
+    assert_eq!(audio.table_volume, 0.25);
+    assert_eq!(audio.mixer.board_gain, 0.5);
+    assert!((audio.mixer.voice_gain - 0.3).abs() < 1e-6);
+}
+
+#[test]
 fn a_touch_drag_generates_only_one_pair_of_plunger_key_events() {
     let mut game = game(
         r#"
