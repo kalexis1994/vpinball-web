@@ -871,6 +871,7 @@ impl Machine {
         }
 
         board.set_display_config(game.display);
+        board.configure_cabinet_playback(&game);
         // How this game's board is wired beyond what every System 11 shares:
         // the mux relay and the switches that fire special solenoids directly.
         let wiring = vpw_s11::games::wiring(set);

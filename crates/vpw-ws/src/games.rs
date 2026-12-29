@@ -93,6 +93,8 @@ pub fn bsmt_playback_gain(set: &str) -> f32 {
         16.0
     } else if set.eq_ignore_ascii_case("sprk_103") {
         3.25
+    } else if set.eq_ignore_ascii_case("simpprty") {
+        2.5
     } else {
         1.0
     }
@@ -288,6 +290,8 @@ mod tests {
         assert_eq!(bsmt_playback_gain("MONOPOLY"), 16.);
         assert_eq!(bsmt_playback_gain("monop301"), 1.);
         assert_eq!(bsmt_playback_gain("SPRK_103"), 3.25);
+        assert_eq!(bsmt_playback_gain("SIMPPRTY"), 2.5);
+        assert_eq!(bsmt_playback_gain("simpprty_400"), 1.);
         assert_eq!(bsmt_playback_gain("sprk_096"), 1.);
         assert_eq!(bsmt_playback_gain("lotr"), 1.);
         assert_eq!(bsmt_playback_gain("unknown"), 1.);

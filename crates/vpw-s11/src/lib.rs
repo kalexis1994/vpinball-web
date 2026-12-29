@@ -48,6 +48,7 @@ pub mod io;
 pub mod levels;
 mod sound;
 mod sound_cs;
+mod xs_playback;
 
 pub use board::{
     Board, PIA_BASES, RAM_SIZE, ROM_SIZE, ROM_START, RomError, SOLENOID_LATCH, UnmappedAccess, pia,
@@ -109,6 +110,7 @@ pub struct System11 {
     /// The coupling capacitor between the sound boards and the amplifier.
     /// Both boards idle well off zero; see [`vpw_audio::DcBlocker`].
     dc: DcBlocker,
+    xs_playback: Option<xs_playback::XsPlayback>,
     /// The two op-amp stages each speech channel goes through on the way out of
     /// the cabinet, one set per board. Not part of the chip: they are on the
     /// sound board, and the machine driver names which pair
@@ -143,6 +145,7 @@ impl System11 {
             audio_frames: 0,
             audio_clock: SampleClock::new(CPU_CLOCK_HZ, DEFAULT_AUDIO_RATE),
             dc: DcBlocker::new(DEFAULT_AUDIO_RATE),
+            xs_playback: None,
             speech: [vpw_audio::OutputFilter::new(
                 vpw_audio::biquad::Board::System11,
                 f64::from(DEFAULT_AUDIO_RATE),
@@ -277,6 +280,14 @@ impl System11 {
         levels::weighted(&sources[..n])
     }
 
+    /// Select the measured mixer for this ROM without changing the individual boards.
+    pub fn configure_cabinet_playback(&mut self, game: &games::Game) {
+        self.xs_playback = match game.set {
+            "esha_la3" | "taxi_l4" => Some(xs_playback::XsPlayback::new(self.audio_rate)),
+            _ => None,
+        };
+    }
+
     /// Changes the sample rate of the output audio.
     pub fn set_audio_rate(&mut self, hz: u32) {
         self.audio_rate = hz;
@@ -285,6 +296,9 @@ impl System11 {
         }
         self.audio_clock = SampleClock::new(CPU_CLOCK_HZ, hz);
         self.dc = DcBlocker::new(hz);
+        if let Some(playback) = &mut self.xs_playback {
+            *playback = xs_playback::XsPlayback::new(hz);
+        }
         // The cutoffs come from resistors and capacitors, so where they land in
         // a digital filter depends on the rate it runs at. A filter built for
         // another rate is not a slightly wrong filter, it is a different one.
@@ -333,6 +347,12 @@ impl System11 {
         self.audio_frames = 0;
         self.audio_clock.reset();
         self.dc.reset();
+        if let Some(playback) = &mut self.xs_playback {
+            *playback = xs_playback::XsPlayback::new(self.audio_rate);
+            for filter in &mut self.speech {
+                filter.reset();
+            }
+        }
     }
 
     /// CPU cycles elapsed since reset.
@@ -415,8 +435,17 @@ impl System11 {
         } else {
             self.run_sound_boards();
             for _ in 0..frames {
-                let mixed = self.audio_sample();
-                let sample = self.dc.process(mixed);
+                let sample = match &mut self.xs_playback {
+                    Some(playback) => playback.sample(
+                        self.sound.as_ref(),
+                        self.sound_cs.as_ref(),
+                        &mut self.speech,
+                    ),
+                    None => {
+                        let mixed = self.audio_sample();
+                        self.dc.process(mixed)
+                    }
+                };
                 self.audio.push(sample);
             }
         }

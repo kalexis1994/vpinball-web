@@ -187,8 +187,9 @@ These checks detect silent output but cannot certify loudness or fidelity.
 
 The `ac_rms_pcm16` array reports each channel in signed 16-bit units after
 subtracting its mean. At factory settings the minimum gameplay AC RMS is
-256 for `apollo13` and `jupk_600`, and 768 for `monopoly`, `afm_113b`,
-`tom_13`, `mm_109b`, `lotr` and `sprk_103`. These sets fail if both channels
+256 for `apollo13` and `jupk_600`, 768 for `monopoly`, `afm_113b`,
+`tom_13`, `mm_109b`, `lotr` and `sprk_103`, and 1024 for `esha_la3`,
+`taxi_l4` and `simpprty`. These sets fail if both channels
 fall below their threshold or either channel reaches full scale after Start.
 `mixed_full_scale_frames` measures frames reaching 1.0 in either channel
 after adding table effects and applying the mixer gains. This count must
@@ -229,6 +230,19 @@ rate. The raw stereo API remains available for hardware comparisons.
 South Park Hybrid also exercises the limiter around 72.6 seconds on seed 1.
 Its sound program starts all eleven BSMT voices at full volume on the same
 sample. Check both gameplay RMS and peaks when changing these gains.
+
+For the System 11 comparison, use a current libpinmame build with Williams
+DAC offset correction. Give each machine eight seconds to initialize blank
+NVRAM and restart it before replaying the switches. A single cold boot can
+leave the game at the factory settings prompt. Compare AC RMS after
+subtracting the mean, as a held DAC level can dominate the raw RMS.
+
+With PinMAME `a979b50`, the seed 1 replay window from seconds 24 to 45
+measured 1669 for Earthshaker and 2121 for Taxi. The Rust cabinet path
+measured 1719 and 2118. It applies the original percentage sends, including
+both FM channels, and a 10 Hz high-pass on the unsigned DAC signals. Only
+the two tested XS revisions use this path. The Simpsons Pinball Party
+measured 728 in PinMAME and 731 in Rust before its 2.5x player gain.
 
 Run `cargo test --release -p vpw-game --test rom_boards` with `VPW_ROMS`
 set to include the SAM coin and Start sequence without a VPX. A positive

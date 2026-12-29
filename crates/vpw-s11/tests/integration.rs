@@ -90,6 +90,33 @@ fn the_three_cpus_run_at_their_own_clock() {
 }
 
 #[test]
+fn xs_cabinet_mixes_each_dac_at_25_percent_then_rejects_held_levels() {
+    for set in ["ESHA_LA3", "taxi_l4"] {
+        let mut machine = complete_machine();
+        machine.configure_cabinet_playback(&vpw_s11::games::find(set).unwrap());
+        for rate in [48000, 44100] {
+            machine.set_audio_rate(rate);
+            machine.reset();
+            machine.sound.as_mut().unwrap().bus.dac.write(255);
+            machine.sound_cs.as_mut().unwrap().bus.dac.write(0);
+            machine.run_cycles(200_000);
+            let output = machine.drain_audio();
+            let expected = 32767. / 32768. * 0.25;
+            assert!((output[0] - expected).abs() < 1e-6, "{set} at {rate} Hz");
+            assert!(output.last().unwrap().abs() < 1e-5);
+            machine.sound_cs.as_mut().unwrap().bus.dac.write(255);
+            machine.run_cycles(1000);
+            assert!((machine.drain_audio()[0] - expected).abs() < 1e-5);
+            machine.reset();
+            machine.sound.as_mut().unwrap().bus.dac.write(255);
+            machine.sound_cs.as_mut().unwrap().bus.dac.write(255);
+            machine.run_cycles(1000);
+            assert!((machine.drain_audio()[0] - 2. * expected).abs() < 1e-6);
+        }
+    }
+}
+
+#[test]
 fn the_audio_comes_out_at_the_requested_rate() {
     let mut machine = complete_machine();
     machine.run_cycles(1_000_000); // one CPU second

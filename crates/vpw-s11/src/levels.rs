@@ -16,9 +16,9 @@
 //! static struct hc55516_interface s11xs_hc55516Int2 = { 2, { 100, 100 }, ... }; // :481
 //! ```
 //!
-//! Two DACs at 25 and two speech channels at 100 — one of each per board — plus
-//! the FM at 10. Five channels into **one** mixer, where the level enters
-//! linearly: `(volume * mixing_level) / (100*100)` (`mixer.c:607`).
+//! Two DACs at 25 and two speech channels at 100 share the mono bus with
+//! both FM outputs at 10 each. The calibrated XS path applies those
+//! percentages directly, as in PinMAME's `mixer_play_streamed_sample_16`.
 //!
 //! # Why they cannot be averaged in pairs
 //!
@@ -40,15 +40,7 @@ pub const CVSD: f32 = 100.0;
 /// The music (`s11cs_ym2151Int`, `wmssnd.c:731`).
 pub const YM2151: f32 = 10.0;
 
-/// Sums sources already multiplied by their levels, and brings the result back
-/// into range.
-///
-/// The original does not do this last part: it scales each channel by its level
-/// over ten thousand, sums, and clips whatever sticks out (`mixer.c:607`). That
-/// works there because the levels are set against a known headroom. Here the
-/// sum is divided by the levels that went into it, so the balance is the
-/// original's and the output cannot clip on its own — which is what a browser
-/// needs, since there is nothing downstream to catch it.
+/// Normalized output for standalone boards and uncalibrated configurations.
 pub fn weighted(sources: &[(f32, f32)]) -> f32 {
     let total: f32 = sources.iter().map(|(level, _)| level).sum();
     if total <= 0.0 {

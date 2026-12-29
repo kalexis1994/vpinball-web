@@ -33,8 +33,12 @@ pub const CORNER_HZ: f32 = 12.0;
 
 impl DcBlocker {
     pub fn new(sample_rate: u32) -> Self {
+        Self::with_cutoff(sample_rate, CORNER_HZ)
+    }
+
+    pub fn with_cutoff(sample_rate: u32, cutoff_hz: f32) -> Self {
         // The usual first-order mapping. At 48 kHz and 12 Hz this is 0.99843.
-        let r = 1.0 - (std::f32::consts::TAU * CORNER_HZ / sample_rate.max(1) as f32);
+        let r = 1.0 - (std::f32::consts::TAU * cutoff_hz / sample_rate.max(1) as f32);
         Self {
             r: r.clamp(0.0, 0.99999),
             last_in: 0.0,

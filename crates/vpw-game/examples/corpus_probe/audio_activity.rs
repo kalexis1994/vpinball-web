@@ -128,6 +128,7 @@ impl Activity {
     pub fn level_error(&self, set: &str) -> Option<&'static str> {
         // Only apply calibrated bounds to sets measured with factory settings.
         let minimum_rms = match set.to_ascii_lowercase().as_str() {
+            "esha_la3" | "taxi_l4" | "simpprty" => 1024.,
             "monopoly" | "afm_113b" | "tom_13" | "mm_109b" | "lotr" | "sprk_103" => 768.,
             "apollo13" | "jupk_600" => 256.,
             _ => return None,
@@ -149,6 +150,24 @@ impl Activity {
             "ac_rms_pcm16":self.rms_pcm16(),
             "peak":self.peak, "quiet_runs":self.gaps, "trailing_quiet":self.quiet
         })
+    }
+}
+
+#[test]
+fn system_11_and_simpsons_require_more_than_their_previous_gameplay_levels() {
+    let mut monitor = Activity::default();
+    let quiet = 832. / 32768.;
+    let frames = [[quiet; 2], [-quiet; 2]].repeat(AUDIO_RATE as usize / 2);
+    monitor.observe(&frames, frames.len());
+    assert!(monitor.level_error("lotr").is_none());
+    let sets = ["esha_la3", "TAXI_L4", "simpprty"];
+    for set in sets {
+        assert!(monitor.level_error(set).is_some());
+    }
+    let audible = [[0.0625; 2], [-0.0625; 2]].repeat(AUDIO_RATE as usize / 2);
+    monitor.observe(&audible, audible.len());
+    for set in sets {
+        assert!(monitor.level_error(set).is_none());
     }
 }
 

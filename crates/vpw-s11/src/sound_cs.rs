@@ -384,4 +384,8 @@ impl CsSoundBoard {
     pub fn sources(&self) -> [(f32, f32); 3] {
         self.bus.sources()
     }
+
+    pub(crate) fn fm_mono(&self) -> f32 {
+        self.bus.ym_sample
+    }
 }
