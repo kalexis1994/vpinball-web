@@ -41,6 +41,18 @@ fn catalog(m: &Model) -> Vec<Row> {
             action: format!("drop-table:{index}"),
         });
     }
+    for (index, pack) in m.catalog.packs.iter().enumerate() {
+        if pack.to_lowercase().contains(&query) {
+            rows.push(Row {
+                title: pack.clone(),
+                detail: "PinUp media".into(),
+                status: "Stored locally".into(),
+                ok: true,
+                action: format!("drop-pack:{index}"),
+                thumbnail: None,
+            });
+        }
+    }
     for (index, rom) in m.catalog.roms.iter().enumerate() {
         if !rom.to_lowercase().contains(&query) {
             continue;
@@ -77,6 +89,14 @@ fn review(m: &Model) -> Vec<Row> {
             title.clone(),
             "Stored table".into(),
             format!("Matched to {set}"),
+            true,
+        );
+    }
+    for pack in &plan.packs {
+        add(
+            pack.name.clone(),
+            format!("{} · {}", bytes(pack.size), pack.origin),
+            "PinUp media".into(),
             true,
         );
     }
@@ -133,7 +153,7 @@ pub(super) fn draw(p: &mut Page, m: &Model, index: usize) {
     let mut y = 98.;
     if reviewing {
         let plan = m.review.as_ref().unwrap();
-        let count = plan.tables.len() + plan.roms.len();
+        let count = plan.tables.len() + plan.roms.len() + plan.packs.len();
         p.button("cancel", "Cancel", Rect::new(x, y, w * 0.36, 42.), false);
         if count > 0 {
             p.button(

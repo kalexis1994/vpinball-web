@@ -74,6 +74,7 @@ impl Table {
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Catalog {
+    pub packs: Vec<String>,
     pub tables: Vec<Table>,
     pub roms: Vec<String>,
     pub wpc: Vec<String>,
@@ -117,6 +118,7 @@ impl Catalog {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 pub struct Review {
+    pub packs: Vec<Incoming>,
     pub tables: Vec<Incoming>,
     pub roms: Vec<Incoming>,
     pub adopted: Vec<(String, String)>,

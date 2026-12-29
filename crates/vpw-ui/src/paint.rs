@@ -80,6 +80,8 @@ pub struct Frame {
     pub scene: [f32; 2],
     pub size: Vec2,
     pub quads: Vec<Quad>,
+    /// First quad composited above the image layer (e.g. FullDMD captions).
+    pub overlay_start: Option<usize>,
     pub images: Vec<FrameImage>,
     pub cabinet_progress: f32,
 }
@@ -90,6 +92,7 @@ impl Frame {
             size,
             scene: [0., 1.],
             quads: Vec::new(),
+            overlay_start: None,
             images: Vec::new(),
             cabinet_progress: 1.,
         }

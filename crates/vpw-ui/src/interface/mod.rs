@@ -212,6 +212,11 @@ impl Interface {
                     return json!([kind, id]);
                 }
             }
+            "drop-pack" => {
+                if let Some(pack) = index.and_then(|i| self.model.catalog.packs.get(i)) {
+                    return json!(["drop-pack", pack]);
+                }
+            }
             "drop-rom" => {
                 if let Some(set) = index.and_then(|i| self.model.catalog.roms.get(i)) {
                     return json!(["drop-rom", set]);

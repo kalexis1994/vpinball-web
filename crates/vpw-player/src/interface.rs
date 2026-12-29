@@ -115,6 +115,14 @@ pub fn interface_event(kind: &str, json: &str) -> Result<String, JsValue> {
     with_player(|player| {
         let previous = player.interface.state.screen;
         if kind == "stats"
+            && player
+                .table
+                .as_ref()
+                .is_some_and(|t| t.pin_display().screen(1).is_some())
+        {
+            data["fullDmd"] = true.into();
+        }
+        if kind == "stats"
             && player.interface.state.model.monitor == vpw_ui::telemetry::MonitorMode::Full
         {
             // Linear memory capacity of the player instance, excluding other workers and VRAM.

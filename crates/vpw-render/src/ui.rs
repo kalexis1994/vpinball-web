@@ -214,13 +214,20 @@ impl UiRenderer {
         pass.set_bind_group(0, &self.atlas, &[]);
         pass.set_vertex_buffer(0, buffer.slice(..));
         let mut index = frame.quads.len() as u32;
-        pass.draw(0..4, 0..index);
+        let split = frame
+            .overlay_start
+            .map_or(index, |start| (start as u32).min(index));
+        pass.draw(0..4, 0..split);
         for placement in &frame.images {
             if let Some(image) = self.images.get(&placement.key) {
                 pass.set_bind_group(0, &image.bind, &[]);
                 pass.draw(0..4, index..index + 1);
                 index += 1;
             }
+        }
+        if split < frame.quads.len() as u32 {
+            pass.set_bind_group(0, &self.atlas, &[]);
+            pass.draw(0..4, split..frame.quads.len() as u32);
         }
     }
 }

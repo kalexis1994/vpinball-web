@@ -37,7 +37,7 @@ pub mod controller;
 pub mod grouping;
 pub mod items;
 mod light_sequence;
-mod pin_display;
+pub mod pin_display;
 pub mod sound;
 mod table_lighting;
 pub mod telemetry;
@@ -304,6 +304,8 @@ impl Drop for Game {
 /// It is behind an `Rc` because the host, every game item and the `Table1`
 /// object all need it, and they outlive any single call.
 pub struct GameState {
+    display: Rc<pin_display::PinDisplay>,
+    sequencers: Vec<Rc<items::Item>>,
     lighting: Cell<vpw_table::geometry::LightingSettings>,
     table_object: String,
     pub engine: Rc<RefCell<Engine>>,
@@ -478,6 +480,8 @@ impl Game {
                 g.table_sound_volume,
             )),
             messages: RefCell::new(Vec::new()),
+            sequencers: Vec::new(),
+            display: Default::default(),
             clock_ms: Cell::new(0.0),
             resolved: RefCell::new(HashMap::new()),
             size: ((g.right - g.left).max(1.0), (g.bottom - g.top).max(1.0)),
@@ -498,6 +502,7 @@ impl Game {
         let collections = state.items.collections(vpx);
         let mut state = state;
         let initial = Rc::get_mut(&mut state).expect("nothing else holds the state yet");
+        initial.sequencers = light_sequence::bind(vpx, &initial.items, &collections);
         initial.collection_events = collection_events::CollectionEvents::new(vpx, &collections);
         initial.collections = collections;
 
@@ -720,6 +725,20 @@ impl Game {
         }
     }
 
+    pub fn pin_display(&self) -> &pin_display::PinDisplay {
+        &self.state.display
+    }
+
+    pub fn sequence_counts(&self) -> (u64, u64) {
+        self.state
+            .sequencers
+            .iter()
+            .fold((0, 0), |(updates, done), item| {
+                let sequence = item.sequence.get().unwrap().borrow();
+                (updates + sequence.updates, done + sequence.completions)
+            })
+    }
+
     pub fn items(&self) -> &Items {
         &self.state.items
     }
@@ -878,6 +897,7 @@ impl Game {
         }
         self.clock_ms += STEP_MS;
         self.state.clock_ms.set(self.clock_ms);
+        self.state.display.advance(self.clock_ms as u64);
 
         // The ROM runs on the table's clock, not on its own thread. It is a
         // no-op until the script says `Controller.Run`, and on a table with no
@@ -1451,6 +1471,17 @@ impl Game {
     /// parts have been animated and before anything is drawn
     /// (`player.cpp:2132`).
     pub fn new_frame(&mut self) {
+        for item in &self.state.sequencers {
+            let completed = item
+                .sequence
+                .get()
+                .unwrap()
+                .borrow_mut()
+                .advance(self.clock_ms as u64);
+            if completed {
+                self.fire(&item.name, "PlayDone", None);
+            }
+        }
         self.state
             .items
             .advance_lamps((self.clock_ms - self.last_frame_ms) as f32);
@@ -2138,8 +2169,7 @@ impl Host for TableHost {
         // [`GameState::controller`].
         let id = prog_id.to_ascii_lowercase();
         if id == "pinupplayer.pindisplay" {
-            log::warn!("PinUp Player display and external media are unavailable");
-            return Ok(Value::Object(Rc::new(pin_display::OfflineDisplay)));
+            return Ok(Value::Object(self.state.display.clone()));
         }
         if id.contains("vpinmame") {
             return Ok(Value::Object(self.state.controller()));

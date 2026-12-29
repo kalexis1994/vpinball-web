@@ -8,6 +8,7 @@
 #![cfg(target_arch = "wasm32")]
 
 mod interface;
+mod pin_display;
 mod rom_archive;
 pub mod table_api;
 mod touch_switches;
@@ -511,7 +512,19 @@ impl Player {
         }
 
         let t3 = clock_ms();
-        self.refresh_score(now_ms);
+        if let Some(table) = self
+            .table
+            .as_ref()
+            .filter(|t| t.pin_display().screen(1).is_some())
+        {
+            if let Some(page) = self.interface.page.as_mut().filter(|p| p.live)
+                && let Some(panel) = page.score
+            {
+                pin_display::compose(&mut page.frame, panel, table.pin_display());
+            }
+        } else {
+            self.refresh_score(now_ms);
+        }
         let overlay = self
             .interface
             .page
@@ -1530,6 +1543,28 @@ pub fn release_plunger() {
 #[wasm_bindgen(js_name = plungerPull)]
 pub fn plunger_pull() -> Option<f32> {
     with_player(|player| player.table.as_ref()?.plunger_pull()).flatten()
+}
+
+/// Numeric telemetry for scripted tables without a ROM. No script evaluation.
+#[wasm_bindgen(js_name = scriptNumber)]
+pub fn script_number(name: &str, index: Option<i32>) -> Option<f64> {
+    with_player(|player| {
+        let game = player.table.as_ref()?;
+        let value = game.script().get_global(name)?;
+        match index {
+            Some(index) => value
+                .to_array()
+                .ok()?
+                .try_borrow()
+                .ok()?
+                .get(&[index])
+                .ok()?
+                .to_number()
+                .ok(),
+            None => value.to_number().ok(),
+        }
+    })
+    .flatten()
 }
 
 /// What the UI can read at any time for the HUD.

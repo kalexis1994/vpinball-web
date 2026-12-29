@@ -15,12 +15,12 @@ export class Catalog {
 
   async refresh() {
     if (!storage.storageAvailable()) return this.dispatch('catalog', { unavailable: true });
-    const [tables, roms, usage] = await Promise.all([
-      storage.loadLibrary(), storage.listRoms(), storage.storageUsage(),
+    const [tables, roms, usage, packs] = await Promise.all([
+      storage.loadLibrary(), storage.listRoms(), storage.storageUsage(), storage.listPacks(),
     ]);
     this.tables = tables;
     return this.dispatch('catalog', {
-      tables, roms, wpc: __VPW_WPC_SETS__, looseOnly: !canReadZips(), ...usage,
+      tables, roms, packs, wpc: __VPW_WPC_SETS__, looseOnly: !canReadZips(), ...usage,
     });
   }
 
@@ -31,6 +31,7 @@ export class Catalog {
       const plan = await planImport(files, p => void this.dispatch('progress', p));
       this.pending = plan;
       await this.dispatch('review', {
+        packs: plan.packs.map(({ key, file }) => ({ name: key, size: file.size, origin: file.name })),
         tables: plan.tables.map(t => ({
           name: t.parsed?.meta.tableName || t.fileName, size: t.size, origin: t.origin,
           replaces: Boolean(t.replaces), error: t.error, rom: t.matchedRom ?? t.parsed?.meta.rom,
@@ -58,13 +59,15 @@ export class Catalog {
       const failures = await applyPlan(plan, {
         table: (file, parsed) => storage.addTable(file, parsed ?? undefined),
         rom: storage.addRom,
+        pack: storage.storePack,
       }, progress => void this.dispatch('progress', progress));
       forgetLoadedTable();
       await this.refresh();
       await this.dispatch('stored', failures);
     }
-    if (action === 'drop-table' || action === 'drop-rom') {
+    if (action === 'drop-table' || action === 'drop-rom' || action === 'drop-pack') {
       if (action === 'drop-table') await storage.removeTable(id);
+      else if (action === 'drop-pack') await storage.storePack(id);
       else await storage.removeRom(id);
       forgetLoadedTable();
       await this.refresh();

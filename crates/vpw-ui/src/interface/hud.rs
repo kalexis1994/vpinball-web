@@ -60,11 +60,19 @@ fn side_space(width: f32, m: &Model) -> Option<f32> {
     (room >= 152.).then_some(room)
 }
 
+fn score_aspect(m: &Model) -> f32 {
+    if m.stats["fullDmd"] == true {
+        16. / 9.
+    } else {
+        4.
+    }
+}
+
 fn scene_interval(size: Vec2, m: &Model) -> [f32; 2] {
     if !separate_backglass(m) || side_space(size.x, m).is_some() {
         return [0., 1.];
     }
-    let fraction = (size.x * 0.25 / size.y).min(0.13);
+    let fraction = (size.x / score_aspect(m) / size.y).min(0.13);
     match m.settings["scoreDock"].as_str().unwrap_or("top") {
         "hidden" => [0., 1.],
         "bottom" => [0., 1. - fraction],
@@ -79,6 +87,7 @@ pub(super) fn live(p: &mut Page, m: &Model) {
     let short = size.y.min(width);
     let s = (short / 380.).clamp(0.66, 1.22);
     let separate = separate_backglass(m);
+    let aspect = score_aspect(m);
     let room = side_space(width, m);
     let dock = m.settings["scoreDock"].as_str().unwrap_or("top");
     let left = m.settings["scoreSide"] == "left";
@@ -88,18 +97,18 @@ pub(super) fn live(p: &mut Page, m: &Model) {
     let flipper_y = bottom - key - 13.;
     let plunger_y = flipper_y - 2.1 * key;
     if room.is_none() && separate && dock != "hidden" {
-        let height = (width * 0.25).min(size.y * 0.13);
+        let height = (width / aspect).min(size.y * 0.13);
 
         p.score = Some([
-            (width - height * 4.) / 2.,
+            (width - height * aspect) / 2.,
             if top > 0. { 0. } else { bottom },
-            height * 4.,
+            height * aspect,
             height,
         ]);
     } else if let Some(room) = room.filter(|_| separate) {
         let w = (room - 56.).min(640.).min(size.y);
         let cx = if left { room * 0.5 } else { width - room * 0.5 };
-        let score_height = w * 0.25;
+        let score_height = w / aspect;
         // The score and artwork share a column with the selected side's controls.
         let panel_bottom = if m.touch {
             if left { flipper_y } else { plunger_y }
@@ -121,16 +130,18 @@ pub(super) fn live(p: &mut Page, m: &Model) {
             }
         }
         p.score = Some([cx - w * 0.5, y, w, score_height]);
-    } else if !separate && m.stats["backbox"] != true {
+    } else if !separate && (m.stats["backbox"] != true || m.stats["fullDmd"] == true) {
         let w = (width * 0.29).min(324.);
-        p.score = Some([if left { 12. } else { width - w - 12. }, 12., w, w * 0.25]);
+        p.score = Some([if left { 12. } else { width - w - 12. }, 12., w, w / aspect]);
     }
     if let Some([x, y, w, h]) = p.score {
         // Segment artwork has transparent gaps for physical backglass windows.
         // A standalone display needs its own opaque backing, even between digits.
         let panel = Rect::new(x, y, w, h);
         p.frame.fill(panel, 0., [0, 0, 0, 255]);
-        p.frame.image("@score", panel);
+        if m.stats["fullDmd"] != true {
+            p.frame.image("@score", panel);
+        }
     }
     let mut pause_x = if left { width - 60. } else { 12. };
     if let Some(score) = score_bounds(p, m)

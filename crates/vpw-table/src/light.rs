@@ -498,7 +498,7 @@ pub struct Lamp {
 }
 
 // light.cpp::clampLightState preserves fractional levels, VB True and blinking.
-fn clamp_state(value: f32) -> f32 {
+pub fn clamp_state(value: f32) -> f32 {
     if (0.0..=1.0).contains(&value) || value == BLINKING {
         value
     } else {

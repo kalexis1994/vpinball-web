@@ -4,6 +4,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const output = resolve('../target/scripted-tables');
+const fullGame = process.env.VPW_FULL_GAME === '1';
+test.describe.configure({ mode: 'parallel' });
 const tables = [
   ['jaws', process.env.VPW_JAWS_ZIP],
   ['tna', process.env.VPW_TNA_ZIP],
@@ -11,9 +13,9 @@ const tables = [
 test.use({ viewport: { width: 1280, height: 720 }, launchOptions: { args: ['--enable-gpu'] } });
 
 for (const [name, path] of tables) {
-  test('import and launch a ball without firmware ' + name, async ({ page }) => {
+  test((fullGame ? 'finish a scripted game ' : 'import and launch a ball without firmware ') + name, async ({ page }) => {
     test.skip(!path, 'Set the path to the local ZIP.');
-    test.setTimeout(180_000);
+    test.setTimeout(fullGame ? 600_000 : 180_000);
     mkdirSync(output, { recursive: true });
     const errors = new Set<string>();
     const capture = (text: string) => {
@@ -25,13 +27,14 @@ for (const [name, path] of tables) {
     page.on('pageerror', error => capture(error.message));
     page.on('console', message => {
       const text = message.text();
-      if (message.type() === 'error' || /panicked|script failed|VBScript error|device lost|validation error/i.test(text))
+      if (message.type() === 'error' || /panicked|script failed|VBScript error|device lost|validation error|PinUp .*unavailable/i.test(text))
         capture(text);
     });
     await page.goto('/');
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: 'Content' }).click();
-    await page.locator('input[type=file]').setInputFiles(resolve(path!));
+    const pack = name === 'tna' && process.env.VPW_TNA_PACK;
+    await page.locator('input[type=file]').setInputFiles(pack ? [resolve(path!), resolve(pack)] : resolve(path!));
     const review = page.getByRole('dialog');
     await review.getByRole('button', { name: /Add all/ }).click({ timeout: 60_000 });
     await expect(review).toHaveCount(0, { timeout: 45_000 });
@@ -73,6 +76,53 @@ for (const [name, path] of tables) {
         balls.slice(initialBalls).some(([, y, , vx, vy]) =>
           y < 1000 && Math.hypot(vx, vy) > 3))).toBe(true);
       expect([...errors]).toEqual([]);
+      if (fullGame) {
+        const history = [];
+        const seen = new Set<number>();
+        const count = name === 'jaws' ? 5 : 3;
+        for (let turn = 0; turn < 240; turn++) {
+          const state = await page.evaluate(async () => {
+            const host = await (await import('/src/lib/host.ts')).getHost();
+            const read = (key: string, index?: number) => host.call<number>('scriptNumber', [key, index]);
+            const player = await read('CurrentPlayer');
+            const [active, remaining, live, score] = await Promise.all([
+              read('bGameInPlay'), read('BallsRemaining', player), read('BallsOnPlayfield'), read('Score', player),
+            ]);
+            const display = JSON.parse(await host.call<string>('scriptDisplayStats'));
+            return { player, active, remaining, live, score, display };
+          });
+          history.push(state);
+          writeFileSync(resolve(output, name + '-game.json'), JSON.stringify(history));
+          if (state.active && !seen.has(state.remaining)) {
+            console.log(name, state);
+            seen.add(state.remaining);
+            await page.screenshot({ path: resolve(output, name + '-' + state.remaining + '.png') });
+          }
+          if (pack && state.display.clip?.startsWith('dmd_drain/') && state.display.frames > 0) {
+            await page.screenshot({ path: resolve(output, name + '-bonus.png') });
+          }
+          if (!state.active || errors.size) break;
+          await page.keyboard.press('Space', { delay: 960 });
+          await page.waitForTimeout(1000);
+        }
+        expect([...errors]).toEqual([]);
+        expect([...seen].filter(n => n > 0)).toEqual(Array.from({ length: count }, (_, i) => count - i));
+        expect(history.at(-1)?.active).toBe(0);
+        expect(history.at(-1)?.remaining).toBe(0);
+        expect(history.some(state => state.score > 0)).toBe(true);
+        if (name === 'jaws') {
+          expect(history.at(-1)?.display.updates).toBeGreaterThan(0);
+          expect(history.at(-1)?.display.completed).toBeGreaterThan(0);
+        } else {
+          expect(history.some(state => state.display.captions > 0)).toBe(true);
+          if (pack) {
+            expect(history.some(s => s.display.labels > 0 && s.display.page === 1)).toBe(true);
+            expect(history.at(-1)?.display.frames).toBeGreaterThan(30);
+            expect(history.some(s => s.display.clip?.startsWith('dmd_camera/'))).toBe(true);
+            expect(history.some(s => s.display.clip?.startsWith('dmd_drain/'))).toBe(true);
+          }
+        }
+      }
     } finally {
       await page.screenshot({ path: resolve(output, name + '.png') });
     }

@@ -5,8 +5,10 @@ import { startAudio, stopAudio } from '../lib/audio';
 import { settings } from '../lib/settings';
 import type { TableEntry } from '../lib/types';
 import type { Dispatch } from './surface';
+import { PinUpDecoder } from './pinUpDecoder';
 
 export class Session {
+  private pinUp?: PinUpDecoder;
   private disconnect?: () => void;
   private timer?: number;
   private running = false;
@@ -48,9 +50,15 @@ export class Session {
       void player.setMix(s.volumeMachine, s.volumeTable);
       this.disconnect = player.connectInput(player.playerCanvas());
       this.running = true;
+      this.pinUp = await PinUpDecoder.open().catch(error => {
+        console.warn('PinUp pack unavailable', error);
+        return undefined;
+      });
       await this.dispatch('game');
+      this.pinUp?.visibility(this.visible);
       this.timer = window.setInterval(() => void this.poll(), 250);
     } catch (error) {
+      this.pinUp?.close();
       await player.stopTable();
       throw error;
     }
@@ -72,6 +80,7 @@ export class Session {
   visibility(live: boolean) {
     if (this.visible === live) return;
     this.visible = live;
+    this.pinUp?.visibility(live);
     if (!live && this.running) {
       void player.releaseAllKeys();
       player.releasePlunger();
@@ -83,6 +92,8 @@ export class Session {
   }
 
   async quit() {
+    this.pinUp?.close();
+    this.pinUp = undefined;
     await player.saveMachineState();
     this.running = false;
     this.disconnect?.();

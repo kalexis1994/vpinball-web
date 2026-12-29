@@ -11,7 +11,8 @@ import ParseWorker from './parse.worker?worker';
 import type { ParseRequest, ParseResponse } from './parse.worker';
 
 const DB_NAME = 'vpinball-web';
-const DB_VERSION = 4;
+const DB_VERSION = 5;
+const STORE_PACKS = 'pinup';
 
 const STORE_TABLES = 'tables'; // TableEntry, keyPath: id
 const STORE_FILES = 'files'; // Blob of the .vpx, key: id
@@ -48,6 +49,7 @@ function openDb(): Promise<IDBDatabase> {
       }
       for (const name of [
         STORE_FILES,
+        STORE_PACKS,
         STORE_THUMBS,
         STORE_ROMS,
         STORE_SAVES,
@@ -243,10 +245,29 @@ export async function removeTable(id: string): Promise<TableEntry[]> {
 
 /** Wipes the whole library. */
 export async function clearLibrary(): Promise<void> {
-  await transact([STORE_TABLES, STORE_FILES, STORE_THUMBS], 'readwrite', async (tx) => {
+  await transact([STORE_TABLES, STORE_FILES, STORE_THUMBS, STORE_PACKS], 'readwrite', async (tx) => {
+    tx.objectStore(STORE_PACKS).clear();
     tx.objectStore(STORE_TABLES).clear();
     tx.objectStore(STORE_FILES).clear();
     tx.objectStore(STORE_THUMBS).clear();
+  });
+}
+
+export function listPacks() {
+  return transact([STORE_PACKS], 'readonly', tx =>
+    promisify(tx.objectStore(STORE_PACKS).getAllKeys() as IDBRequest<string[]>));
+}
+
+export function readPack(key: string) {
+  return transact([STORE_PACKS], 'readonly', tx =>
+    promisify(tx.objectStore(STORE_PACKS).get(key) as IDBRequest<Blob | undefined>));
+}
+
+export function storePack(key: string, file?: File) {
+  return transact([STORE_PACKS], 'readwrite', async tx => {
+    const store = tx.objectStore(STORE_PACKS);
+    if (file) store.put(file, key);
+    else store.delete(key);
   });
 }
 

@@ -333,6 +333,9 @@ pub fn clamp_interval(ms: f64) -> f64 {
 
 /// One part of the table.
 pub struct Item {
+    pub(super) sequence: std::cell::OnceCell<RefCell<crate::light_sequence::Sequencer>>,
+    saved_light_state: Cell<Option<f32>>,
+    sequence_visibility: Cell<Option<bool>>,
     lamp: Option<Box<RefCell<vpw_table::light::Lamp>>>,
     pub(super) light_changed: Cell<bool>,
     ball_refs: Rc<crate::BallRefs>,
@@ -413,7 +416,25 @@ impl Item {
 
     /// Whether the script changed anything the renderer has to notice.
     pub fn visible(&self) -> bool {
-        self.visual.visible.get()
+        self.sequence_visibility
+            .get()
+            .unwrap_or(self.visual.visible.get())
+    }
+
+    pub(super) fn sequence_state(&self, on: Option<bool>) {
+        if let Some(lamp) = &self.lamp {
+            let mut lamp = lamp.borrow_mut();
+            if let Some(on) = on {
+                if self.saved_light_state.get().is_none() {
+                    self.saved_light_state.set(Some(lamp.state()));
+                }
+                lamp.set_state(u8::from(on) as f32);
+            } else if let Some(state) = self.saved_light_state.take() {
+                lamp.set_state(state);
+            }
+        } else {
+            self.sequence_visibility.set(on);
+        }
     }
 
     /// A wall's `SideVisible`. True for everything else, which has no side.
@@ -554,6 +575,11 @@ impl Object for Item {
     fn get(&self, name: &str, args: &[Value]) -> Result<Value> {
         let mut buf = [0; MAX_NAME];
         let lower = folded_name(name, &mut buf);
+        if let Some(sequence) = self.sequence.get()
+            && let Some(value) = sequence.borrow_mut().call(&lower, args)?
+        {
+            return Ok(value);
+        }
         if let Some(v) = self.common_get(&lower)? {
             return Ok(v);
         }
@@ -607,6 +633,12 @@ impl Object for Item {
     fn set(&self, name: &str, _args: &[Value], value: Value, _by_ref: bool) -> Result<()> {
         let mut buf = [0; MAX_NAME];
         let lower = folded_name(name, &mut buf);
+        if lower == "updateinterval"
+            && let Some(sequence) = self.sequence.get()
+        {
+            sequence.borrow_mut().interval_ms = value.to_int()?.max(1) as u32;
+            return Ok(());
+        }
         if self.common_set(&lower, &value)? {
             return Ok(());
         }
@@ -731,7 +763,12 @@ impl Item {
         let v = &self.visual;
         if let Some(lamp) = self.lamp() {
             match name {
-                "state" | "getinplaystate" => return Ok(Some(Value::Double(lamp.state().into()))),
+                "state" => {
+                    return Ok(Some(Value::Double(
+                        self.saved_light_state.get().unwrap_or(lamp.state()).into(),
+                    )));
+                }
+                "getinplaystate" => return Ok(Some(Value::Double(lamp.state().into()))),
                 "intensity" => return Ok(Some(Value::Double(lamp.intensity().into()))),
                 "getinplayintensity" => return Ok(Some(Value::Double(lamp.level().into()))),
                 _ => {}
@@ -802,7 +839,12 @@ impl Item {
             "text" => *v.text.borrow_mut() = value.to_str()?,
             "state" if let Some(lamp) = &self.lamp => {
                 let state = value.to_number()? as f32;
-                lamp.borrow_mut().set_state(state);
+                if self.saved_light_state.get().is_some() {
+                    self.saved_light_state
+                        .set(Some(vpw_table::light::clamp_state(state)));
+                } else {
+                    lamp.borrow_mut().set_state(state);
+                }
             }
             "intensity" if let Some(lamp) = &self.lamp => {
                 let intensity = value.to_number()? as f32;
@@ -1822,6 +1864,9 @@ impl Items {
             }
             let (hit_event, threshold) = hit_rules(item);
             let entry = Rc::new(Item {
+                sequence: Default::default(),
+                saved_light_state: Cell::new(None),
+                sequence_visibility: Cell::new(None),
                 lamp,
                 light_changed: Cell::new(false),
                 ball_refs: ball_refs.clone(),

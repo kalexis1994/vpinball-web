@@ -74,6 +74,7 @@ export interface AlternateMatch {
 }
 
 export interface Plan {
+  packs: { key: string; file: File }[];
   tables: FoundTable[];
   roms: FoundRom[];
   /** Library tables that stop being orphans if this is accepted. */
@@ -119,6 +120,7 @@ export async function planImport(
   const errors: string[] = [];
   const tableFiles: Candidate[] = [];
   const romFiles: Candidate[] = [];
+  const packs: Plan['packs'] = [];
 
   // --- Unpack ---------------------------------------------------------------
 
@@ -148,6 +150,11 @@ export async function planImport(
     // `.bin` — and never a table or another zip. So anything holding either of
     // those is an archive to be opened, and anything else is firmware named
     // after the file it arrived in.
+    const key = packKey(entries);
+    if (key) {
+      packs.push({ key, file });
+      continue;
+    }
     const inner = entries.filter((e) => isTableFile(e.name) || isZip(e.name));
     if (inner.length === 0) {
       romFiles.push(fromFile(file));
@@ -316,8 +323,17 @@ export async function planImport(
     unclaimed,
     alternates,
     errors,
-    empty: tables.length === 0 && roms.length === 0,
+    packs,
+    empty: tables.length === 0 && roms.length === 0 && packs.length === 0,
   };
+}
+
+export function packKey(entries: ZipEntry[]) {
+  const paths = new Set(entries.map(e => e.path.toLowerCase()));
+  for (const path of paths) {
+    const key = /^([^/]+)\/triggers\.pup$/.exec(path)?.[1];
+    if (key && paths.has(key + '/screens.pup') && paths.has(key + '/playlists.pup')) return key;
+  }
 }
 
 /** Carries out a plan the user has accepted. */
@@ -326,12 +342,20 @@ export async function applyPlan(
   add: {
     table: (file: File, parsed: ParsedTable | null) => Promise<unknown>;
     rom: (file: File) => Promise<unknown>;
+    pack?: (key: string, file: File) => Promise<unknown>;
   },
   onProgress?: (p: Progress) => void,
 ): Promise<string[]> {
   const failures: string[] = [];
-  const total = plan.tables.length + plan.roms.length;
+  const total = plan.tables.length + plan.roms.length + plan.packs.length;
   let done = 0;
+  for (const { key, file } of plan.packs) {
+    onProgress?.({ stage: 'reading', name: file.name, done: done++, total });
+    try {
+      if (!add.pack) throw new Error('PinUp storage unavailable');
+      await add.pack(key, file);
+    } catch (e) { failures.push(file.name + ': ' + message(e)); }
+  }
 
   // Store firmware first so tables are playable even during a long import.
   for (const rom of plan.roms) {

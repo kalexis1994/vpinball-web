@@ -58,6 +58,14 @@ anything is kept. Return to **Library** to launch a table. The home screen
 shows available tables and reads [embedded previews and machine profiles](docs/table-packages.md#launcher-artwork)
 when present.
 
+For a scripted FullDMD table such as Total Nuclear Annihilation VPW 2.3,
+add the table ZIP and the separate PinUp media ZIP in **Settings → Content**.
+The archive should contain a game folder such as `tna/` with `screens.pup`,
+`playlists.pup` and `triggers.pup` directly inside it. Keep the folder intact.
+The player reads the root trigger configuration for screen 1 and decodes local
+clips on demand. No PinUp installer is needed. Without the pack, the table
+can still draw script labels over a dark background.
+
 Nothing is uploaded anywhere. There is no server: the table is parsed, the
 machine is emulated and the playfield is drawn in the tab.
 
@@ -558,6 +566,29 @@ cargo run --release -p vpw-at91 --example sweep -- /path/lotr.zip
 ```
 
 ## Tests
+
+### Play complete scripted games in Chrome
+
+Build the browser player first. Supply local archives through environment
+variables. Neither Jaws 50th Anniversary 3.2 nor Total Nuclear Annihilation
+VPW 2.3 needs a ROM.
+
+```powershell
+$env:VPW_BROWSER_CHANNEL = "chrome"
+$env:VPW_JAWS_ZIP = "C:\tables\jaws.zip"
+$env:VPW_TNA_ZIP = "C:\tables\tna.zip"
+$env:VPW_TNA_PACK = "C:\tables\tna-media.zip"
+$env:VPW_FULL_GAME = "1"
+npm --prefix web test -- scripted-tables pinup.spec --workers=1
+```
+
+The tests send keyboard input through the player. They check the script's
+remaining balls, positive score and exit from active play. They also check
+LightSeq completion on Jaws and FullDMD captions, video uploads and camera
+and drain triggers on TNA. Screenshots and JSON histories go under
+`target/scripted-tables/`. Omit `VPW_FULL_GAME` for a launch smoke test.
+Omit `VPW_TNA_PACK` for a table-only run. The separate GIF test requires
+Chrome with ImageDecoder and the original media archive.
 
 ### Run a corpus of tables with matching firmware
 
