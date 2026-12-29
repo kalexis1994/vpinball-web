@@ -117,19 +117,32 @@ pub(super) fn live(p: &mut Page, m: &Model) {
         };
         let mut y = (panel_bottom - score_height) * 0.5;
         if let Some(aspect) = m.backglass_aspect.filter(|ratio| *ratio > 0.) {
-            let available = (panel_bottom - score_height - 56.).max(0.);
+            let extra = if m.score_window.is_some() {
+                0.
+            } else {
+                score_height + 8.
+            };
+            let available = (panel_bottom - extra - 48.).max(0.);
             let height = (w / aspect).min(available);
             if height >= 64. {
                 let art_width = height * aspect;
-                y = (panel_bottom - height - score_height - 8.) * 0.5;
+                y = (panel_bottom - height - extra) * 0.5;
                 p.frame.image(
                     BACKGLASS_IMAGE,
                     Rect::new(cx - art_width * 0.5, y, art_width, height),
                 );
+                if let Some([left, top, width, fraction]) = m.score_window {
+                    p.score = Some([
+                        cx + (left - 0.5) * art_width,
+                        y + top * height,
+                        width * art_width,
+                        fraction * height,
+                    ]);
+                }
                 y += height + 8.;
             }
         }
-        p.score = Some([cx - w * 0.5, y, w, score_height]);
+        p.score.get_or_insert([cx - w * 0.5, y, w, score_height]);
     } else if !separate && (m.stats["backbox"] != true || m.stats["fullDmd"] == true) {
         let w = (width * 0.29).min(324.);
         p.score = Some([if left { 12. } else { width - w - 12. }, 12., w, w / aspect]);

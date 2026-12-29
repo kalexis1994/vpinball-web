@@ -151,6 +151,8 @@ pub struct Model {
     pub title: String,
     pub stats: Value,
     pub backglass_aspect: Option<f32>,
+    /// Normalized aperture for a scripted display in a generated backglass.
+    pub score_window: Option<[f32; 4]>,
     pub notice: String,
     pub monitor: crate::telemetry::MonitorMode,
     pub fullscreen: Option<bool>,

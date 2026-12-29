@@ -88,7 +88,10 @@ export class Session {
   }
 
   audioGesture() {
-    if (this.running) void startAudio();
+    if (this.running) {
+      this.pinUp?.audioGesture();
+      void startAudio();
+    }
   }
 
   async quit() {

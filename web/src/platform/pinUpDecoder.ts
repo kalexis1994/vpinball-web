@@ -2,12 +2,13 @@
 import { listZip, readZipEntry, type ZipEntry } from '../lib/archive';
 import { getHost, type PlayerHost } from '../lib/host';
 import { readPack } from '../lib/library';
-import { settings } from '../lib/settings';
+import { audio, type Engine } from '../lib/audio';
 import { PinUpImages } from './pinUpImages';
 
 type Clip = { generation: number; path: string; loop: boolean; volume: number; lengthMs: number };
 
 export class PinUpDecoder {
+  private channel?: ReturnType<Engine['connectMedia']>;
   private images: PinUpImages;
   private video = document.createElement('video');
   private canvas = new OffscreenCanvas(480, 270);
@@ -36,11 +37,27 @@ export class PinUpDecoder {
       const path = entry.path.toLowerCase();
       if (path.startsWith(key + '/')) files.set(path.slice(key.length + 1), entry);
     }
-    const rules = files.get('triggers.pup');
-    if (!rules || rules.size > 2_000_000) return;
-    const csv = new TextDecoder().decode(await readZipEntry(archive, rules));
-    await host.call('pinUpConfigure', [csv]);
-    return new PinUpDecoder(host, archive, files);
+    const config = await Promise.all(['triggers.pup', 'playlists.pup', 'screens.pup'].map(async name => {
+      const file = files.get(name);
+      if (!file || file.size > 2_000_000) throw new Error('Invalid PinUp configuration ' + name);
+      return new TextDecoder().decode(await readZipEntry(archive, file));
+    }));
+    await host.call('pinUpConfigure', config);
+    const decoder = new PinUpDecoder(host, archive, files);
+    try {
+      decoder.channel = (await audio()).connectMedia(decoder.video);
+    } catch (error) {
+      // Keep the picture available when a device has no audio output.
+      decoder.video.muted = true;
+      console.warn('PinUp audio unavailable', error);
+    }
+    return decoder;
+  }
+
+  audioGesture() {
+    if (!this.live || !this.url || !this.channel || this.closed) return;
+    if (this.video.muted) this.video.muted = false;
+    if (this.video.paused && !this.video.ended) void this.play();
   }
 
   visibility(live: boolean) {
@@ -57,8 +74,10 @@ export class PinUpDecoder {
   }
 
   private async play() {
+    const clip = this.clip;
     try { await this.video.play(); }
     catch (error) {
+      if (!this.live || this.closed || this.clip !== clip) return;
       if (error instanceof DOMException && error.name === 'NotAllowedError') {
         this.video.muted = true;
         await this.video.play().catch(() => {});
@@ -81,8 +100,7 @@ export class PinUpDecoder {
         if (next) await this.load(next);
       }
       if (!this.clip || !this.live) return;
-      const mix = settings();
-      this.video.volume = Math.min(1, this.clip.volume * mix.volume * mix.volumeTable / 100);
+      if (next) this.channel?.setVolume(next.volume);
       if (this.video.ended || this.video.error ||
           (this.clip.lengthMs > 0 && this.video.currentTime * 1000 >= this.clip.lengthMs)) {
         await this.host.call('pinUpFinished', [this.clip.generation]);
@@ -108,8 +126,8 @@ export class PinUpDecoder {
     if (this.closed) return;
     this.url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'video/mp4' }));
     this.video.loop = clip.loop;
-    this.video.volume = 0;
-    this.video.muted = false;
+    this.channel?.setVolume(clip.volume);
+    this.video.muted = !this.channel;
     this.video.src = this.url;
     if (this.live) void this.play();
     this.capture(clip);
@@ -142,6 +160,7 @@ export class PinUpDecoder {
 
   close() {
     this.closed = true;
+    this.channel?.close();
     this.images.update([]);
     window.clearTimeout(this.timer);
     this.reset();

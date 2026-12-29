@@ -69,10 +69,12 @@ pub fn pack() -> String {
 }
 
 #[wasm_bindgen(js_name=pinUpConfigure)]
-pub fn configure(csv: &str) {
+pub fn configure(csv: &str, playlists: &str, screens: &str) {
     with_player(|p| {
         if let Some(t) = &p.table {
-            t.pin_display().media.borrow_mut().configure(csv)
+            let mut media = t.pin_display().media.borrow_mut();
+            media.configure_volume(playlists, screens);
+            media.configure(csv);
         }
     });
 }
@@ -128,7 +130,8 @@ pub fn stats() -> String {
             serde_json::json!({"updates":updates,"completed":done,"frames":media.frames,
                 "clip":media.descriptor()["path"],"page":screen.as_ref().map(|s|s.page),
                 "labels":screen.as_ref().map(|s|s.labels.len()),
-                "captions":screentext(p),"imageFrames":media.image_frames
+                "captions":screentext(p),"imageFrames":media.image_frames,
+                "spriteFrames":p.scripted_score.as_ref().map(|s|s.display.revision)
             })
             .to_string(),
         )

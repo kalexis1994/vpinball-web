@@ -150,12 +150,15 @@ impl Object for PinDisplay {
                 arg(3).to_int()?,
                 arg(4).to_int()?,
             ),
+            "setvolumecurrent" if arg(0).to_int()? == 1 => {
+                self.media.borrow_mut().set_current_volume(arg(1).to_int()?)
+            }
             "playstop" if arg(0).to_int()? == 1 => self.media.borrow_mut().stop(),
             "setbackground" if arg(0).to_int()? == 1 => {
                 self.media.borrow_mut().background_mode = arg(1).to_bool()?
             }
             "sendmsg" => self.media.borrow_mut().message(&string(0)?),
-            "playlistplayex" | "playstop" | "setbackground" => {}
+            "playlistplayex" | "playstop" | "setbackground" | "setvolumecurrent" => {}
             _ => return Err(Error::no_such_member(name)),
         }
         Ok(Value::Empty)

@@ -66,6 +66,12 @@ The player reads the root trigger configuration for screen 1 and decodes local
 clips on demand. No PinUp installer is needed. Without the pack, the table
 can still draw script labels over a dark background.
 
+PinUp clips use their trigger or playlist volume, scaled by the display
+volume from `screens.pup`. They share the table and master audio controls.
+The stock TNA PuP 2.0.3 FullDMD videos are silent. The table supplies its
+own sound effects, and the optional soundtrack is disabled in the VPX
+script by default.
+
 Nothing is uploaded anywhere. There is no server: the table is parsed, the
 machine is emulated and the playfield is drawn in the tab.
 
@@ -584,8 +590,11 @@ npm --prefix web test -- scripted-tables pinup.spec --workers=1
 
 The tests send keyboard input through the player. They check the script's
 remaining balls, positive score and exit from active play. They also check
-LightSeq completion on Jaws and FullDMD captions, video uploads and camera
-and drain triggers on TNA. Screenshots and JSON histories go under
+LightSeq completion and changing flasher display pixels on Jaws. On TNA they
+check FullDMD captions, camera and drain clips, audio decoding and the mixed
+output. A separate test uses the audible backglass clip in the original pack
+to check gain changes and muting without altering game triggers.
+Screenshots and JSON histories go under
 `target/scripted-tables/`. Omit `VPW_FULL_GAME` for a launch smoke test.
 Omit `VPW_TNA_PACK` for a table-only run. The separate GIF test requires
 Chrome with ImageDecoder and the original media archive.

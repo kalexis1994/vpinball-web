@@ -10,6 +10,7 @@
 mod interface;
 mod pin_display;
 mod rom_archive;
+mod scripted_score;
 pub mod table_api;
 mod touch_switches;
 
@@ -187,6 +188,7 @@ struct Player {
     /// The segments the display was last drawn from, so it is only redrawn
     /// when the machine says something new.
     display_segments: Vec<u16>,
+    scripted_score: Option<scripted_score::ScriptedScore>,
     /// The same, for the copy handed to the page, which asks at its own size
     /// and its own rate.
     display_sent: Option<(Vec<u16>, u32, u32)>,
@@ -505,7 +507,11 @@ impl Player {
             // can fade by it: the physics runs at a fixed 1000 Hz, so a tick is
             // a millisecond and the count is the answer.
             sync(table, &mut self.renderer, ticks as f32);
-            draw_display(table, &mut self.renderer, &mut self.display_segments);
+            if let Some(score) = &mut self.scripted_score {
+                score.update(&mut self.renderer);
+            } else {
+                draw_display(table, &mut self.renderer, &mut self.display_segments);
+            }
             let t2 = clock_ms();
             step_ms = (t1 - t0) as f32;
             sync_ms = (t2 - t1) as f32;
@@ -981,6 +987,9 @@ pub fn display_image(width: u32, height: u32, refresh: bool) -> Vec<u8> {
 }
 
 fn display_pixels(player: &mut Player, width: u32, height: u32, refresh: bool) -> Vec<u8> {
+    if let Some(score) = &mut player.scripted_score {
+        return score.pixels(width, height, refresh);
+    }
     let Some(table) = player.table.as_ref() else {
         return Vec::new();
     };
@@ -1922,6 +1931,7 @@ fn install_and_run(renderer: TableRenderer, surface: Surface) {
         clock: FixedStep::default(),
         stats: FrameStats::default(),
         display_segments: Vec::new(),
+        scripted_score: None,
         display_sent: None,
         last_ms: clock_ms(),
         finished_ms: clock_ms(),
@@ -2259,6 +2269,7 @@ pub fn shoot() -> bool {
 pub fn stop_table() {
     with_player(|player| {
         player.table = None;
+        player.scripted_score = None;
         player.renderer.unload();
         player.display_segments.clear();
         player.display_sent = None;
@@ -2402,6 +2413,9 @@ pub fn load_table(bytes: Vec<u8>) -> Result<SceneStats, JsValue> {
 
         let t_script = clock_ms();
         trace_load_memory("script");
+        player.scripted_score = scripted_score::ScriptedScore::bind(&table, &mut scene);
+        player.interface.state.model.score_window = player.scripted_score.as_ref()
+            .and_then(|_| scripted_score::generated_window(&scene));
         player.interface.state.model.backglass_aspect = player.renderer.load_game(scene, table.parts());
         trace_load_memory("renderer");
         let t_gpu = clock_ms();

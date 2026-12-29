@@ -183,6 +183,28 @@ fn gif_labels_accept_loose_numeric_properties_and_zero_sized_placeholders() {
 }
 
 #[test]
+fn pinup_applies_playlist_then_screen_gain_and_keeps_repeated_media_running() {
+    let display = vpw_game::pin_display::PinDisplay::default();
+    let mut media = display.media.borrow_mut();
+    media.configure_volume("0,Scene,,0,1,150,0", "2,Other,,,,,80,\n1,FullDMD,,,,,50,");
+    media.configure("1,1,BG,D1,1,Scene,Base.mp4,,1,,,,SetBG,0\n2,1,Event,D2,1,Scene,Bonus.mp4,70,10,,,,normal,0");
+    media.trigger("D1");
+    assert_eq!(media.descriptor()["volume"], 75);
+    media.trigger("D2");
+    assert_eq!(media.descriptor()["volume"], 35);
+    let generation = media.generation;
+    media.play("scene/bonus.mp4".into(), -1, 10);
+    assert_eq!(media.generation, generation);
+    assert_eq!(media.descriptor()["volume"], 75);
+    media.set_current_volume(0);
+    assert_eq!(media.descriptor()["volume"], 1);
+    media.set_current_volume(500);
+    assert_eq!(media.descriptor()["volume"], 100);
+    media.finished(generation);
+    assert_eq!(media.descriptor()["volume"], 75);
+}
+
+#[test]
 fn startup_events_replay_after_pack_load_and_stale_decoders_cannot_stop_new_clips() {
     let display = vpw_game::pin_display::PinDisplay::default();
     let mut media = display.media.borrow_mut();

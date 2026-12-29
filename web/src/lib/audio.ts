@@ -1,9 +1,8 @@
 // Getting the game's sound out of the player and into the speakers.
 //
-// The game mixes everything itself and hands over interleaved stereo, so there
-// is no Web Audio graph to speak of: one output node, one gain, the
-// destination. What this module actually deals with is the two problems that
-// come with browser audio and have nothing to do with sound.
+// The game outputs interleaved stereo. Local PinUp clips join that signal
+// before the shared master gain, keeping audio and video on the browser's
+// media clock without copying decoded audio into WASM.
 //
 // **A page cannot make noise until the user has touched it.** Every browser
 // suspends a fresh `AudioContext` and only lets it start from inside a real
@@ -245,12 +244,39 @@ class Engine {
     }
 
     const gain = context.createGain();
+    gain.gain.value = settings().volume;
     sink.node.connect(gain).connect(context.destination);
     return new Engine(context, sink, gain, host, workerPumps);
   }
 
   get rate(): number {
     return this.context.sampleRate;
+  }
+
+  connectMedia(element: HTMLMediaElement) {
+    const source = this.context.createMediaElementSource(element);
+    const channel = this.context.createGain();
+    channel.gain.value = 0;
+    source.connect(channel).connect(this.gain);
+    let percent = 0;
+    const apply = (level: number) => {
+      const now = this.context.currentTime;
+      channel.gain.cancelScheduledValues(now);
+      channel.gain.setTargetAtTime(percent * level / 100, now, 0.005);
+    };
+    const unsubscribe = onSettingsChange(s => apply(s.volumeTable));
+    return {
+      setVolume(value: number) {
+        if (percent === value) return;
+        percent = value;
+        apply(settings().volumeTable);
+      },
+      close() {
+        unsubscribe();
+        source.disconnect();
+        channel.disconnect();
+      },
+    };
   }
 
   get state(): AudioContextState {

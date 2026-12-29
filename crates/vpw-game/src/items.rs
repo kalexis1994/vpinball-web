@@ -1299,7 +1299,7 @@ impl Item {
         let c = f.color.get();
         let rot = v.rot_and_tra.get();
         vpw_table::flasher::State {
-            visible: v.visible.get(),
+            visible: self.visible(),
             x: f.x.get() as f32,
             y: f.y.get() as f32,
             height: f.height.get() as f32,
@@ -1315,6 +1315,10 @@ impl Item {
             image_a: f.image_a.borrow().to_string(),
             image_b: f.image_b.borrow().to_string(),
         }
+    }
+
+    pub fn flasher_image(&self) -> Rc<str> {
+        self.visual.flasher.image_a.borrow().clone()
     }
 
     fn gate_get(&self, name: &str, args: &[Value]) -> Result<Value> {

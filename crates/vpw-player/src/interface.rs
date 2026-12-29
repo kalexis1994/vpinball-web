@@ -19,7 +19,12 @@ impl Player {
             return;
         }
         let pixels = super::display_pixels(self, 512, 128, self.next_score == 0.);
-        self.next_score = now + 100.;
+        self.next_score = now
+            + if self.scripted_score.is_some() {
+                1000. / 30.
+            } else {
+                100.
+            };
         if !pixels.is_empty() {
             self.renderer.ui_image("@score", 512, 128, &pixels);
         }

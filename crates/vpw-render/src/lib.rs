@@ -27,6 +27,7 @@ pub use timing::GpuTimes;
 pub mod scene;
 mod script_images;
 pub mod segments;
+pub mod sprite_display;
 pub mod table_renderer;
 pub mod ui;
 
