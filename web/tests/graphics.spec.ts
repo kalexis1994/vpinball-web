@@ -71,14 +71,12 @@ test('live graphics settings resize the scene and keep the F-14 ROM running', as
   await button(page, 'View').click();
   await button(page, 'Camera FRONT').click();
   await expect(button(page, 'Camera CABINET')).toBeVisible();
-  await button(page, 'Back to the menu').click();
   await page.getByRole('button', { name: /^Content/i }).click();
   await page.locator('input[type=file]').setInputFiles(resolve(library!, table!));
   const review = page.getByRole('dialog');
   await review.getByRole('button', { name: /Add all/ }).click({ timeout: 60_000 });
   await expect(review).toHaveCount(0, { timeout: 30_000 });
-  await button(page, 'Back to the menu').click();
-  await page.getByRole('button', { name: /^Play/i }).click();
+  await button(page, 'Library').click();
   await button(page, 'Play').click();
   const pause = page.getByRole('button', { name: /^Pause/i });
   await pause.waitFor({ timeout: 150_000 });
@@ -93,6 +91,19 @@ test('live graphics settings resize the scene and keep the F-14 ROM running', as
   expect(await bakeStep()).toBe('idle');
   const camera = () => page.evaluate(async () => (await import('/src/lib/player.ts')).cameraView());
   await expect.poll(camera).toBe('cabinet');
+  const fullscreen = () => page.evaluate(() => document.fullscreenElement === document.documentElement);
+  await page.keyboard.press('f');
+  await expect.poll(fullscreen).toBe(true);
+  await expect(pause).toBeVisible();
+  await page.keyboard.down('p');
+  await expect(button(page, 'Exit full screen')).toBeVisible();
+  await page.keyboard.down('p'); // Holding P must not immediately resume play.
+  await page.keyboard.up('p');
+  await page.keyboard.press('f');
+  await expect(button(page, 'Full screen')).toBeVisible();
+  await expect.poll(fullscreen).toBe(false);
+  await page.keyboard.press('p');
+  await expect(pause).toBeVisible();
   await pause.click();
   await button(page, 'Full screen').click();
   await expect(button(page, 'Exit full screen')).toBeVisible();

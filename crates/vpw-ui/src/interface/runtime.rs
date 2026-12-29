@@ -97,6 +97,12 @@ impl Runtime {
             }
             "settings" => ui.model.settings = data,
             "fullscreen" => ui.model.fullscreen = data.as_bool(),
+            "toggleFullscreen" if ui.model.fullscreen.is_some() => {
+                effect = ui.activate("fullscreen", None)
+            }
+            "togglePause" if matches!(ui.screen, Screen::Game | Screen::Pause) => {
+                effect = ui.activate("back", None)
+            }
             "camera" if ui.screen == Screen::Game => effect = ui.activate("set:camera", None),
             "update" => ui.model.update = true,
             "stats" if ui.screen == Screen::Game => {

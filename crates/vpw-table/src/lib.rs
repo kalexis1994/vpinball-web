@@ -14,6 +14,7 @@ pub mod dragpoint;
 pub mod flasher;
 pub mod flipper;
 pub mod geometry;
+pub mod launcher;
 pub mod light;
 pub mod meshes;
 pub mod physics;

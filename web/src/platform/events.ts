@@ -1,6 +1,8 @@
 import type { Dispatch, Page } from './surface';
 import * as player from '../lib/player';
 import type { PlayerHost } from '../lib/host';
+import { actionForKey } from '../lib/controls';
+import { settings } from '../lib/settings';
 
 export function connectEvents(host: PlayerHost, root: HTMLElement, page: () => Page | undefined, send: Dispatch, audio: () => void) {
   const active = new Set<number>();
@@ -33,12 +35,21 @@ export function connectEvents(host: PlayerHost, root: HTMLElement, page: () => P
     if (file && file.dataset.action === p.focus) file.click();
     else void send('submit');
   };
+  // Claim UI shortcuts before the table's window listener forwards raw keys.
   window.addEventListener('keydown', event => {
     const p = page();
     if (!p) return;
     audio();
     if (event.key === 'Escape') {
       if (!event.repeat) void send('back');
+      return;
+    }
+    if (!p.capture && !event.isComposing && !event.ctrlKey && !event.metaKey && !event.altKey
+      && !(event.target instanceof HTMLInputElement)
+      && (event.code === 'KeyP' || event.code === 'KeyF')) {
+      if (p.live && actionForKey(settings().keys, event.code)) return;
+      event.preventDefault();
+      if (!event.repeat) void send(event.code === 'KeyP' ? 'togglePause' : 'toggleFullscreen');
       return;
     }
     if (p.live) {
@@ -62,7 +73,7 @@ export function connectEvents(host: PlayerHost, root: HTMLElement, page: () => P
       event.preventDefault();
       if (!event.repeat) activate(p);
     }
-  });
+  }, { capture: true });
   let last: boolean[] = [];
   function poll() {
     requestAnimationFrame(poll);

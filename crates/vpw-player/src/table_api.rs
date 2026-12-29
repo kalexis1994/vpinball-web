@@ -10,10 +10,21 @@ use wasm_bindgen::prelude::*;
 #[wasm_bindgen]
 pub struct TableInfo {
     inner: vpw_table::TableSummary,
+    launcher: Option<vpw_table::launcher::Card>,
 }
 
 #[wasm_bindgen]
 impl TableInfo {
+    #[wasm_bindgen(getter)]
+    pub fn machine(&self) -> Option<String> {
+        serde_json::to_string(&self.launcher.as_ref()?.machine).ok()
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn preview(&mut self) -> Option<Vec<u8>> {
+        self.launcher.as_mut()?.photo.take()
+    }
+
     #[wasm_bindgen(getter, js_name = tableName)]
     pub fn table_name(&self) -> Option<String> {
         self.inner.table_name.clone()
@@ -119,5 +130,20 @@ impl TableInfo {
 #[wasm_bindgen(js_name = readTable)]
 pub fn read_table(bytes: &[u8]) -> Result<TableInfo, JsError> {
     let inner = vpw_table::summarize(bytes).map_err(|e| JsError::new(&e.to_string()))?;
-    Ok(TableInfo { inner })
+    Ok(TableInfo {
+        inner,
+        launcher: vpw_table::launcher::read(bytes),
+    })
+}
+
+/// Static catalog photo. No script, ROM, player or graphics device is started.
+#[wasm_bindgen(js_name = renderPreview)]
+pub fn render_preview(bytes: &[u8]) -> Result<Vec<u8>, JsError> {
+    if let Some(photo) = vpw_table::launcher::read(bytes).and_then(|card| card.photo) {
+        return Ok(photo);
+    }
+    let table = vpw_table::parse_for_play(bytes)?;
+    let scene = vpw_table::extract(&table);
+    drop(table);
+    Ok(vpw_render::preview::render(&scene)?)
 }

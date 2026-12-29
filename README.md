@@ -49,12 +49,14 @@ The deployed page ships **no tables and no ROMs**, and neither does this
 repository. A `.vpx` is a hundred megabytes and somebody else's work; a ROM is
 copyrighted firmware. What is deployed is the machine that runs them.
 
-Open the page, go to **Content**, and add a `.vpx` by button or by dropping it
+Open **Settings → Content** and add a `.vpw` or `.vpx` by button or by dropping it
 in. It is parsed in a worker and kept in your browser's IndexedDB, so it is
 there next time. If the table needs a ROM the menu says which one — `f14_l1.zip`
 for F-14 Tomcat — and you add the zip the same way. A zip with several tables
 and their ROMs in it can be dropped whole; you are shown what was found before
-anything is kept.
+anything is kept. Return to **Library** to launch a table. The home screen
+shows available tables and reads [embedded previews and machine profiles](docs/table-packages.md#launcher-artwork)
+when present.
 
 Nothing is uploaded anywhere. There is no server: the table is parsed, the
 machine is emulated and the playfield is drawn in the tab.
@@ -68,11 +70,13 @@ machine is emulated and the playfield is drawn in the tab.
 | ← ↑ → | nudge the cabinet — too hard and it tilts |
 | `5`, then `1` | drop a coin in, then start the game |
 | `Enter` | serve a new ball, and clear the tilt |
-| `C` | switch between the front view and the overhead one |
-| `Esc` | pause, with resume and quit |
+| `C` | cycle through front, cabinet and overhead views |
+| `P` or `Esc` | open the pause menu or resume play |
+| `F` | toggle full screen in menus or during play, where supported |
 
-Every one of those can be moved, and a **gamepad** works too — the shoulders
-are the flippers, because that is where a cabinet keeps them.
+You can remap the cabinet controls. During play, a control assigned to `P` or
+`F` takes priority over the shortcut. A **gamepad** works too, with the
+shoulder buttons controlling the flippers.
 
 On a phone the same controls are on screen: the flippers are the two buttons
 at the bottom corners, the plunger is dragged down and released, and the coin

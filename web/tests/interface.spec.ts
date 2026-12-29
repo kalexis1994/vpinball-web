@@ -14,6 +14,20 @@ test('the menu starts on WebGL2 when WebGPU returns a null adapter', async ({ pa
   )).toBe(true);
 });
 
+test('menu shortcuts respect key capture and leave settings open', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Settings/ }).click();
+  const left = page.getByRole('button', { name: /^Left flipper/ });
+  await page.keyboard.press('p');
+  for (const key of ['f', 'p']) {
+    await left.click();
+    await expect(left).toHaveText(/PRESS INPUT/);
+    await page.keyboard.press(key);
+    await expect(left).toContainText('Key' + key.toUpperCase());
+  }
+  expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(false);
+});
+
 test('the engine owns the only visible surface and persists control and mixer changes', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
@@ -46,9 +60,13 @@ test('the engine owns the only visible surface and persists control and mixer ch
 test('the main thread adapter supports keyboard navigation and search', async ({ page }) => {
   await page.goto('/?host=main');
   const content = page.getByRole('button', { name: /^Content/i });
+  const settings = page.getByRole('button', {name:'Settings', exact:true});
+  await expect(settings).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(settings).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(content).toBeVisible();
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: /^Play/ })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(content).toBeFocused();
   await page.keyboard.press('Enter');

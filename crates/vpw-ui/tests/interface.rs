@@ -52,6 +52,12 @@ fn bound_keys_do_not_duplicate_and_escape_cancels_capture() {
 #[test]
 fn import_is_explicit_and_stale_actions_are_ignored() {
     let mut ui = start();
+    assert!(
+        ui.dispatch("activate", json!(["content"]))
+            .unwrap()
+            .is_empty()
+    );
+    send(&mut ui, "activate", json!(["settings"]));
     send(&mut ui, "activate", json!(["content"]));
     let plan = json!({"tables":[{"name":"One","rom":{"status":"none"}}]});
     assert_eq!(send(&mut ui, "review", plan.clone())["modal"], true);
@@ -73,6 +79,8 @@ fn import_is_explicit_and_stale_actions_are_ignored() {
     assert_eq!(ui.state.screen, Screen::Loading);
     send(&mut ui, "stored", json!([]));
     assert_eq!(ui.state.screen, Screen::Content);
+    send(&mut ui, "back", Value::Null);
+    assert_eq!(ui.state.screen, Screen::Settings);
 }
 
 #[test]
@@ -82,7 +90,7 @@ fn filtering_a_paged_catalog_keeps_original_table_identity() {
         .map(|i| json!({"id":format!("id-{i}"),"fileName":format!("table-{i}.vpx")}))
         .collect();
     send(&mut ui, "catalog", json!({"tables":items}));
-    send(&mut ui, "activate", json!(["play"]));
+    assert_eq!(ui.state.screen, Screen::Home);
     send(&mut ui, "activate", json!(["next"]));
     assert_eq!(ui.page.as_ref().unwrap().index, 1);
     send(&mut ui, "search", json!("TABLE-91"));
@@ -112,6 +120,27 @@ fn simultaneous_flippers_and_plunger_keep_independent_capture() {
     send(&mut ui, "back", Value::Null);
     assert!(ui.state.model.held.is_empty());
     assert_eq!(ui.pointer("up", 3, right), None);
+}
+
+#[test]
+fn shortcuts_toggle_play_and_request_fullscreen_without_changing_screens() {
+    let mut ui = start();
+    assert!(ui.dispatch("togglePause", Value::Null).unwrap().is_empty());
+    assert_eq!(ui.state.screen, Screen::Home);
+    assert!(
+        ui.dispatch("toggleFullscreen", Value::Null)
+            .unwrap()
+            .is_empty()
+    );
+    send(&mut ui, "fullscreen", json!(false));
+    send(&mut ui, "game", Value::Null);
+    for screen in [Screen::Game, Screen::Pause] {
+        let response = send(&mut ui, "toggleFullscreen", Value::Null);
+        assert_eq!(response["effect"], json!(["fullscreen"]));
+        assert_eq!(ui.state.screen, screen);
+        send(&mut ui, "togglePause", Value::Null);
+    }
+    assert_eq!(ui.state.screen, Screen::Game);
 }
 
 #[test]
@@ -220,7 +249,6 @@ fn controls_stay_in_bounds_and_reachable_on_small_and_wide_panels() {
         for screen in [
             Screen::Home,
             Screen::Content,
-            Screen::Play,
             Screen::Settings,
             Screen::Graphics { paused: false },
             Screen::Game,

@@ -72,7 +72,7 @@ export function connectInput(canvas: HTMLCanvasElement): () => void {
     // Auto-repeat is not a new press. The controls guard against it anyway,
     // but leaving it out saves fifteen calls a second per key.
     if (e.repeat) return;
-    if (canvas.parentElement?.inert || e.key === 'Escape') {
+    if (e.defaultPrevented || canvas.parentElement?.inert || e.key === 'Escape') {
       menuKeys.add(e.code);
       return;
     }

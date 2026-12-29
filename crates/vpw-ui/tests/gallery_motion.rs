@@ -19,8 +19,24 @@ fn gallery(count: usize) -> Runtime {
     runtime
         .dispatch("catalog", json!({"tables":tables,"roms":["set_1","set_4"]}))
         .unwrap();
-    runtime.dispatch("activate", json!(["play"])).unwrap();
     runtime
+}
+
+#[test]
+fn search_uses_machine_credits_even_when_the_file_was_renamed() {
+    let mut runtime = gallery(0);
+    runtime
+        .dispatch(
+            "catalog",
+            json!({"tables":[{"id":"orbit", "fileName":"game.vpw",
+        "machine":{"name":"Orbit","manufacturer":"Studio","year":1985,"players":4,
+          "designers":["Lunar Team"]}}]}),
+        )
+        .unwrap();
+    for query in ["1985", "lunar", "studio", "orbit"] {
+        runtime.dispatch("search", json!(query)).unwrap();
+        assert_eq!(runtime.page.as_ref().unwrap().frame.images.len(), 1);
+    }
 }
 
 #[test]
@@ -32,6 +48,8 @@ fn cabinet_motion_settles_and_page_turns_keep_the_toolbar_still() {
     assert_eq!(first.quads[1], settled.quads[1]);
     assert_eq!(settled.quads[1].finish, Finish::CabinetTrim);
     assert_ne!(first.images, settled.images);
+    runtime.dispatch("catalog", json!({"tables":[]})).unwrap();
+    runtime.dispatch("activate", json!(["settings"])).unwrap();
     runtime.dispatch("back", Value::Null).unwrap();
     assert_eq!(runtime.frame_at(600.).unwrap().cabinet_progress, 0.);
     let mid = runtime.frame_at(850.).unwrap();
@@ -46,7 +64,7 @@ fn only_visible_tiles_request_images_and_filters_preserve_identity() {
     let mut runtime = gallery(1000);
     let first = runtime.page.as_ref().unwrap();
     assert_eq!(first.pages, 167);
-    assert_eq!(first.frame.images.len(), 3);
+    assert_eq!(first.frame.images.len(), 6);
     assert_eq!(
         first
             .frame
@@ -54,14 +72,14 @@ fn only_visible_tiles_request_images_and_filters_preserve_identity() {
             .iter()
             .filter(|q| q.finish == Finish::SteelBall)
             .count(),
-        3
+        6
     );
     runtime.dispatch("activate", json!(["next"])).unwrap();
     assert_eq!(runtime.page.as_ref().unwrap().frame.images[0].0, "file-6");
     runtime.dispatch("activate", json!(["ready"])).unwrap();
     let filtered = runtime.page.as_ref().unwrap();
     assert_eq!(filtered.pages, 1);
-    assert_eq!(filtered.frame.images[0].0, "file-4");
+    assert_eq!(filtered.frame.images[0].0, "file-1");
     assert!(
         runtime
             .dispatch("activate", json!(["launch:6"]))

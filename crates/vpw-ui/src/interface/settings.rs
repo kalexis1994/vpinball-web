@@ -77,7 +77,7 @@ pub fn change(settings: &mut Value, id: &str, value: Option<f64>) {
 }
 
 pub fn draw(p: &mut Page, m: &Model, tab: &str, capture: Option<&str>, page: usize) {
-    p.header();
+    p.header_action("content", "Content", "Back to the menu");
     let b = p.column();
     let x = b.origin.x;
     let w = b.size.x;

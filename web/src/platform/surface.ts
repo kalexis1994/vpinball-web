@@ -1,6 +1,7 @@
 // A browser accessibility bridge for engine-provided semantics. Positions
 // come from the same logical rectangles used by the GPU and spatial rays.
 import { readThumbnail } from '../lib/library';
+import { PreviewQueue } from './previews';
 import { getHost } from '../lib/host';
 import type { TableEntry } from '../lib/types';
 
@@ -33,6 +34,7 @@ function position(el: HTMLElement, [left, top, width, height]: Bounds) {
 }
 
 export class Surface {
+  private previews = new PreviewQueue();
   private layer = document.createElement('div');
   private peers = new Map<string, HTMLElement>();
   private files = document.createElement('input');
@@ -63,7 +65,8 @@ export class Surface {
       peer.setAttribute('role', 'img');
       peer.setAttribute('aria-label', n.label);
       const entry = this.tables().find(t => t.id === n.id);
-      if (entry) void readThumbnail(entry).then(async bytes => {
+      if (entry && (n.value === 'preview' || entry.machine)) this.previews.request(entry, peer);
+      else if (entry) void readThumbnail(entry).then(async bytes => {
         if (bytes && peer.isConnected)
           await (await getHost()).call('interfaceThumbnail', [n.id, new Uint8Array(bytes)], [bytes]);
       }).catch(error => console.warn('Thumbnail unavailable', error));
@@ -140,6 +143,7 @@ export class Surface {
       if (!next.has(key)) el.remove();
     }
     this.peers = next;
+    this.previews.prune();
     if (changed || navigate) focus?.focus({ preventScroll: true });
   }
 }

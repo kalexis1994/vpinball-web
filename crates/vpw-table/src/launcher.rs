@@ -1,0 +1,56 @@
+//! Read optional launcher companions without decoding the VPX or firmware.
+use image::{ImageDecoder, codecs::jpeg::JpegDecoder};
+use serde::{Deserialize, Serialize};
+use std::io::Cursor;
+use vpw_package::Package;
+
+#[derive(Deserialize, Serialize)]
+pub struct Machine {
+    name: String,
+    manufacturer: String,
+    year: u16,
+    players: u8,
+    designers: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Profile {
+    schema: u8,
+    table_sha256: String,
+    machine: Machine,
+}
+
+pub struct Card {
+    pub machine: Machine,
+    pub photo: Option<Vec<u8>>,
+}
+
+pub fn read(bytes: &[u8]) -> Option<Card> {
+    if !vpw_package::is_package(bytes) {
+        return None;
+    }
+    let mut package = Package::open(Cursor::new(bytes)).ok()?;
+    let mut read_asset = |name: &str, limit| {
+        let index = package.manifest().files.iter().position(|file| {
+            file.name.eq_ignore_ascii_case(name)
+                && file.original_size <= limit
+                && file.compressed_size <= limit
+        })?;
+        package.read_entry(index).ok()
+    };
+    let profile: Profile = serde_json::from_slice(&read_asset("launcher.json", 65536)?).ok()?;
+    let photo = read_asset("launcher.jpg", 1024 * 1024).filter(|data| {
+        JpegDecoder::new(Cursor::new(data)).is_ok_and(|decoder| decoder.dimensions() == (960, 540))
+    });
+    let machine = profile.machine;
+    if profile.schema != 1
+        || profile.table_sha256 != package.manifest().files[0].sha256
+        || machine.name.is_empty()
+        || machine.name.len() > 160
+        || machine.manufacturer.len() > 100
+    {
+        return None;
+    }
+    Some(Card { machine, photo })
+}

@@ -1,6 +1,6 @@
 // Platform services required by a running table. All UI geometry lives in vpw-ui.
 import * as player from '../lib/player';
-import { putThumbnail, readTableFile } from '../lib/library';
+import { readTableFile } from '../lib/library';
 import { startAudio, stopAudio } from '../lib/audio';
 import { settings } from '../lib/settings';
 import type { TableEntry } from '../lib/types';
@@ -46,12 +46,6 @@ export class Session {
       void player.setFlat(s.flat || this.query.get('flat') === '1');
       void player.setAdaptive(s.adaptive);
       void player.setMix(s.volumeMachine, s.volumeTable);
-      if (table && !table.thumbMime) {
-        try {
-          const picture = await player.shoot();
-          if (picture?.length) await putThumbnail(table.id, picture, 'image/jpeg');
-        } catch (error) { console.warn('Thumbnail unavailable', error); }
-      }
       this.disconnect = player.connectInput(player.playerCanvas());
       this.running = true;
       await this.dispatch('game');

@@ -11,6 +11,7 @@ test('first offline install keeps the current screen open', async ({ page }) => 
     };
   });
   await page.goto('./');
+  await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('button', { name: /^Content/i }).click();
   const heading = page.getByRole('heading', { name: 'Content', exact: true });
   await expect(heading).toBeVisible();

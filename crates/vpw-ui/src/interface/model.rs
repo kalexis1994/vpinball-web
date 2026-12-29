@@ -11,9 +11,19 @@ pub struct Firmware {
     pub embedded: bool,
 }
 
+#[derive(Deserialize)]
+pub struct Machine {
+    pub name: String,
+    pub manufacturer: String,
+    pub year: u16,
+    pub players: u8,
+    pub designers: Vec<String>,
+}
+
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Table {
+    pub machine: Option<Machine>,
     pub id: String,
     pub table_name: Option<String>,
     pub file_name: String,
@@ -26,6 +36,15 @@ pub struct Table {
 impl Table {
     pub fn matches(&self, query: &str) -> bool {
         query.is_empty()
+            || self.machine.as_ref().is_some_and(|machine| {
+                machine.name.to_lowercase().contains(query)
+                    || machine.manufacturer.to_lowercase().contains(query)
+                    || machine.year.to_string().contains(query)
+                    || machine
+                        .designers
+                        .iter()
+                        .any(|designer| designer.to_lowercase().contains(query))
+            })
             || [
                 Some(self.title()),
                 Some(&self.file_name),

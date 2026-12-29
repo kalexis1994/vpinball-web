@@ -237,7 +237,11 @@ impl PauseMenu {
             Rect::new(center - width / 2., at(footer - 5.).y, 50. * s, 9. * s),
         );
         frame.text(
-            "Esc   /   Resume",
+            if self.fullscreen.is_some() {
+                "P / Esc  Resume     F  Full screen"
+            } else {
+                "P / Esc  Resume"
+            },
             at(footer),
             true,
             SMALL * s,

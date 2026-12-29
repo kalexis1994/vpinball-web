@@ -218,7 +218,12 @@ function newId(): string {
   await transact([STORE_TABLES, STORE_FILES, STORE_THUMBS], 'readwrite', async (tx) => {
     tx.objectStore(STORE_TABLES).put(entry);
     tx.objectStore(STORE_FILES).put(file, id);
+    if (parsed.preview) {
+      const photo = new Blob([parsed.preview as BlobPart], { type: 'image/jpeg' });
+      tx.objectStore(STORE_THUMBS).put(photo, previewKey(id));
+    } else tx.objectStore(STORE_THUMBS).delete(previewKey(id));
     if (thumb) tx.objectStore(STORE_THUMBS).put(thumb, id);
+    else tx.objectStore(STORE_THUMBS).delete(id);
   });
 
   return entry;
@@ -229,6 +234,7 @@ export async function removeTable(id: string): Promise<TableEntry[]> {
     tx.objectStore(STORE_TABLES).delete(id);
     tx.objectStore(STORE_FILES).delete(id);
     tx.objectStore(STORE_THUMBS).delete(id);
+    tx.objectStore(STORE_THUMBS).delete(previewKey(id));
   });
   return loadLibrary();
 }
@@ -251,26 +257,21 @@ export async function readTableFile(id: string): Promise<Uint8Array> {
   return new Uint8Array(await blob.arrayBuffer());
 }
 
-/**
- * Keeps a picture of a table as its card.
- *
- * Written next to the one a `.vpx` may have shipped and in the same place, so
- * the shelf never has to know where a picture came from. The entry is updated
- * in the same transaction as the blob: `thumbMime` is what says there *is*
- * one, and a picture stored without it is a picture nothing will ever look
- * for.
- */
-export async function putThumbnail(id: string, bytes: Uint8Array, mime: string): Promise<void> {
-  const blob = new Blob([bytes as BlobPart], { type: mime });
-  await transact([STORE_TABLES, STORE_THUMBS], 'readwrite', async (tx) => {
-    const entry = await promisify(
-      tx.objectStore(STORE_TABLES).get(id) as IDBRequest<TableEntry | undefined>,
-    );
-    // Gone from the shelf while the picture was being taken: nothing to
-    // attach it to, and a thumbnail for a table nobody has is litter.
-    if (!entry) return;
-    tx.objectStore(STORE_TABLES).put({ ...entry, thumbMime: mime });
-    tx.objectStore(STORE_THUMBS).put(blob, id);
+// Derived previews are independent of the original screenshot and can be
+// regenerated from an existing library without another import.
+const previewKey = (id: string) => 'launcher-v1:' + id;
+
+export async function cachedPreview(id: string): Promise<ArrayBuffer | null> {
+  const blob = await transact([STORE_THUMBS], 'readonly', tx =>
+    promisify(tx.objectStore(STORE_THUMBS).get(previewKey(id)) as IDBRequest<Blob | undefined>));
+  return blob ? blob.arrayBuffer() : null;
+}
+
+export async function cachePreview(id: string, bytes: ArrayBuffer): Promise<void> {
+  const blob = new Blob([bytes], { type: 'image/jpeg' });
+  await transact([STORE_TABLES, STORE_THUMBS], 'readwrite', async tx => {
+    if (await promisify(tx.objectStore(STORE_TABLES).getKey(id)))
+      tx.objectStore(STORE_THUMBS).put(blob, previewKey(id));
   });
 }
 

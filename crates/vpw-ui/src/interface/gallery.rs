@@ -8,13 +8,41 @@ use crate::{
 use vpw_math::Vec2;
 
 const GAP: f32 = 16.;
-const TOP: f32 = 156.;
+const TOP: f32 = 140.;
 
 pub(super) fn draw(page: &mut Page, model: &Model, index: usize, ready_only: bool) {
     let area = page.column_with_limit(1240.);
-    page.header_in(area);
+
     let x = area.origin.x;
     let width = area.size.x;
+    let size = page.frame.size;
+    page.frame
+        .fill(Rect::new(0., 0., size.x, size.y), 0., NIGHT);
+    widgets::cabinet_trim(&mut page.frame, Rect::new(0., 0., size.x, 74.), 0.);
+    let logo = (width - if model.update { 203. } else { 113. }).min(202.);
+    widgets::plate(&mut page.frame, Rect::new(x, 9., logo, 51.), 9., NIGHT);
+    widgets::title(
+        &mut page.frame,
+        "PINBALL",
+        Vec2::new(x + logo * 0.5, 33.),
+        34.,
+        logo,
+    );
+    page.node("", "Pinball", "heading", Rect::new(x, 12., logo, 42.));
+    if model.update {
+        page.button(
+            "update",
+            "Install update",
+            Rect::new(x + width - 194., 15., 94., 40.),
+            true,
+        );
+    }
+    page.button(
+        "settings",
+        "Settings",
+        Rect::new(x + width - 94., 15., 94., 40.),
+        false,
+    );
     let query = model.search.trim().to_lowercase();
     let catalog = &model.catalog;
     let matches: Vec<_> = catalog
@@ -24,9 +52,9 @@ pub(super) fn draw(page: &mut Page, model: &Model, index: usize, ready_only: boo
         .filter(|(_, t)| t.matches(&query) && (!ready_only || catalog.status(&t.rom, None).1))
         .collect();
     let filter_width = if width < 460. { 112. } else { 156. };
-    let field = Rect::new(x, 98., width - filter_width - 12., 42.);
+    let field = Rect::new(x, 84., width - filter_width - 12., 42.);
     page.search(&model.search, field);
-    let filter = Rect::new(x + width - filter_width, 98., filter_width, 42.);
+    let filter = Rect::new(x + width - filter_width, 84., filter_width, 42.);
     let label = if ready_only {
         "Ready only"
     } else {
@@ -51,14 +79,18 @@ pub(super) fn draw(page: &mut Page, model: &Model, index: usize, ready_only: boo
         );
         return;
     }
-    let columns = ((width + GAP) / 324.).floor().clamp(1., 3.) as usize;
+    let columns = (((width + GAP) / 324.).floor().clamp(1., 3.) as usize).min(matches.len());
+    let w = ((width + GAP) / columns as f32 - GAP).min(690.);
+    let desired = w * 0.55 + 77.;
     let available = (page.frame.size.y - TOP - 16.).max(110.);
-    let rows = (((available + GAP) / (190. + GAP)).floor() as usize).clamp(1, 4);
-    let paged = matches.len() > rows * columns;
-    let reserve = if paged { 50. } else { 0. };
-    let rows = (((available - reserve + GAP) / (190. + GAP)).floor() as usize).clamp(1, rows);
-    let w = (width + GAP) / columns as f32 - GAP;
-    let h = ((available - reserve + GAP) / rows as f32 - GAP).min(282.);
+    let capacity =
+        |space: f32| (((space + GAP) / (desired * 0.86 + GAP)).floor() as usize).clamp(1, 4);
+    let paged = matches.len() > capacity(available) * columns;
+    let space = available - if paged { 42. } else { 0. };
+    let rows = capacity(space).min(matches.len().div_ceil(columns));
+    let h = ((space + GAP) / rows as f32 - GAP).min(desired);
+    let w = w.min((h - 60.).max(136.) * 2.);
+    let x = x + (width - columns as f32 * (w + GAP) + GAP) / 2.;
     page.start_body();
     let visible = page.page_range(index, matches.len(), columns * rows);
     for (slot, position) in visible.enumerate() {
@@ -100,92 +132,45 @@ impl Card<'_> {
             origin: Vec2 { x, y },
             size: Vec2 { x: w, y: h },
         } = b;
-        let compact = h < 160.;
-        let foot = if compact { 40. } else { 53. };
-        let cover = Rect::new(x + 3., y + 3., w - 6., h - foot - 3.);
-        let frame = &mut page.frame;
-        widgets::plate(frame, b, 12., if selected { CHERRY } else { LINE });
-        widgets::plate(
-            frame,
-            b.expand(if selected { -3. } else { -1. }),
-            10.,
-            PANEL,
+        let compact = h < 206.;
+        let foot = if compact { 54. } else { 78. };
+        let image_height = (h - foot - 5.).max(12.).min((w - 10.) * 9. / 16.);
+        let image_width = image_height * 16. / 9.;
+        let image = Rect::new(
+            x + (w - image_width) * 0.5,
+            y + 5.,
+            image_width,
+            image_height,
         );
-        let poster = frame.fill(cover, 0., accent);
-        poster.cut = 9.;
+        let frame = &mut page.frame;
+        widgets::plate(frame, b, 10., if selected { CHERRY } else { LINE });
+        widgets::plate(frame, b.expand(if selected { -3. } else { -1. }), 8., PANEL);
+        let poster = frame.fill(image, 0., accent);
+        poster.cut = 6.;
         poster.finish = art;
-        let has_image = self.table.thumb_mime.is_some();
-        let image = Rect::new(x + w * 0.68, y + 10., w * 0.29, h - foot - 17.);
-        let ball_size = (image.size.min_element() * 0.74).min(99.);
+        let size = (image.size.y * 0.38).min(66.);
         let center = image.origin + image.size * 0.5;
-        if !has_image {
-            frame
-                .fill(
-                    Rect {
-                        origin: center - ball_size / 2.,
-                        size: Vec2::splat(ball_size),
-                    },
-                    ball_size / 2.,
-                    PAPER,
-                )
-                .finish = Finish::SteelBall;
-            let star = ball_size * 0.54;
-            frame
-                .fill(
-                    Rect {
-                        origin: center - Vec2::new(0.55, 0.59) * ball_size,
-                        size: Vec2::splat(star),
-                    },
-                    0.,
-                    PAPER,
-                )
-                .finish = Finish::Star;
-        }
-        let left = x + 17.;
-        let text_width = w * 0.66 - 17.;
-        let (name, edition) = cover_text(self.table);
-        let height = cover.size.y;
-        if !compact {
-            let number = Rect::new(left, y + 16., 44., 20.);
-            frame.fill(number, 0., accent).slant = 0.24;
-            frame.label(&format!("{:02}", self.id + 1), number, 12., NIGHT);
-            frame.line(
-                &edition,
-                Rect::new(left + 55., y + 15., text_width - 54., 22.),
-                12.,
+        frame
+            .fill(
+                Rect {
+                    origin: center - size * 0.5,
+                    size: Vec2::splat(size),
+                },
+                size * 0.5,
                 PAPER,
-            );
-        }
+            )
+            .finish = Finish::SteelBall;
+        let (name, edition) = cover_text(self.table);
+        let left = x + 15.;
+        let footer_y = y + h - foot;
+        let cta = Rect::new(x + w - 83., footer_y + (foot - 36.) * 0.5, 69., 36.);
         let title = Rect::new(
             left,
-            y + if compact { 5. } else { 40. },
-            text_width,
-            if compact { height - 5. } else { height - 68. },
+            footer_y + 3.,
+            w - 112.,
+            if compact { 28. } else { 43. },
         );
         draw_title(frame, &name, title);
-        if !compact {
-            let credit = self
-                .table
-                .author
-                .as_deref()
-                .filter(|s| !s.is_empty())
-                .or_else(|| {
-                    self.table
-                        .file_name
-                        .split_once(" [")
-                        .map(|(_, tag)| tag.split(']').next().unwrap_or_default())
-                })
-                .or(self.table.version.as_deref().filter(|v| *v != edition))
-                .unwrap_or("");
-            frame.line(
-                credit,
-                Rect::new(left, y + height - 24., text_width, 19.),
-                12.,
-                MUTED,
-            );
-        }
-        let footer_y = y + h - foot;
-        let cta = Rect::new(x + w - 87., footer_y + 7., 76., foot - 16.);
         let state = if selected {
             State::Focused
         } else {
@@ -193,18 +178,35 @@ impl Card<'_> {
         };
         widgets::button(frame, cta, state);
         frame.label("Play", cta, 14., state.ink());
-        let status_rect = Rect::new(left + 13., footer_y + 2., w - 130., foot - 6.);
+        let status_rect = Rect::new(left + 12., footer_y + foot - 26., w - 123., 20.);
         let ink = if self.ready { MINT } else { SUN };
-        frame.fill(
-            Rect::new(left, footer_y + foot * 0.5 - 5., 7., 7.),
-            3.5,
-            ink,
+        frame.fill(Rect::new(left, status_rect.origin.y + 6., 7., 7.), 3.5, ink);
+        let variant = self
+            .table
+            .file_name
+            .split_once(" [")
+            .and_then(|(_, s)| s.split(']').next())
+            .or(self.table.author.as_deref())
+            .unwrap_or_default();
+        let detail = if edition.is_empty() || variant.is_empty() {
+            format!("{edition}{variant}")
+        } else {
+            format!("{edition}  /  {variant}")
+        };
+        let subtitle = if self.ready && !detail.is_empty() {
+            &detail
+        } else {
+            &self.status
+        };
+        frame.line(
+            subtitle,
+            status_rect,
+            12.,
+            if self.ready { MUTED } else { SUN },
         );
-        frame.line(&self.status, status_rect, 12., ink);
-        if has_image {
-            page.frame.images.push((self.table.id.clone(), image));
-            page.node(&self.table.id, self.table.title(), "image", image);
-        }
+        frame.images.push((self.table.id.clone(), image));
+        page.node(&self.table.id, self.table.title(), "image", image)
+            .value = Some("preview".into());
         page.node("", self.table.title(), "text", title);
         page.node(
             "",
@@ -234,6 +236,17 @@ fn cover_style(name: &str) -> (Ink, Finish) {
 }
 
 fn cover_text(table: &Table) -> (String, String) {
+    if let Some(machine) = &table.machine {
+        return (
+            machine.name.to_uppercase(),
+            format!(
+                "{} {}  /  {}P",
+                machine.manufacturer.to_uppercase(),
+                machine.year,
+                machine.players
+            ),
+        );
+    }
     let title = table.title();
     let (name, edition) = title.split_once(" (").unwrap_or((title, ""));
     let edition = if edition.is_empty() {
@@ -253,7 +266,7 @@ fn cover_text(table: &Table) -> (String, String) {
 
 fn draw_title(frame: &mut crate::Frame, title: &str, b: Rect) {
     use crate::GlyphAtlas;
-    let max_em = (b.size.y * 0.45).clamp(16., 32.);
+    let max_em = (b.size.y * 0.52).clamp(15., 24.);
     let width = GlyphAtlas::width_in_em;
     let full = width(title);
     let split = if full * max_em > b.size.x {

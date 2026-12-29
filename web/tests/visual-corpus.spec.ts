@@ -24,13 +24,13 @@ for (const [index, file] of tables.entries()) {
         errors.push(message.text().slice(0, 400));
     });
     await page.goto('/');
-    await page.getByRole('button', { name: /^Content/i }).click();
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Content' }).click();
     await page.locator('input[type=file]').setInputFiles(resolve(library!, file));
     const review = page.getByRole('dialog');
     await review.getByRole('button', { name: /Add all/ }).click({ timeout: 60_000 });
     await expect(review).toHaveCount(0, { timeout: 30_000 });
-    await page.getByRole('button', { name: 'Back to the menu' }).click();
-    await page.getByRole('button', { name: /^Play/i }).click();
+    await page.getByRole('button', { name: 'Library' }).click();
     await page.getByRole('button', { name: 'Play', exact: true }).click();
     await page.getByRole('button', { name: /^Pause/i }).waitFor({ timeout: 150_000 });
     const snapshot = async (label: string) => {

@@ -62,7 +62,7 @@ impl Motion {
             Clip::Focus(_) => 250.,
             Clip::Page(_) => 220.,
             Clip::Loading => f32::INFINITY,
-            _ if screen == Screen::Home => 620.,
+            _ if screen == Screen::Home && page.frame.images.is_empty() => 620.,
             _ => 300.,
         };
         if elapsed >= duration {

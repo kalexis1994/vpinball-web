@@ -167,7 +167,24 @@ impl Page {
     pub fn header(&mut self) {
         self.header_in(self.column());
     }
+    pub(super) fn header_action(&mut self, id: &str, label: &str, back: &str) {
+        let b = self.column();
+        self.header_bar(b, 95.);
+        self.button("back", "<", Rect::new(b.origin.x, 16., 44., 42.), false);
+        self.nodes.last_mut().unwrap().label = back.into();
+        self.button(
+            id,
+            label,
+            Rect::new(b.origin.x + b.size.x - 88., 16., 88., 42.),
+            false,
+        );
+    }
     pub(super) fn header_in(&mut self, b: Rect) {
+        self.header_bar(b, 56.);
+        self.button("back", "<", Rect::new(b.origin.x, 16., 44., 42.), false);
+        self.nodes.last_mut().unwrap().label = "Back to the menu".into();
+    }
+    fn header_bar(&mut self, b: Rect, margin: f32) {
         let size = self.frame.size;
         self.frame.fill(
             Rect {
@@ -183,10 +200,8 @@ impl Page {
             &self.name.to_uppercase(),
             Vec2::new(size.x / 2., 36.),
             32.,
-            b.size.x - 112.,
+            b.size.x - margin * 2.,
         );
-        self.button("back", "<", Rect::new(b.origin.x, 16., 44., 42.), false);
-        self.nodes.last_mut().unwrap().label = "Back to the menu".into();
         self.node(
             "",
             self.name,

@@ -15,7 +15,8 @@ test('import a real table and its ROM, start the machine and play', async ({ pag
   const scripts = process.env.VPW_TEST_SCRIPTS;
   const verifyScripts = scripts ? await useScriptDirectory(page, resolve(scripts)) : undefined;
   await page.goto('/');
-  await page.getByRole('button', { name: /^Content/i }).click();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Content' }).click();
   const files = [resolve(table)];
   if (rom) files.push(resolve(rom));
   if (process.env.VPW_ALTERNATE_ROM) files.push(resolve(process.env.VPW_ALTERNATE_ROM));
@@ -31,8 +32,7 @@ test('import a real table and its ROM, start the machine and play', async ({ pag
   }
   await review.getByRole('button', { name: /Add all/ }).click();
   await expect(review).toHaveCount(0, { timeout: 30_000 });
-  await page.getByRole('button', { name: 'Back to the menu' }).click();
-  await page.getByRole('button', { name: /^Play/i }).click();
+  await page.getByRole('button', { name: 'Library' }).click();
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   const read = () => page.evaluate(async () => {
     const { loopStats } = await import('/src/lib/player.ts');
@@ -115,7 +115,7 @@ test('import a real table and its ROM, start the machine and play', async ({ pag
   await expect.poll(async () => (await read()).handlerCalls).toBeGreaterThan(frozen);
   await page.keyboard.press('Escape');
   await pause.getByRole('button', { name: 'Quit' }).click();
-  await expect(page.getByRole('button', { name: /^Content/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Play', exact:true })).toBeVisible();
 });
 
 // Compare a reference checkout in the Vite test server without changing the

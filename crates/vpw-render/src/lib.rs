@@ -16,6 +16,7 @@ pub mod overlay;
 pub mod pass;
 pub mod pipeline;
 pub mod post;
+pub mod preview;
 mod reflection;
 mod texture_upload;
 mod timing;

@@ -35,6 +35,69 @@ exception for Theatre of Magic's `tom_13` parent. Board initialization still
 validates firmware contents. Only package ROMs you can use and distribute
 packages only when you have permission for all their contents.
 
+## Launcher artwork
+
+A VPW may contain two additional companions. `launcher.jpg` is a 960 × 540
+JPEG up to 1 MiB. `launcher.json` is a UTF-8 profile up to 64 KiB bound to
+the first manifest entry's SHA-256. The reader checks both companion hashes.
+The browser caches the photo separately from the original screenshot.
+Older tables and unreadable cards use the background preview renderer.
+
+Run the inventory first. Inspect the images and object bindings before
+assigning roles. A desktop backdrop can contain a floor, duplicate artwork
+or a blank area for the playfield. Confirm credits and machine details
+against a [VPS record](https://github.com/VirtualPinballSpreadsheet/vps-db/blob/main/db/vpsdb.json).
+Keep source IDs and URLs in the profile. Review reuse permissions separately
+before including any external artwork.
+
+```sh
+cargo run --locked -p vpw-game --example art_inventory -- Game.vpw
+target/release/vpw-package list Game.vpw
+```
+
+Create `cards/Game/launcher.json` using the table filename stem. Replace the
+example digest with the VPX digest. The machine fields below are required.
+Additional fields may describe the edition, ROM, references and textures.
+
+```json
+{
+  "schema": 1,
+  "tableSha256": "<VPX sha256>",
+  "machine": {
+    "name": "Orbit", "manufacturer": "Example", "year": 1985,
+    "players": 4, "designers": []
+  },
+  "textures": {
+    "backglass": {"source": "vpx", "name": "Glass"},
+    "cabinetSide": {
+      "source": "vpx", "name": "Cabinet",
+      "cropPercent": [3, 18, 22, 80], "clockwise": 270
+    }
+  }
+}
+```
+
+The offline example crops left, top, width and height in percentages before
+applying a clockwise rotation in degrees. Omit unknown roles to use automatic
+glass selection and a striped cabinet. A `directb2s` backglass source expects
+its extracted BackglassImage as `cards/Game/backglass.png` during authoring.
+An optional `preview.localDonor` names a sibling table supplying both glass
+and side artwork. Only the finished photo needs those pixels at runtime.
+The player never opens a donor path or follows URLs in the profile.
+The standardized cabinet represents a machine for browsing. It does not
+change simulation, lighting, game cameras or firmware.
+
+```sh
+cargo run --locked -p vpw-render --example launcher_preview -- cards Game.vpw
+target/release/vpw-package append Game.vpw Reviewed.vpw cards/Game/launcher.json cards/Game/launcher.jpg
+target/release/vpw-package verify Reviewed.vpw
+```
+
+`append` streams existing compressed frames unchanged into a new file.
+It refuses duplicate filenames and ZIP additions. To revise existing cards,
+unpack and repack with the revised companions and the original firmware mode.
+Verify the result and compare the original entries before replacing any package.
+
 ## Direct loading
 
 Import a VPW file in the player just like a VPX. The library stores the

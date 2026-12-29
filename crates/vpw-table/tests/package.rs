@@ -30,6 +30,37 @@ fn table_with_modern_physics() -> Vec<u8> {
 }
 
 #[test]
+fn optional_card_is_bound_to_the_table_and_has_a_verified_photo() {
+    let directory = std::env::temp_dir().join(format!("vpw-card-test-{}", std::process::id()));
+    fs::create_dir(&directory).unwrap();
+    let source = directory.join("table.vpx");
+    let archive = directory.join("source.vpw");
+    let metadata = directory.join("launcher.json");
+    let photo = directory.join("launcher.jpg");
+    fs::write(&source, table_with_modern_physics()).unwrap();
+    let manifest = vpw_package::pack(&source, &[], None, &archive).unwrap();
+    assert!(vpw_table::launcher::read(&fs::read(&archive).unwrap()).is_none());
+    image::RgbImage::new(960, 540).save(&photo).unwrap();
+    let profile = |hash: &str, target: &str| {
+        let json = serde_json::json!({
+            "schema": 1, "tableSha256":hash,
+            "machine":{"name":"Orbit","year":1985,"players":2,"manufacturer":"Studio","designers":[]}
+        });
+        fs::write(&metadata, json.to_string()).unwrap();
+        let path = directory.join(target);
+        vpw_package::append_assets(&archive, &[metadata.clone(), photo.clone()], &path).unwrap();
+        vpw_table::launcher::read(&fs::read(path).unwrap())
+    };
+    let hash = &manifest.files[0].sha256;
+    assert!(profile("wrong", "wrong.vpw").is_none());
+    let card = profile(hash, "good.vpw").unwrap();
+    assert_eq!(card.photo.unwrap(), fs::read(&photo).unwrap());
+    fs::write(&photo, b"invalid").unwrap();
+    assert!(profile(hash, "invalid.vpw").unwrap().photo.is_none());
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn package_and_vpx_share_summary_script_profile_and_scene() {
     let directory = std::env::temp_dir().join(format!("vpw-table-test-{}", std::process::id()));
     fs::create_dir(&directory).unwrap();

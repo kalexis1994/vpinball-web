@@ -30,9 +30,12 @@ self.onmessage = async (event: MessageEvent<ParseRequest>) => {
     await ready;
     const info = readTable(new Uint8Array(bytes));
     const screenshot = info.screenshot ?? null;
+    const preview = info.preview;
+    const machine = info.machine;
 
     const result: ParsedTable = {
       meta: {
+        machine: machine ? JSON.parse(machine) : undefined,
         tableName: info.tableName ?? null,
         author: info.author ?? null,
         version: info.version ?? null,
@@ -53,10 +56,12 @@ self.onmessage = async (event: MessageEvent<ParseRequest>) => {
         thumbMime: screenshot ? sniffImageMime(screenshot) : null,
       },
       screenshot,
+      preview,
     };
     info.free();
 
     const transfer = screenshot ? [screenshot.buffer as ArrayBuffer] : [];
+    if (preview) transfer.push(preview.buffer as ArrayBuffer);
     (self as DedicatedWorkerGlobalScope).postMessage(
       { id, ok: true, result } satisfies ParseResponse,
       transfer,

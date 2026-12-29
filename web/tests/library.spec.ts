@@ -44,6 +44,5 @@ test('stored WPC firmware is labelled available and unsupported before launch', 
     await addRom(new File([], 'tz_92.zip'));
   });
   await page.reload();
-  await page.getByRole('button', { name: /^Play/i }).click();
   await expect(page.getByText(/available · WPC unsupported/)).toBeVisible();
 });

@@ -5,7 +5,7 @@ mod format;
 mod writer;
 
 #[cfg(feature = "pack")]
-pub use writer::pack;
+pub use writer::{append_assets, pack};
 
 pub use format::{Entry, Manifest};
 use format::{HEADER, invalid};

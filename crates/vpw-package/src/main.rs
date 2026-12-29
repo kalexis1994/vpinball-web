@@ -8,6 +8,7 @@ use vpw_package::{Package, pack};
 const USAGE: &str = "Usage:
   vpw-package pack TABLE.vpx OUTPUT.vpw [--rom SET | --rom-zip SET.zip] [--asset FILE]...
   vpw-package list PACKAGE.vpw
+  vpw-package append PACKAGE.vpw OUTPUT.vpw ASSET...
   vpw-package verify PACKAGE.vpw
   vpw-package unpack PACKAGE.vpw NEW_DIRECTORY";
 
@@ -19,6 +20,15 @@ fn run() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
     let source = args.next().ok_or(USAGE)?;
+    if operation == "append" {
+        let destination = args.next().ok_or(USAGE)?;
+        let assets: Vec<_> = args.map(PathBuf::from).collect();
+        if assets.is_empty() {
+            return Err(USAGE.into());
+        }
+        vpw_package::append_assets(Path::new(&source), &assets, Path::new(&destination))?;
+        return Ok(());
+    }
     if operation == "pack" {
         let destination = args.next().ok_or(USAGE)?;
         let mut assets = Vec::new();

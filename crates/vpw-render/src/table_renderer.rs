@@ -1083,7 +1083,11 @@ impl TableRenderer {
         limits.max_image_height = Some(8192);
         reader.limits(limits);
         if let Ok(picture) = reader.decode() {
-            let thumbnail = picture.thumbnail(288, 216).into_rgba8();
+            let thumbnail = if picture.width() <= 960 && picture.height() <= 540 {
+                picture.into_rgba8()
+            } else {
+                picture.thumbnail(960, 540).into_rgba8()
+            };
             self.ui_image(
                 key,
                 thumbnail.width(),

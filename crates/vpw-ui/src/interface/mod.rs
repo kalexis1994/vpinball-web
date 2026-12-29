@@ -23,7 +23,6 @@ use vpw_math::Vec2;
 pub enum Screen {
     #[default]
     Home,
-    Play,
     Content,
     Review,
     Settings,
@@ -68,7 +67,7 @@ impl Interface {
         self.index = 0;
         self.capture = None;
         self.ready_only = false;
-        if screen != Screen::Play && screen != Screen::Content {
+        if screen != Screen::Content {
             self.model.search.clear();
         }
         if screen == Screen::Pause {
@@ -79,7 +78,6 @@ impl Interface {
         use Screen::*;
         let name = match self.screen {
             Home => "Pinball",
-            Play => "Table library",
             Content => "Content",
             Review => "Review import",
             Settings => "Settings",
@@ -91,11 +89,11 @@ impl Interface {
         let mut page = Page::new(self.size, &self.focus, name);
         let m = &self.model;
         match self.screen {
-            Home => home::draw(&mut page, m),
-            Play if !m.catalog.tables.is_empty() && !m.catalog.unavailable => {
+            Home if !m.catalog.tables.is_empty() && !m.catalog.unavailable => {
                 gallery::draw(&mut page, m, self.index, self.ready_only)
             }
-            Content | Review | Play => library::draw(&mut page, m, self.index, self.screen == Play),
+            Home => home::empty(&mut page, m),
+            Content | Review => library::draw(&mut page, m, self.index),
             Settings => {
                 settings::draw(&mut page, m, &self.tab, self.capture.as_deref(), self.index)
             }
@@ -141,7 +139,7 @@ impl Interface {
         let (kind, arg) = id.split_once(':').unwrap_or((id, ""));
         let index = arg.parse::<usize>().ok();
         match kind {
-            "play" => self.show(Play),
+            "home" => self.show(Home),
             "content" => self.show(Content),
             "settings" => self.show(Settings),
             "graphics" if arg.is_empty() => self.show(Graphics {
@@ -151,7 +149,7 @@ impl Interface {
                 crate::graphics::Graphics::change(&mut self.model.settings, arg);
                 return json!(["settings", self.model.settings]);
             }
-            "ready" if self.screen == Play => {
+            "ready" if self.screen == Home => {
                 self.ready_only = !self.ready_only;
                 self.index = 0;
                 self.focus.clear();
@@ -173,6 +171,10 @@ impl Interface {
                 Graphics { paused } => {
                     self.show(if paused { Pause } else { Settings });
                     self.focus("graphics");
+                }
+                Content => {
+                    self.show(Settings);
+                    self.focus("content");
                 }
                 Pause => self.show(Game),
                 Game => self.show(Pause),
@@ -217,7 +219,7 @@ impl Interface {
             }
             "pause" => self.show(Pause),
             "resume" => self.show(Game),
-            "fullscreen" if self.screen == Pause => return json!(["fullscreen"]),
+            "fullscreen" if self.model.fullscreen.is_some() => return json!(["fullscreen"]),
             "monitor" => {
                 self.model.monitor = self.model.monitor.next();
                 self.model.settings["monitorMode"] = json!(self.model.monitor);

@@ -19,6 +19,7 @@ export interface TableEntry {
   addedAt: number;
 
   tableName: string | null;
+  machine?: { name: string; manufacturer: string; year: number; players: number; designers: string[] };
   author: string | null;
   version: string | null;
   releaseDate: string | null;
@@ -39,6 +40,7 @@ export interface TableEntry {
 export interface ParsedTable {
   meta: Omit<TableEntry, 'id' | 'fileName' | 'fileSize' | 'addedAt'>;
   screenshot: Uint8Array | null;
+  preview?: Uint8Array;
 }
 
 /** Title to show: plenty of old tables ship no metadata. */

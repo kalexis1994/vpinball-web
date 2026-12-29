@@ -22,6 +22,10 @@ fn catalog(m: &Model) -> Vec<Row> {
         }
         let (status, ok) = m.catalog.status(&t.rom, None);
         let mut details = vec![bytes(t.file_size)];
+        if let Some(machine) = &t.machine {
+            details.push(format!("{} {}", machine.manufacturer, machine.year));
+            details.extend(machine.designers.iter().cloned());
+        }
         if let Some(s) = &t.author {
             details.push(s.clone());
         }
@@ -33,7 +37,7 @@ fn catalog(m: &Model) -> Vec<Row> {
             detail: details.join(" · "),
             status,
             ok,
-            thumbnail: t.thumb_mime.as_ref().map(|_| t.id.clone()),
+            thumbnail: (t.thumb_mime.is_some() || t.machine.is_some()).then(|| t.id.clone()),
             action: format!("drop-table:{index}"),
         });
     }
@@ -108,10 +112,15 @@ fn review(m: &Model) -> Vec<Row> {
     rows
 }
 
-pub(super) fn draw(p: &mut Page, m: &Model, index: usize, play: bool) {
+pub(super) fn draw(p: &mut Page, m: &Model, index: usize) {
     let reviewing = m.review.is_some();
     p.modal = reviewing;
-    p.header();
+    if reviewing {
+        p.header();
+        p.nodes.iter_mut().find(|n| n.id == "back").unwrap().label = "Back to content".into();
+    } else {
+        p.header_action("home", "Library", "Back to settings");
+    }
     let col = p.column();
     let x = col.origin.x;
     let w = col.size.x;
@@ -120,11 +129,7 @@ pub(super) fn draw(p: &mut Page, m: &Model, index: usize, play: bool) {
         p.text("Local storage unavailable", Rect::new(x, 96., w, 44.), SUN);
         return;
     }
-    let rows = if reviewing {
-        review(m)
-    } else {
-        if play { Vec::new() } else { catalog(m) }
-    };
+    let rows = if reviewing { review(m) } else { catalog(m) };
     let mut y = 98.;
     if reviewing {
         let plan = m.review.as_ref().unwrap();
@@ -139,21 +144,14 @@ pub(super) fn draw(p: &mut Page, m: &Model, index: usize, play: bool) {
             );
         }
     } else {
-        let add = !play || m.catalog.tables.is_empty();
-        let b = Rect::new(x, y, w - if add { 138. } else { 0. }, 42.);
-        p.search(&m.search, b);
-        if add {
-            let b = Rect::new(x + w - 126., y, 126., 42.);
-            p.button(
-                if play { "content" } else { "files" },
-                if play { "Go to Content" } else { "Add files" },
-                b,
-                true,
-            );
-            if !play {
-                p.nodes.last_mut().unwrap().role = "file";
-            }
-        }
+        p.search(&m.search, Rect::new(x, y, w - 138., 42.));
+        p.button(
+            "files",
+            "Add files",
+            Rect::new(x + w - 126., y, 126., 42.),
+            true,
+        );
+        p.nodes.last_mut().unwrap().role = "file";
     }
     y += 52.;
     if let Some(error) = m.errors.first() {
@@ -166,7 +164,7 @@ pub(super) fn draw(p: &mut Page, m: &Model, index: usize, play: bool) {
         );
         y += 42.;
     }
-    if !play && !reviewing && bottom - y > 134. {
+    if !reviewing && bottom - y > 134. {
         let tip = if m.catalog.loose_only {
             "Loose VPX, VPW and ROM files only"
         } else {

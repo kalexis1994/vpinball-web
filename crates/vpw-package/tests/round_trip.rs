@@ -57,6 +57,30 @@ fn rewrite(bytes: &[u8], edit: impl FnOnce(&mut Value, &mut Vec<u8>)) -> Vec<u8>
 }
 
 #[test]
+fn appending_artwork_preserves_existing_frames_and_rejects_duplicates() {
+    let fixture = Fixture::new();
+    let original = fixture.bytes();
+    let source = fixture.0.join("table.vpw");
+    let output = fixture.0.join("extended.vpw");
+    let asset = fixture.0.join("launcher.json");
+    fs::write(&asset, b"{}").unwrap();
+    let files = std::slice::from_ref(&asset);
+    let manifest = vpw_package::append_assets(&source, files, &output).unwrap();
+    let prefix = 8 + manifest.files[..2]
+        .iter()
+        .map(|f| f.compressed_size as usize)
+        .sum::<usize>();
+    let extended = fs::read(&output).unwrap();
+    assert_eq!(original[..prefix], extended[..prefix]);
+    let mut package = Package::open(Cursor::new(extended)).unwrap();
+    package.verify().unwrap();
+    assert_eq!(package.read_entry(2).unwrap(), b"{}");
+    assert!(vpw_package::append_assets(&output, files, &fixture.0.join("duplicate.vpw")).is_err());
+    assert!(vpw_package::append_assets(&source, files, &source).is_err());
+    assert_eq!(fs::read(source).unwrap(), original);
+}
+
+#[test]
 fn cli_preserves_binary_table_asset_and_external_rom_reference() {
     let fixture = Fixture::new();
     let command = || {

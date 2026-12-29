@@ -1,12 +1,8 @@
 use super::{model::Model, page::Page};
-use crate::{
-    Finish, Rect,
-    theme::*,
-    widgets::{self, State},
-};
+use crate::{Rect, theme::*, widgets};
 use vpw_math::Vec2;
 
-pub(super) fn draw(p: &mut Page, m: &Model) {
+pub(super) fn empty(p: &mut Page, m: &Model) {
     let size = p.frame.size;
     let wide = size.x >= 560. && size.x > 1.24 * size.y;
     let scale = if wide {
@@ -72,115 +68,42 @@ pub(super) fn draw(p: &mut Page, m: &Model) {
     } else {
         (size.x - w) / 2.
     };
-    let h = 72. * scale;
-    let preferred_y = if wide {
-        size.y / 2. - 1.68 * h
+    let y = if wide {
+        size.y * 0.5
     } else {
-        hero + (size.y - hero - 3.36 * h) * 0.38
+        hero + (size.y - hero) * 0.4
     };
-    let y = if m.update {
-        preferred_y.min(size.y - 3.42 * h - 38.)
+    let height = 60. * scale;
+    let center = x + w / 2.;
+    p.frame.text(
+        "No tables yet",
+        Vec2::new(center, y - height * 1.4),
+        true,
+        24. * scale,
+        w,
+        PAPER,
+    );
+    let hint = if m.catalog.unavailable {
+        "Local storage unavailable"
     } else {
-        preferred_y
+        "Add tables in Settings / Content"
     };
-    let count = m.catalog.tables.len();
-    let roms = m.catalog.roms.len();
-    let hint = if count == 0 {
-        "Add tables in Content".into()
-    } else {
-        format!(
-            "{} table{} in library",
-            count,
-            if count == 1 { "" } else { "s" }
-        )
-    };
-    let entries = [
-        ("play", "Play", hint),
-        (
-            "content",
-            "Content",
-            format!("{roms} ROM sets  /  Import files"),
-        ),
-        ("settings", "Settings", "Controls, picture and sound".into()),
-    ];
-    for (i, (id, title, detail)) in entries.into_iter().enumerate() {
-        p.stagger(|p| {
-            let b = Rect::new(x, y + i as f32 * (h + 12. * scale), w, h);
-            let hover = if p.focus.is_empty() {
-                if count == 0 { "content" } else { "play" }
-            } else {
-                &p.focus
-            };
-            if hover == id && p.focus.is_empty() {
-                p.primary = Some(id.into());
-            }
-            let state = if hover == id {
-                State::Focused
-            } else {
-                State::Idle
-            };
-            widgets::button(&mut p.frame, b, state);
-            let mid = b.origin.y + h / 2.;
-            let accent = if state == State::Focused {
-                NIGHT
-            } else {
-                [ICE, SUN, MINT][i]
-            };
-            p.frame.text(
-                &format!("0{}", i + 1),
-                Vec2::new(x + 29. * scale, mid),
-                true,
-                15. * scale,
-                38. * scale,
-                accent,
-            );
-            p.frame.fill(
-                Rect::new(x + 54. * scale, mid - 16. * scale, 1.5 * scale, 32. * scale),
-                0.,
-                accent,
-            );
-            let left = x + 71. * scale;
-            let available = w - 112. * scale;
-            p.frame.text(
-                title,
-                Vec2::new(left, mid - 10. * scale),
-                false,
-                21. * scale,
-                available,
-                state.ink(),
-            );
-            p.frame.text(
-                &detail,
-                Vec2::new(left, mid + 13. * scale),
-                false,
-                12. * scale,
-                available,
-                if state == State::Focused {
-                    NIGHT
-                } else {
-                    MUTED
-                },
-            );
-            p.frame
-                .fill(
-                    Rect::new(
-                        x + w - 31. * scale,
-                        mid - 7. * scale,
-                        11. * scale,
-                        14. * scale,
-                    ),
-                    0.,
-                    accent,
-                )
-                .finish = Finish::Triangle;
-            p.node(id, &format!("{title} · {detail}"), "button", b);
-        });
-    }
+    p.frame.text(
+        hint,
+        Vec2::new(center, y - height * 0.8),
+        true,
+        15. * scale,
+        w,
+        MUTED,
+    );
+    p.node("", hint, "text", Rect::new(x, y - height, w, height * 0.5));
+    p.button("settings", "Settings", Rect::new(x, y, w, height), true);
+    p.primary = Some("settings".into());
     if m.update {
         p.button(
             "update",
             "Install update",
-            Rect::new(x, y + 3.42 * h, w, 32.),
+            Rect::new(x, y + height + 10., w, 36.),
             false,
         );
     }
