@@ -5,16 +5,28 @@ use vpw_spike1::{Firmware, Stop, find};
 #[test]
 #[ignore = "set VPW_PRIMUS_104 to the complete local firmware ZIP"]
 fn primus_104_accepts_coins_and_serves_the_trough_ball() {
-    check_single_ball_game("primus_104", "VPW_PRIMUS_104");
+    check_single_ball_game("primus_104", "VPW_PRIMUS_104", 7, [0, 65, 0], 44100);
 }
 
 #[test]
 #[ignore = "set VPW_PABST_102 to the complete local firmware ZIP"]
 fn pabst_102_accepts_coins_and_serves_the_trough_ball() {
-    check_single_ball_game("pabst_102", "VPW_PABST_102");
+    check_single_ball_game("pabst_102", "VPW_PABST_102", 7, [0, 65, 0], 44100);
 }
 
-fn check_single_ball_game(set: &str, variable: &str) {
+#[test]
+#[ignore = "set VPW_WNBJM_155 to the complete local firmware ZIP"]
+fn whoa_nellie_155_accepts_coins_and_serves_the_trough_ball() {
+    check_single_ball_game("wnbjm_155", "VPW_WNBJM_155", 5, [0, 28, 0], 24000);
+}
+
+fn check_single_ball_game(
+    set: &str,
+    variable: &str,
+    node_count: usize,
+    node_version: [u8; 3],
+    sample_rate_hz: u32,
+) {
     let path = std::env::var_os(variable).expect(variable);
     let firmware = Firmware::open(
         find(set).unwrap(),
@@ -49,9 +61,10 @@ fn check_single_ball_game(set: &str, variable: &str) {
         }
     }
     let stats = board.bus_stats();
-    assert_eq!(board.node_addresses().len(), 7);
+    assert_eq!(board.sample_rate_hz(), sample_rate_hz);
+    assert_eq!(board.node_addresses().len(), node_count);
     for node in board.node_addresses() {
-        assert_eq!(stats.versions.get(node), Some(&[0, 65, 0]));
+        assert_eq!(stats.versions.get(node), Some(&node_version));
     }
     assert!(credit, "credit reel did not advance");
     assert!(serve, "no trough pulse after Start");

@@ -10,12 +10,13 @@ const tables = [
   ['mod', process.env.VPW_GHOSTBUSTERS_MOD, ghostbustersRom, 'gbust_117h', 1],
   ['primus', process.env.VPW_PRIMUS_TABLE, process.env.VPW_PRIMUS_104, 'primus_104', 6],
   ['pabst', process.env.VPW_PABST_TABLE, process.env.VPW_PABST_102, 'pabst_102', 6],
+  ['whoa-nellie', process.env.VPW_WHOA_NELLIE_TABLE, process.env.VPW_WNBJM_155, 'wnbjm_155', 6],
 ] as const;
 const output = resolve('../target/spike1-test', process.env.VPW_BROWSER_RUN ?? 'browser');
 test.use({ viewport: { width: 1280, height: 720 }, launchOptions: { args: ['--enable-gpu'] } });
 
 for (const [name, table, rom, expectedSet, troughCoil] of tables) {
-  const hasReels = name === 'primus' || name === 'pabst';
+  const hasReels = name === 'primus' || name === 'pabst' || name === 'whoa-nellie';
   test('SPIKE 1 browser performance ' + name, async ({page, browser}) => {
     test.skip(!rom || !table, 'Set the local SPIKE 1 table and ROM paths.');
     test.setTimeout(300_000);

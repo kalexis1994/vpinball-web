@@ -48,6 +48,23 @@ pub fn is_spike_set(set: &str) -> bool {
 
 const GAMES: &[Game] = &[
     Game {
+        set: "wnbjm_155",
+        folder: "WN",
+        lamps: 76,
+        files: &[
+            ("game", 4265388, 0x67df_0775),
+            ("image.bin", 276128836, 0x9c10_415b),
+            ("coil4node-LPC1112_101-0_28_0.hex", 33927, 0x29d4_8577),
+            ("coil4node-LPC1112_201-0_28_0.hex", 33927, 0x19aa_c926),
+            ("coil4node-LPC1313-0_28_0.hex", 49722, 0xe019_995b),
+            ("lcdnode-LPC1113_302-0_28_0.hex", 46212, 0xd139_cac7),
+            ("pinnode-LPC1112_101-0_28_0.hex", 32540, 0x83ca_12dc),
+            ("pinnode-LPC1112_201-0_28_0.hex", 32614, 0xcee9_2fdc),
+            ("pinnode-LPC1313-0_28_0.hex", 51289, 0x18c1_7d1d),
+            ("ws2812node-LPC1313-0_28_0.hex", 21904, 0x921d_c0f7),
+        ],
+    },
+    Game {
         set: "pabst_102",
         folder: "can_crusher",
         lamps: 76,

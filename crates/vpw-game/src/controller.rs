@@ -2260,6 +2260,7 @@ mod tests {
             "gbust_113h",
             "pabst_101",
             "pabst_102",
+            "wnbjm_155",
         ] {
             let reason = machine.load(set, b"not a ZIP", None).unwrap_err();
             assert!(reason.contains("SPIKE 1"), "{reason}");

@@ -5,8 +5,9 @@ connects the Node Bus to playfield switches, solenoids, lamps and motors.
 It also delivers DMD frames and stereo DAC samples to the player.
 Ghostbusters LE 1.17.0 has completed three-ball games on VPW 1.0 and
 CakeLancelot 1.3 in the native Rust simulator. Primus MW Mod 1.4 (firmware
-1.04.0) and The Pabst Can Crusher 1.4 (firmware 1.02.0) have completed
-three-ball games in Chrome using the SPIKE 1 editions of both tables.
+1.04.0), The Pabst Can Crusher 1.4 (firmware 1.02.0) and Whoa Nellie!
+2.1.4 (firmware 1.55.0) have completed three-ball games in Chrome
+using the SPIKE 1 editions of these tables.
 
 The reference is [PinMAME a979b50](https://github.com/vpinball/pinmame/tree/a979b50/src/spike1)
 and its [driver](https://github.com/vpinball/pinmame/blob/a979b50/src/wpc/spike1.c).
@@ -17,8 +18,9 @@ The ARM interpreter is isolated from the existing ARM7 sound board.
 
 Use a complete standalone set. The current manifests cover Ghostbusters LE
 1.17.0 (`gbust_117h`), Primus 1.03.0 and 1.04.0 (`primus_103` and
-`primus_104`) and The Pabst Can Crusher 1.01.0 and 1.02.0 (`pabst_101`
-and `pabst_102`). Ghostbusters Pro uses a different program.
+`primus_104`), The Pabst Can Crusher 1.01.0 and 1.02.0 (`pabst_101`
+and `pabst_102`) and Whoa Nellie! 1.55.0 (`wnbjm_155`).
+Ghostbusters Pro uses a different program.
 Keep the VPX table, optional Nixie layout and firmware
 distinct. The firmware importer accepts plain, uncompressed SPKS entries and
 uses the SEND trailer to skip any installer before the SPKS data.
@@ -62,6 +64,22 @@ $env:VPW_FULL_GAME = '1'
 npm --prefix web test -- spike1-performance -g pabst
 ```
 
+For Whoa Nellie! Big Juicy Melons 2.1.4 apply the matching SPIKE 1
+`.dif` to a copy of the original VPX first. The patched script requests
+`wnbjm_155`. Its firmware directory is case-sensitive (`WN`). This game
+uses five nodes on firmware 0.28.0 and a 24 kHz stereo stream, compared
+with seven nodes on 0.65.0 and 44.1 kHz for the two parent sets above.
+
+```powershell
+cargo run -p vpw-spike1 --example spike1_import -- WN-1_55_0.spk wnbjm_155.zip
+$env:VPW_WNBJM_155 = (Resolve-Path wnbjm_155.zip).Path
+cargo test -p vpw-spike1 --test reel_games -- whoa_nellie --ignored
+$env:VPW_WHOA_NELLIE_TABLE = (Resolve-Path 'Whoa Nellie! Big Juicy Melons (Stern 2015) v2.1.4.vpx').Path
+$env:VPW_BROWSER_CHANNEL = 'chrome'
+$env:VPW_FULL_GAME = '1'
+npm --prefix web test -- spike1-performance -g whoa-nellie
+```
+
 The board test checks the trough opto, credit reel, serve coil, first ball
 lamp, node firmware versions and audio after the serve. The browser test
 checks flipper coils and physical ball travel. Full-game mode follows the
@@ -70,7 +88,7 @@ sequence and checks that the trough switch opens after the next eject.
 The score comes from stepper positions 0–3 and the credit count from
 stepper 4. These checks do not verify the artwork or render mechanical
 reels on the backglass. The native simulator's RAM-based game state
-monitor has no map for these two games.
+monitor has no map for these three games.
 
 ### Boot diagnostics
 
