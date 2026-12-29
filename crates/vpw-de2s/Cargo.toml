@@ -1,0 +1,10 @@
+[package]
+name = "vpw-de2s"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+vpw-audio.workspace = true
+vpw-m6809 = { version = "0.1.0", path = "../vpw-m6809" }

@@ -45,6 +45,11 @@ pub(super) struct Activity {
     phase: u32,
     blocks: u32,
     active: u32,
+    varying: u32,
+    previous: [f32; 2],
+    variation: f32,
+    full_scale_frames: u64,
+    sample_frames: u64,
     first: Option<u32>,
     peak: [u16; 2],
     window: [u16; 2],
@@ -56,6 +61,14 @@ impl Activity {
     pub fn observe(&mut self, queue: &[[f32; 2]], count: usize) {
         for i in 0..count {
             let frame = queue.get(i).copied().unwrap_or_default();
+            self.sample_frames += 1;
+            if frame.iter().any(|sample| sample.abs() >= 32767.0 / 32768.0) {
+                self.full_scale_frames += 1;
+            }
+            for (previous, current) in self.previous.iter_mut().zip(frame) {
+                self.variation = self.variation.max((current - *previous).abs());
+                *previous = current;
+            }
             for (maximum, value) in self.window.iter_mut().zip(frame) {
                 *maximum = (*maximum).max((value.abs() * 32768.) as u16);
             }
@@ -77,23 +90,29 @@ impl Activity {
             }
             self.first.get_or_insert(self.blocks);
             self.active += 1;
+            if self.variation > 1.0 / 32768.0 {
+                self.varying += 1;
+            }
             self.quiet = 0;
         } else {
             self.quiet += 1;
         }
         self.window = [0; 2];
+        self.variation = 0.0;
         self.blocks += 1;
     }
 
     /// Require at least one second of signal across a full game. A DC
     /// transient or a single click is insufficient evidence of playback.
     pub fn has_sustained_signal(&self) -> bool {
-        self.active >= 60
+        self.varying >= 60
     }
 
     pub fn report(&self) -> serde_json::Value {
         json!({
             "frames":self.blocks, "active":self.active, "first":self.first,
+            "varying":self.varying, "full_scale_frames":self.full_scale_frames,
+            "sample_frames":self.sample_frames,
             "peak":self.peak, "quiet_runs":self.gaps, "trailing_quiet":self.quiet
         })
     }
@@ -104,7 +123,11 @@ fn boot_noise_or_a_click_does_not_pass_the_gameplay_audio_check() {
     let mut gameplay = Activity::default();
     gameplay.observe(&[[0.5, 0.]], AUDIO_RATE as usize * 2);
     assert!(!gameplay.has_sustained_signal());
-    let signal = vec![[0., 0.25]; AUDIO_RATE as usize];
+    let held = vec![[1., 0.]; AUDIO_RATE as usize * 2];
+    gameplay.observe(&held, held.len());
+    assert!(!gameplay.has_sustained_signal());
+    assert_eq!(gameplay.full_scale_frames, held.len() as u64);
+    let signal = [[0., 0.25], [0., -0.25]].repeat(AUDIO_RATE as usize / 2);
     gameplay.observe(&signal, signal.len());
     assert!(gameplay.has_sustained_signal());
 }

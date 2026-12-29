@@ -138,12 +138,30 @@ the DAC drains queued transfers and holds its last sample until playback
 resumes. A cold reset clears the held value. Both DCS and SAM
 use a shared windowed-sinc interpolator with separate channel histories.
 
+## Pre-DCS Williams and Data East audio
+
+For `t2_l8`, `taf_l7` and `tz_94h`, the WPCS 6809 runs at 2 MHz with
+the WPC host. U18 contains the fixed vectors and the first 16 bank pages.
+Smaller chips repeat within their 512 KiB socket. Test the command IRQ,
+reply latch, CVSD clock, volume and DAC with `cargo test -p vpw-wpc --lib wpcs`.
+The speech decoder uses the shared CVSD model with the WPC89 output filter.
+
+Jurassic Park uses the Data East DE2S board. Its 1 MHz host writes the
+command latch through PIA 5 port B. The 2 MHz sound CPU runs U7 and polls
+the latch. U17 and U21 repeat twice and four times respectively. The BSMT2000
+shares its implementation with Whitestar. Run `cargo test -p vpw-de2s` and
+`cargo test -p vpw-s11 --test integration` to check routing and reset.
+The register maps and chip timing follow PinMAME revision `a979b50`
+in `wmssnd.c`, `s11.c`, `desound.c` and `bsmt2000.c`.
+
 ## Checking board audio
 
 Set `VPW_ROMS` to the ROM directory to include firmware in
 `cargo test --release -p vpw-wpc --lib dcs`. For the browser test, set
 `VPW_TABLE` and `VPW_ROM` to matching files and `VPW_EXPECT_ROM_AUDIO=1` before
 running `npm --prefix web test -- tests/rom-game.spec.ts`.
+For a VPW with embedded firmware, use the package as `VPW_TABLE` and set
+`VPW_EMBEDDED_SET` to the expected ROM name instead of supplying `VPW_ROM`.
 
 For DCS the autoplay JSON field `rom_audio` counts native DAC samples, nonzero
 samples after the first Start input, peak magnitude, command bytes, unread
@@ -159,8 +177,13 @@ before mechanical mixing. Times are zero-based 60 Hz blocks. A block
 is active if either channel exceeds 10 in 16-bit PCM units. Each entry
 in `quiet_runs` gives the start and length of a gap of at least seven
 blocks between active blocks. Trailing silence is counted separately.
-A held DC level can exceed this threshold, so check the raw DAC counters
-and reset timings as well when diagnosing a dropout.
+The same measurements in `gameplay_board_activity` start when a game begins.
+The `varying` count includes only active blocks with a sample change greater
+than one 16-bit PCM unit. A completed ROM game needs at least 60 such blocks.
+This excludes a constant DC level and a single startup click.
+`full_scale_frames` counts sample frames reaching either rail in at least
+one channel. Divide by `sample_frames` for the fraction at full scale.
+These checks detect silent output but cannot certify loudness or fidelity.
 
 Run `cargo test --release -p vpw-game --test rom_boards` with `VPW_ROMS`
 set to include the SAM coin and Start sequence without a VPX. A positive

@@ -1,9 +1,9 @@
 //! The Sega/Data East sound board: a 6809 driving a BSMT2000.
 //!
-//! The generation before [`crate::sound`]'s AT91: same job, real silicon. A
+//! The generation before the Whitestar AT91 sound board. A
 //! 68B09E at 2 MHz runs the game's own sound program (`u7`), takes command
 //! bytes from the CPU board through a latch, and answers them by programming
-//! the BSMT2000's voices out of four megabytes of sample ROM. South Park and
+//! the BSMT2000's voices out of two or four megabytes of sample ROM. South Park and
 //! every Sega Whitestar up to early Stern carried this board
 //! (`SNDBRD_DE2S`, `se.c:357`); the port follows PinMAME's `desound.c`.
 //!
@@ -14,7 +14,7 @@
 //! | `0000-1FFF`     | RAM               | RAM                        |
 //! | `2002-2003`     | the command latch |                            |
 //! | `2006-2007`     | `0x80`, "ready"   |                            |
-//! | `2000-2001`     |                   | chip reset on bit 7 rising |
+//! | `2000-2001`     |                   | chip reset on bit 7 falling |
 //! | `6000`          |                   | high byte of the next data |
 //! | `A000-A0FF`     |                   | register `!offset` ← data  |
 //! | `4000-FFFF`     | program ROM       |                            |
@@ -25,7 +25,7 @@
 use vpw_audio::bsmt2000::Bsmt2000;
 use vpw_m6809::{Bus, Cpu};
 
-use crate::CPU_CLOCK_HZ;
+pub const CPU_CLOCK_HZ: u32 = 2_000_000;
 
 /// The fixed interrupt the program's main loop runs on: "489Hz as measured
 /// on a real machine" (`desound.c:267`).
@@ -35,8 +35,7 @@ const FIRQ_HZ: u32 = 489;
 pub struct De2s {
     cpu: Cpu,
     bus: De2sBus,
-    /// Cycles of the board's own 2 MHz clock — the same rate as the CPU
-    /// board's, which spares the catch-up a conversion.
+    /// Cycles of the board's own 2 MHz clock.
     cycle: u64,
     next_firq: u64,
     /// Samples produced, for a host that wants to know whether it is working.
@@ -56,7 +55,7 @@ struct De2sBus {
     latch: u8,
     /// High byte for the next BSMT register write (`de2s_bsmtcmdHi_w`).
     data_hi: u8,
-    /// Last value written to the reset port, for its rising edge.
+    /// Last value written to the reset port, for its falling edge.
     last_reset: u8,
     /// Stereo samples the chip has rendered, waiting to be taken.
     pending: Vec<(i16, i16)>,
@@ -80,9 +79,9 @@ impl Bus for De2sBus {
         match addr {
             0x0000..=0x1fff => self.ram[usize::from(addr)] = value,
             0x2000 | 0x2001 => {
-                // Bit 7 rising resets the chip, which is also when it reads
-                // its mode from the last register touched.
-                if self.last_reset & 0x80 == 0 && value & 0x80 != 0 {
+                // Firmware selects the mode while holding reset high.
+                // The chip samples the register latch on release (desound.c).
+                if self.last_reset & 0x80 != 0 && value & 0x80 == 0 {
                     self.chip.reset();
                 }
                 self.last_reset = value;
@@ -135,6 +134,24 @@ impl De2s {
         board
     }
 
+    /// Restart both the sound CPU and the sample timeline on machine reset.
+    pub fn reset(&mut self) {
+        self.bus.chip.reset();
+        self.bus.ram.fill(0);
+        self.bus.latch = 0;
+        self.bus.data_hi = 0;
+        self.bus.last_reset = 0;
+        self.bus.pending.clear();
+        self.bus.rendered_to = 0;
+        self.cpu = Cpu::new();
+        self.cpu.reset(&mut self.bus);
+        self.cycle = 0;
+        self.next_firq = u64::from(CPU_CLOCK_HZ / FIRQ_HZ);
+        self.produced = 0;
+        self.phase = 0.0;
+        self.previous = 0.0;
+    }
+
     /// A sound command from the CPU board (`soundlatch_w`). The program
     /// polls the latch from its interrupt; no line is pulled.
     pub fn send(&mut self, command: u8) {
@@ -154,13 +171,15 @@ impl De2s {
         }
         while self.cycle < target {
             if self.cycle >= self.next_firq {
-                // HOLD_LINE semantics: the line pulses and the core takes it
-                // once (`de2s_firq`, `desound.c:260`).
+                // HOLD_LINE stays asserted until the CPU accepts the FIRQ.
                 self.cpu.set_firq(true);
                 self.next_firq += u64::from(CPU_CLOCK_HZ / FIRQ_HZ);
             }
+            let can_acknowledge = !self.cpu.cc.f;
             let n = self.cpu.step(&mut self.bus);
-            self.cpu.set_firq(false);
+            if can_acknowledge {
+                self.cpu.set_firq(false);
+            }
             self.cycle += u64::from(n);
         }
         self.render_to(self.cycle);
@@ -187,9 +206,12 @@ impl De2s {
         out
     }
 
-    /// The same audio as one mono stream at `rate`, ready for a mixer —
-    /// the very resampler [`crate::sound::SoundBoard::take_audio_at`] uses,
-    /// for the very same reasons.
+    pub fn pending_audio_at(&self, rate: u32) -> usize {
+        let remaining = self.bus.pending.len() as f64 - self.phase;
+        (remaining * f64::from(rate) / self.bus.chip.sample_rate()).ceil() as usize
+    }
+
+    /// The same audio as one mono stream at `rate`, ready for a mixer.
     pub fn take_audio_at(&mut self, rate: u32) -> Vec<f32> {
         let from = self.bus.chip.sample_rate();
         let taken = self.take_audio();
@@ -213,13 +235,21 @@ impl De2s {
 }
 
 fn sample_region(samples: [&[u8]; 4]) -> Vec<u8> {
-    let mut region = vec![0; 0x40_0000];
-    for (slot, image) in region.chunks_exact_mut(0x10_0000).zip(samples) {
+    let sockets = if samples[2].is_empty() && samples[3].is_empty() {
+        2
+    } else {
+        4
+    };
+    let mut region = vec![0; sockets * 0x10_0000];
+    let (sample_sockets, _) = region.as_chunks_mut::<0x10_0000>();
+    for (slot, image) in sample_sockets.iter_mut().zip(samples) {
         let size = image.len().min(slot.len());
         slot[..size].copy_from_slice(&image[..size]);
-        // DE2S_ROMLOAD8 repeats the 512 KiB chip in the upper half.
-        if size == 0x8_0000 {
-            slot.copy_within(..size, size);
+        // DE2S_ROMLOAD4 and DE2S_ROMLOAD8 mirror each chip within its socket.
+        if matches!(size, 0x4_0000 | 0x8_0000) {
+            for copy in slot[size..].chunks_exact_mut(size) {
+                copy.copy_from_slice(image);
+            }
         }
     }
     region
@@ -244,6 +274,18 @@ mod tests {
     }
 
     #[test]
+    fn data_east_142_mirrors_both_sample_chips() {
+        let mut u21 = vec![0x42; 0x40000];
+        u21[0] = 0x21;
+        let region = sample_region([&vec![0x17; 0x80000], &u21, &[], &[]]);
+        assert_eq!(region.len(), 0x200000);
+        assert_eq!(region[0xfffff], 0x17);
+        for copy in region[0x100000..].chunks_exact(0x40000) {
+            assert_eq!(copy, u21);
+        }
+    }
+
+    #[test]
     fn half_megabyte_chips_repeat_without_filling_the_vacant_socket() {
         let small = vec![0x31; 0x80000];
         let mut large = vec![0x44; 0x100000];
@@ -253,6 +295,17 @@ mod tests {
         assert_eq!(region[0x180000], 0x55);
         assert_eq!(region[0x2fffff], 0x31);
         assert_eq!(region[0x300000], 0);
+    }
+
+    #[test]
+    fn chip_samples_the_selected_mode_when_reset_is_released() {
+        let mut board = idle_board();
+        let rate = board.bus.chip.sample_rate();
+        board.bus.write(0x2000, 0x80);
+        board.bus.write(0xa0f9, 0); // inverted register 6
+        assert_eq!(board.bus.chip.sample_rate(), rate);
+        board.bus.write(0x2000, 0);
+        assert!(board.bus.chip.sample_rate() > 30000.0);
     }
 
     #[test]

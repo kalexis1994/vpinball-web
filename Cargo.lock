@@ -2045,6 +2045,14 @@ name = "vpw-bus"
 version = "0.1.0"
 
 [[package]]
+name = "vpw-de2s"
+version = "0.1.0"
+dependencies = [
+ "vpw-audio",
+ "vpw-m6809",
+]
+
+[[package]]
 name = "vpw-fixtures"
 version = "0.1.0"
 dependencies = [
@@ -2192,6 +2200,7 @@ name = "vpw-s11"
 version = "0.1.0"
 dependencies = [
  "vpw-audio",
+ "vpw-de2s",
  "vpw-m6800",
  "vpw-m6809",
  "vpw-pia6821",
@@ -2248,6 +2257,7 @@ dependencies = [
  "vpw-at91",
  "vpw-audio",
  "vpw-bus",
+ "vpw-de2s",
  "vpw-m6809",
  "zip",
 ]

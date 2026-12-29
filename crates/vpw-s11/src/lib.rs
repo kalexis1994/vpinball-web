@@ -41,6 +41,7 @@
 
 mod board;
 pub mod bulb;
+pub mod data_east;
 pub mod display;
 pub mod games;
 pub mod io;
@@ -95,6 +96,8 @@ pub struct System11 {
     pub sound: Option<SoundBoard>,
     /// CS sound board: music and speech.
     pub sound_cs: Option<CsSoundBoard>,
+    pub de2s: Option<Box<vpw_de2s::De2s>>,
+    audio_rate: u32,
 
     /// Already-mixed audio, ready for the host. It fills up as the machine
     /// runs; whoever consumes it has to empty it with
@@ -134,6 +137,8 @@ impl System11 {
             board: Board::new(),
             sound: None,
             sound_cs: None,
+            de2s: None,
+            audio_rate: DEFAULT_AUDIO_RATE,
             audio: Vec::new(),
             audio_frames: 0,
             audio_clock: SampleClock::new(CPU_CLOCK_HZ, DEFAULT_AUDIO_RATE),
@@ -274,6 +279,10 @@ impl System11 {
 
     /// Changes the sample rate of the output audio.
     pub fn set_audio_rate(&mut self, hz: u32) {
+        self.audio_rate = hz;
+        if let Some(sound) = &mut self.de2s {
+            sound.take_audio();
+        }
         self.audio_clock = SampleClock::new(CPU_CLOCK_HZ, hz);
         self.dc = DcBlocker::new(hz);
         // The cutoffs come from resistors and capacitors, so where they land in
@@ -286,11 +295,17 @@ impl System11 {
 
     /// Takes the accumulated audio away and leaves the buffer empty.
     pub fn drain_audio(&mut self) -> Vec<f32> {
+        if let Some(sound) = &mut self.de2s {
+            return sound.take_audio_at(self.audio_rate);
+        }
         std::mem::take(&mut self.audio)
     }
 
     /// How many samples are waiting.
     pub fn pending_audio(&self) -> usize {
+        if let Some(sound) = &self.de2s {
+            return sound.pending_audio_at(self.audio_rate);
+        }
         self.audio.len()
     }
 
@@ -308,6 +323,10 @@ impl System11 {
             sound.reset();
         }
         if let Some(sound) = &mut self.sound_cs {
+            sound.reset();
+        }
+        self.board.de2s_command = None;
+        if let Some(sound) = &mut self.de2s {
             sound.reset();
         }
         self.audio.clear();
@@ -383,17 +402,25 @@ impl System11 {
         self.cycle += u64::from(cycles);
 
         self.update_diagnostic_lines();
-        self.run_sound_boards();
-
-        // The display, the lamps and the solenoids are all either multiplexed
-        // or pulsed: the sweep for all three is closed at the same rate.
-        // Take the audio samples that belong to these cycles.
-        for _ in 0..self.audio_clock.advance(cycles) {
-            let mixed = self.audio_sample();
-            let sample = self.dc.process(mixed);
-            self.audio.push(sample);
-            self.audio_frames += 1;
+        let frames = self.audio_clock.advance(cycles);
+        if let Some(sound) = &mut self.de2s {
+            // Run up to a port write before replacing the latch the 6809 polls.
+            let command = self.board.de2s_command.take();
+            if frames > 0 || command.is_some() {
+                sound.catch_up(self.cycle * u64::from(vpw_de2s::CPU_CLOCK_HZ / CPU_CLOCK_HZ));
+            }
+            if let Some(byte) = command {
+                sound.send(byte);
+            }
+        } else {
+            self.run_sound_boards();
+            for _ in 0..frames {
+                let mixed = self.audio_sample();
+                let sample = self.dc.process(mixed);
+                self.audio.push(sample);
+            }
         }
+        self.audio_frames += u64::from(frames);
 
         if self.cycle - self.last_display_refresh >= DISPLAY_REFRESH_CYCLES {
             self.board.displays.refresh();

@@ -232,9 +232,14 @@ impl Hardware {
                 .into_iter()
                 .map(|[left, right]| (left + right) * 0.5)
                 .collect(),
-            Self::Wpc(b) => b.bus.asic.dcs.as_mut().map_or_else(Vec::new, |board| {
-                board.take_audio_at(vpw_s11::DEFAULT_AUDIO_RATE)
-            }),
+            Self::Wpc(b) => {
+                if let Some(board) = &mut b.bus.asic.wpcs {
+                    return board.take_audio();
+                }
+                b.bus.asic.dcs.as_mut().map_or_else(Vec::new, |board| {
+                    board.take_audio_at(vpw_s11::DEFAULT_AUDIO_RATE)
+                })
+            }
             Self::S11(b) => b.drain_audio(),
             // The Whitestar's sound board is a processor of its own, running
             // its own firmware out of the game's ROMs, and its output comes
@@ -249,13 +254,16 @@ impl Hardware {
             #[cfg(all(windows, target_arch = "x86_64"))]
             Self::Pinmame(_) => (false, 0),
             Self::Sam(board) => (true, board.audio_stats().written),
+            Self::Wpc(b) if let Some(board) = &b.bus.asic.wpcs => (true, board.produced),
             Self::Wpc(b) => b
                 .bus
                 .asic
                 .dcs
                 .as_ref()
                 .map_or((false, 0), |board| (true, board.audio_stats().samples)),
-            Self::S11(b) if b.sound.is_some() || b.sound_cs.is_some() => (true, b.audio_frames),
+            Self::S11(b) if b.sound.is_some() || b.sound_cs.is_some() || b.de2s.is_some() => {
+                (true, b.audio_frames)
+            }
             Self::S11(_) => (false, 0),
             Self::Whitestar(b) => b.sound_stats(),
             Self::Gts80(b) => b.sound_stats(),
@@ -684,9 +692,12 @@ impl Machine {
                     .position(|(name, _)| name == game.image)
                     .ok_or_else(|| format!("{} missing from ZIP", game.image))?;
                 let (_, image) = images.swap_remove(index);
-                let sound = vpw_wpc::dcs::Dcs::from_images(game.set, images)?;
-                *self.board.borrow_mut() =
-                    Hardware::Wpc(game.boot_with_sound(&image, cmos, sound)?);
+                *self.board.borrow_mut() = Hardware::Wpc(game.boot_with_images(
+                    &image,
+                    cmos,
+                    images,
+                    vpw_s11::DEFAULT_AUDIO_RATE,
+                )?);
             }
             Which::S11(game) => {
                 self.load_s11(game, set, &images, cmos)?;
@@ -836,9 +847,11 @@ impl Machine {
             .load_cpu_region(&placed)
             .map_err(|e| format!("the images do not fit the map: {e}"))?;
 
-        // The two sound boards are optional: a set without them still plays,
-        // silently.
-        if let (Some(u21), Some(u22)) = (pick_like(images, "u21"), pick_like(images, "u22")) {
+        // The DE2S samples in U21 share a socket name with the Williams XS program.
+        if game.family == "DE" {
+            board.de2s = vpw_s11::data_east::load_sound(game.set, images)?;
+        } else if let (Some(u21), Some(u22)) = (pick_like(images, "u21"), pick_like(images, "u22"))
+        {
             board.load_sound_roms(u21, u22);
         }
         if let (Some(u4), Some(u19)) = (pick_like(images, "u4"), pick_like(images, "u19")) {

@@ -84,9 +84,9 @@ pub struct Bsmt2000 {
     sample_rate: f64,
     adpcm_current: i32,
     adpcm_delta_n: i32,
-    /// The mystery register at 0x77: PinMAME treats it as a fallback volume
-    /// for voices whose own volumes were never set (`bsmt2000.c:383`).
-    adpcm_77: u16,
+    adpcm_initial_delta: i32,
+    /// Signed pitch modulation depth from voice 1 to voice 0 (modes 0 and 1).
+    modulation_depth: i16,
     /// Data East and Sega boards load the sample ROMs in a permuted bank
     /// order, and the chip's bank register is remapped on the fly to match
     /// (`de_rom_bank_remap`, `bsmt2000.c:151`).
@@ -117,7 +117,8 @@ impl Bsmt2000 {
             sample_rate: 24000.0,
             adpcm_current: 0,
             adpcm_delta_n: 10,
-            adpcm_77: 0,
+            adpcm_initial_delta: 10,
+            modulation_depth: 0,
             de_banking: true,
             right_volume_set: false,
         };
@@ -133,6 +134,8 @@ impl Bsmt2000 {
     /// The reset pin: every voice back to fresh and the mode re-read from
     /// the last register offset the CPU touched (`BSMT2000_sh_reset`).
     pub fn reset(&mut self) {
+        self.modulation_depth = 0;
+        self.adpcm_initial_delta = 10;
         for v in &mut self.voices {
             *v = Voice::fresh();
         }
@@ -145,29 +148,36 @@ impl Bsmt2000 {
         // use; an unknown last register keeps the mode it had.
         const CLOCK: f64 = 24_000_000.0;
         match self.last_register {
+            0 => {
+                self.sample_rate = CLOCK / 4.0 / 249.5;
+                self.stereo = false;
+                self.active_voices = 12;
+                self.adpcm = true;
+                self.mode = 0;
+            }
             1 => {
-                self.sample_rate = CLOCK / 1000.0;
+                self.sample_rate = CLOCK / 4.0 / 250.5;
                 self.stereo = true;
                 self.active_voices = 11;
                 self.adpcm = true;
                 self.mode = 1;
             }
             5 => {
-                self.sample_rate = CLOCK / 1000.0;
+                self.sample_rate = CLOCK / 4.0 / 254.0;
                 self.stereo = true;
                 self.active_voices = 12;
                 self.adpcm = false;
                 self.mode = 5;
             }
             6 => {
-                self.sample_rate = CLOCK / 706.0;
+                self.sample_rate = CLOCK / 4.0 / 193.0;
                 self.stereo = true;
                 self.active_voices = 8;
                 self.adpcm = false;
                 self.mode = 6;
             }
             7 => {
-                self.sample_rate = CLOCK / 750.0;
+                self.sample_rate = CLOCK / 4.0 / 208.0;
                 self.stereo = true;
                 self.active_voices = 9;
                 self.adpcm = false;
@@ -195,7 +205,9 @@ impl Bsmt2000 {
             return;
         }
 
-        if offset < 0x6d {
+        if offset == 0x77 {
+            self.modulation_depth = data as i16;
+        } else if offset < 0x6d {
             // A PCM voice register: the group base decides which register,
             // the remainder decides which voice.
             let map = &REGMAP[self.mode];
@@ -216,9 +228,6 @@ impl Bsmt2000 {
             if regindex == RIGHTVOL {
                 self.right_volume_set = true;
             }
-            if regindex == CURRPOS {
-                voice.fraction = 0;
-            }
         } else if self.adpcm {
             let banked = self.remap_bank(data);
             let voice = &mut self.voices[ADPCM_VOICE];
@@ -229,7 +238,7 @@ impl Bsmt2000 {
                     voice.reg[RATE] = data;
                     if data != 0 {
                         self.adpcm_current = 0;
-                        self.adpcm_delta_n = 10;
+                        self.adpcm_delta_n = self.adpcm_initial_delta;
                     }
                 }
                 0x6e | 0x74 => {
@@ -240,7 +249,7 @@ impl Bsmt2000 {
                     voice.reg[CURRPOS] = data;
                     voice.fraction = 0;
                 }
-                0x77 => self.adpcm_77 = data,
+                0x76 => self.adpcm_initial_delta = i32::from(data),
                 0x70 | 0x78 if self.stereo => voice.reg[LEFTVOL] = data,
                 _ => {}
             }
@@ -253,12 +262,26 @@ impl Bsmt2000 {
     /// voice at full volume, the compressed voice first, then the PCM ones,
     /// then the TMS's final `SACH` — take the top sixteen bits and saturate.
     pub fn render(&mut self, out: &mut [(i16, i16)]) {
-        let mut left = vec![0i64; out.len()];
-        let mut right = vec![0i64; out.len()];
+        // Data East can request one sample per call. Keep scratch space on
+        // the stack even when the host asks for an entire frame of audio.
+        for block in out.chunks_mut(64) {
+            self.render_block(block);
+        }
+    }
 
-        self.render_adpcm(&mut left, &mut right);
-
-        for voicenum in 0..self.active_voices {
+    fn render_block(&mut self, out: &mut [(i16, i16)]) {
+        let left = &mut [0i64; 64][..out.len()];
+        let right = &mut [0i64; 64][..out.len()];
+        let mut modulation = [0i32; 64];
+        self.render_adpcm(left, right);
+        let modulate = self.mode <= 1 && self.modulation_depth != 0 && self.active_voices > 1;
+        for index in 0..self.active_voices {
+            // Compute the modulator first, even when its own volume is zero.
+            let voicenum = if modulate && index < 2 {
+                1 - index
+            } else {
+                index
+            };
             let voice = &mut self.voices[voicenum];
             if voice.reg[BANK_REG] >= self.total_banks {
                 continue;
@@ -266,7 +289,7 @@ impl Bsmt2000 {
             let base = usize::from(voice.reg[BANK_REG]) * BANK;
             let rate = u32::from(voice.reg[RATE]);
             let mut rvol = i64::from(voice.reg[RIGHTVOL]);
-            let mut lvol = if self.stereo {
+            let lvol = if self.stereo {
                 i64::from(voice.reg[LEFTVOL])
             } else {
                 rvol
@@ -274,31 +297,32 @@ impl Bsmt2000 {
             if self.stereo && !self.right_volume_set {
                 rvol = lvol;
             }
-            if self.adpcm_77 > 0 && rvol == 0 && lvol == 0 {
-                rvol = i64::from(self.adpcm_77);
-                lvol = rvol;
-            }
             let mut pos = u32::from(voice.reg[CURRPOS]);
             let mut frac = u32::from(voice.fraction);
 
-            for (l, r) in left.iter_mut().zip(right.iter_mut()) {
-                let sample = i64::from(self.rom[base + pos as usize]) << 8;
-                *l += sample * lvol;
-                *r += sample * rvol;
+            for (frame, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
+                let sample = i32::from(self.rom[base + pos as usize]) << 8;
+                *l += i64::from(sample) * lvol;
+                *r += i64::from(sample) * rvol;
 
-                frac += rate;
-                pos += frac >> 11;
-                frac &= 0x7ff;
-
-                if pos >= u32::from(voice.reg[LOOPEND]) {
-                    // "Looks whacky, but it seems to be correct like this"
-                    // (`bsmt2000.c:410`): the overshoot carries into the loop.
+                // bsmt2000_update compares the signed 16-bit distance after
+                // reading the sample, preserving the fractional position.
+                let distance = (pos as u16).wrapping_sub(voice.reg[LOOPEND]) as i16;
+                if distance > 0 || (distance == 0 && frac != 0) {
                     pos = pos
                         .wrapping_add(u32::from(voice.reg[LOOPSTART]))
                         .wrapping_sub(u32::from(voice.reg[LOOPEND]))
                         & 0xffff;
-                    frac = 0;
                 }
+                let mut next = frac as i32 + rate as i32;
+                if modulate && voicenum == 1 {
+                    modulation[frame] = (sample * i32::from(self.modulation_depth)) >> 16;
+                } else if modulate && voicenum == 0 {
+                    let bend = (modulation[frame] * i32::from(rate as i16)) >> 16;
+                    next += bend * 32;
+                }
+                pos = (pos as i32 + (next >> 11)) as u32 & 0xffff;
+                frac = next as u32 & 0x7ff;
             }
 
             voice.reg[CURRPOS] = pos as u16;
@@ -364,7 +388,7 @@ impl Bsmt2000 {
                 if value > 0 {
                     delta += self.adpcm_delta_n >> 1;
                 } else {
-                    delta -= self.adpcm_delta_n >> 1;
+                    delta -= (self.adpcm_delta_n + 1) >> 1;
                 }
                 self.adpcm_current = (self.adpcm_current + delta).clamp(-32768, 32767);
                 self.adpcm_delta_n =
@@ -399,6 +423,37 @@ mod tests {
     }
 
     #[test]
+    fn modulation_bends_pitch_without_unmuting_voices() {
+        let mut c = chip();
+        c.write(0x01, 64);
+        c.write(0x16, 0x800);
+        c.write(0x21, 0x4000);
+        c.write(0x22, 0x4000);
+        for register in [0x42, 0x43, 0x4d, 0x4e] {
+            c.write(register, 0);
+        }
+        c.write(0x77, 0x4000);
+        let mut out = [(1, 1); 2];
+        c.render(&mut out);
+        assert_eq!(out, [(0, 0); 2]);
+        assert_eq!(c.voices[0].reg[CURRPOS], 6);
+        c.reset();
+        assert_eq!(c.modulation_depth, 0);
+    }
+
+    #[test]
+    fn a_position_write_and_loop_wrap_preserve_the_fraction() {
+        let mut c = chip();
+        c.write(0x16, 0x400);
+        c.write(0x21, 5);
+        c.render(&mut [(0, 0)]);
+        c.write(0, 5);
+        assert_eq!(c.voices[0].fraction, 0x400);
+        c.render(&mut [(0, 0)]);
+        assert_eq!(c.voices[0].reg[CURRPOS], 1);
+    }
+
+    #[test]
     fn a_silent_chip_renders_silence() {
         let mut c = chip();
         let mut out = [(1i16, 1i16); 32];
@@ -427,8 +482,8 @@ mod tests {
     fn the_reset_mode_follows_the_last_register() {
         let mut c = chip();
         assert_eq!(c.mode, 1);
-        assert!((c.sample_rate() - 24000.0).abs() < 1.0);
-        // Touching register 6 then resetting moves to the 34 kHz mode.
+        assert!((c.sample_rate() - 23952.1).abs() < 1.0);
+        // Touching register 6 then resetting moves to the 31 kHz mode.
         c.write(0x06, 0);
         c.last_register = 6;
         c.reset();

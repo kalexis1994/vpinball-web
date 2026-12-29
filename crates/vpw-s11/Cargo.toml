@@ -6,6 +6,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+vpw-de2s = { version = "0.1.0", path = "../vpw-de2s" }
 vpw-audio = { version = "0.1.0", path = "../vpw-audio" }
 vpw-m6800 = { version = "0.1.0", path = "../vpw-m6800" }
 vpw-m6809 = { version = "0.1.0", path = "../vpw-m6809" }

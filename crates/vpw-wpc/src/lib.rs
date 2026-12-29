@@ -32,6 +32,7 @@ pub mod dcs;
 mod dmd;
 pub mod games;
 mod switch_controller;
+pub mod wpcs;
 
 pub use asic::{Asic, registers};
 pub use dmd::{DMD_HEIGHT, DMD_PAGE_SIZE, DMD_WIDTH, Dmd};

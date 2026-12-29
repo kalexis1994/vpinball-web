@@ -34,7 +34,7 @@
 //! > otherwise the flickering lamps during modes are always on!
 
 pub mod board;
-pub mod de2s;
+pub use vpw_de2s as de2s;
 pub mod dmd;
 pub mod games;
 pub mod io;

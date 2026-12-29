@@ -77,6 +77,7 @@ pub struct Board {
     /// [`crate::io::FIRST_FLIPPER`].
     flipper_buttons: (u8, u8),
     pub(crate) data_east: bool,
+    pub(crate) de2s_command: Option<u8>,
     mux_feedback: Option<u8>,
 
     /// Advance button of the diagnostic menu (inside the door).
@@ -109,6 +110,7 @@ impl Board {
             special_switches: [0; 6],
             flipper_buttons: (0, 0),
             data_east: false,
+            de2s_command: None,
             mux_feedback: None,
             diagnostic_advance: false,
             diagnostic_up: false,
@@ -217,6 +219,10 @@ impl Board {
             (pia::WIDGET, 0) if self.pias[index].port_a_data_selected() => {
                 let value = self.pias[index].port_a_output();
                 self.displays.write_lower_high(value);
+            }
+            // Data East wires PIA 5 port B directly to the DE2S command latch.
+            (pia::WIDGET, 2) if self.data_east && self.pias[index].port_b_data_selected() => {
+                self.de2s_command = Some(self.pias[index].port_b_output());
             }
 
             // PIA 1: the lamp matrix, applied on the **row** write.

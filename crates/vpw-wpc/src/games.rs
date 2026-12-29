@@ -92,6 +92,35 @@ impl Game {
         saved: Option<&[u8]>,
         sound: Option<Box<crate::dcs::Dcs>>,
     ) -> Result<Box<crate::Wpc>, String> {
+        self.boot_machine(image, saved, sound, None)
+    }
+
+    pub fn boot_with_images(
+        &self,
+        image: &[u8],
+        saved: Option<&[u8]>,
+        images: Vec<(String, Vec<u8>)>,
+        rate: u32,
+    ) -> Result<Box<crate::Wpc>, String> {
+        match self.board {
+            Board::Dmd | Board::Fliptronics => {
+                let sound = crate::wpcs::Wpcs::from_images(self.set, &images, rate)?;
+                self.boot_machine(image, saved, None, sound)
+            }
+            Board::Security | Board::Wpc95 => {
+                let sound = crate::dcs::Dcs::from_images(self.set, images)?;
+                self.boot_with_sound(image, saved, sound)
+            }
+        }
+    }
+
+    fn boot_machine(
+        &self,
+        image: &[u8],
+        saved: Option<&[u8]>,
+        sound: Option<Box<crate::dcs::Dcs>>,
+        wpcs: Option<Box<crate::wpcs::Wpcs>>,
+    ) -> Result<Box<crate::Wpc>, String> {
         let size = if self.board == Board::Wpc95 {
             0x100000
         } else {
@@ -104,6 +133,7 @@ impl Game {
         machine.load_rom(image).map_err(|e| e.to_string())?;
         machine.bus.asic.configure(self);
         machine.bus.asic.dcs = sound;
+        machine.bus.asic.wpcs = wpcs;
         machine.bus.fast_flip_address = self.fast_flip_address();
         if let Some(saved) = saved {
             if saved.len() != machine.bus.nvram().len() {

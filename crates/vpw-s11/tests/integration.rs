@@ -147,6 +147,44 @@ fn the_xs_board_receives_through_pia_0() {
 }
 
 #[test]
+fn data_east_widget_writes_change_the_bsmt_output_and_reset_clears_it() {
+    let mut machine = System11::new();
+    machine.board.load_rom(ROM_START, &main_rom()).unwrap();
+    machine
+        .board
+        .configure_wiring(vpw_s11::games::wiring("jupk_600"), true);
+    let mut program = vec![0; 0x10000];
+    program[0xfffe] = 0xc0;
+    // Set voice 0 loop end to 10 and position to 1. Poll the command
+    // latch for the high byte of its left volume (register 0x4d).
+    let code = [
+        0x86, 10, 0xb7, 0xa0, 0xde, 0x86, 1, 0xb7, 0xa0, 0xff, 0xb6, 0x20, 2, 0xb7, 0x60, 0, 0x7f,
+        0xa0, 0xb2, 0x20, 0xf5,
+    ];
+    program[0xc000..0xc000 + code.len()].copy_from_slice(&code);
+    let mut samples = vec![0; 0x80000];
+    samples[1] = 64;
+    machine.de2s = Some(Box::new(vpw_de2s::De2s::new(
+        &program,
+        [&samples, &[], &[], &[]],
+    )));
+    machine.reset();
+    prepare_port(&mut machine, pia::WIDGET, true);
+    machine.run_cycles(2000);
+    assert_eq!(machine.drain_audio().last(), Some(&0.0));
+    machine.board.write(PIA_BASES[pia::WIDGET] + 2, 0x40);
+    machine.run_cycles(2000);
+    let pending = machine.pending_audio();
+    let output = machine.drain_audio();
+    assert_eq!(output.len(), pending);
+    assert!(output.last().unwrap() > &0.1);
+    machine.reset();
+    assert_eq!(machine.pending_audio(), 0);
+    machine.run_cycles(2000);
+    assert_eq!(machine.drain_audio().last(), Some(&0.0));
+}
+
+#[test]
 fn the_cs_board_receives_through_pia_5() {
     // It is the other path: the CS does not listen to the same latch as the XS.
     let mut machine = complete_machine();
