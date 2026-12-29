@@ -1,4 +1,4 @@
-"""Optional launch regression for the UnclePaulie VR 2.1.4 Apollo 13 VPX."""
+"""Launch and ROM audio regression for the UnclePaulie VR 2.1.4 Apollo 13 table."""
 import os
 from itertools import product
 from pathlib import Path
@@ -9,16 +9,15 @@ import autoplay
 import table_corpus as corpus
 
 
-@unittest.skipUnless(os.getenv("VPW_APOLLO13_TABLE") and os.getenv("VPW_ROMS"),
-                     "Set VPW_APOLLO13_TABLE and VPW_ROMS to use local files")
+@unittest.skipUnless(os.getenv("VPW_APOLLO13_TABLE"), "Set VPW_APOLLO13_TABLE to a local table")
 class ApolloLaunchTests(unittest.TestCase):
     def test_shooter_lane_releases_all_three_numbered_balls(self):
         table = Path(os.environ["VPW_APOLLO13_TABLE"])
-        roms = Path(os.environ["VPW_ROMS"])
-        expected_rom = corpus.fingerprint(roms / "apollo13.zip")
+        embedded = table.suffix.lower() == ".vpw"
+        roms = [] if embedded else [Path(os.environ["VPW_ROMS"])]
         probe = corpus.build_probe(True)
         args = SimpleNamespace(scripts=corpus.ROOT / "web/src/scripts", seconds=240,
-                               roms=[roms], physics_profile=None, timeout=300)
+                               roms=roms, physics_profile=None, timeout=300)
         # The table's own profile covers Ramp026. Forcing 10.9 also
         # reproduces the former Wall030 / Wall735 wedge on seeds 1 and 3.
         for profile, seed in product((None, "10.9"), (1, 2, 3)):
@@ -28,7 +27,11 @@ class ApolloLaunchTests(unittest.TestCase):
                 self.assertEqual(result["status"], "completed",
                                  result.get("error") or result.get("game_state"))
                 self.assertEqual(result["loaded_set"], "apollo13")
-                self.assertEqual(result["rom_hashes"]["apollo13"], expected_rom)
+                if embedded:
+                    self.assertIn("embedded_sha256", result["rom_requests"]["apollo13"])
+                else:
+                    self.assertEqual(result["rom_hashes"]["apollo13"], corpus.fingerprint(roms[0] / "apollo13.zip"))
+                self.assertGreaterEqual(result["gameplay_board_activity"]["active"], 60)
                 self.assertFalse(result["errors"])
                 self.assertEqual(result["physics_profile"], profile or result["file_physics_profile"])
                 release, launch = result["first_pulses"][:2]

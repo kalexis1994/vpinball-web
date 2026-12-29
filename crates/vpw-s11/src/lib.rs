@@ -100,6 +100,8 @@ pub struct System11 {
     /// runs; whoever consumes it has to empty it with
     /// [`System11::drain_audio`].
     audio: Vec<f32>,
+    /// Total output frames since reset, independent of the host's read cadence.
+    pub audio_frames: u64,
     audio_clock: SampleClock,
     /// The coupling capacitor between the sound boards and the amplifier.
     /// Both boards idle well off zero; see [`vpw_audio::DcBlocker`].
@@ -133,6 +135,7 @@ impl System11 {
             sound: None,
             sound_cs: None,
             audio: Vec::new(),
+            audio_frames: 0,
             audio_clock: SampleClock::new(CPU_CLOCK_HZ, DEFAULT_AUDIO_RATE),
             dc: DcBlocker::new(DEFAULT_AUDIO_RATE),
             speech: [vpw_audio::OutputFilter::new(
@@ -207,8 +210,7 @@ impl System11 {
         Ok(())
     }
 
-    /// Loads the two images of the CS board. For F-14 they are `f14_u4.l1` and
-    /// `f14_u19.l1`.
+    /// Loads the CS sound board in socket order (U4, U19, optional U20).
     pub fn load_cs_sound_roms(&mut self, images: &[&[u8]]) -> bool {
         let mut board = CsSoundBoard::new();
         if !board.load_roms(images) {
@@ -309,6 +311,7 @@ impl System11 {
             sound.reset();
         }
         self.audio.clear();
+        self.audio_frames = 0;
         self.audio_clock.reset();
         self.dc.reset();
     }
@@ -389,6 +392,7 @@ impl System11 {
             let mixed = self.audio_sample();
             let sample = self.dc.process(mixed);
             self.audio.push(sample);
+            self.audio_frames += 1;
         }
 
         if self.cycle - self.last_display_refresh >= DISPLAY_REFRESH_CYCLES {
@@ -534,6 +538,7 @@ impl System11 {
         let xs_handshake = self.board.pias[pia::SOUND_SOLENOIDS].ca2_output();
         let cs_latch = self.board.pias[pia::WIDGET].port_b_output();
         let cs_handshake = self.board.pias[pia::WIDGET].cb2_output();
+        let cs_pulse = self.board.pias[pia::WIDGET].take_cb2_pulse();
 
         if let Some(sound) = &mut self.sound {
             sound.bus.set_sound_latch(xs_latch);
@@ -544,6 +549,11 @@ impl System11 {
 
         if let Some(sound) = &mut self.sound_cs {
             sound.bus.set_sound_latch(cs_latch);
+            // A CB2 pulse lasts one E cycle. By the end of the CPU instruction
+            // the pin is high again, so forward its falling edge explicitly.
+            if cs_pulse {
+                sound.bus.set_handshake(false);
+            }
             sound.bus.set_handshake(cs_handshake);
             // The CS runs at twice the clock, so its target is twice as far.
             sound.run_until(target * 2);

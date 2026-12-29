@@ -88,7 +88,7 @@ def main():
                     progress.extend(["extra", state["extra_balls"]])
             print(row["status"], row.get("loaded_set") or row["source"],
                   "seed", row.get("seed"), "ticks", row.get("ticks"),
-                  *progress, row.get("error", ""), flush=True)
+                  *progress, row.get("audio_error") or row.get("error", ""), flush=True)
 
         def test(path, source, error=None):
             if error:

@@ -289,6 +289,7 @@ fn cb2_pulse_goes_with_the_write() {
     let mut pia = Pia::new();
     setup_port_b(&mut pia, 0xFF);
     pia.write(CTRL_B, DATA_ACCESS | 0x28); // pulse
+    assert!(pia.cb2_output(), "CB2 idles high before the first pulse");
 
     pia.read(DATA_B);
     assert!(!pia.take_cb2_pulse(), "the read does not pulse CB2");

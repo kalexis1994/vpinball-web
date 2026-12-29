@@ -9,6 +9,7 @@
 
 mod interface;
 pub mod table_api;
+mod touch_switches;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -218,7 +219,7 @@ struct Player {
     paused: bool,
     interface: vpw_ui::interface::Runtime,
     next_score: f64,
-    coin_release_ms: Option<f64>,
+    touch_switches: touch_switches::TouchSwitches,
 }
 
 /// The rungs of the quality ladder, as fractions of the canvas size.
@@ -424,15 +425,6 @@ impl Player {
             self.renderer.resize(w, h);
         }
 
-        if self
-            .coin_release_ms
-            .is_some_and(|deadline| now_ms >= deadline)
-        {
-            self.coin_release_ms = None;
-            if let Some(table) = self.table.as_mut() {
-                table.key("Digit5", false);
-            }
-        }
         // Two clocks, because they answer different questions. `now_ms` is the
         // animation frame's own timestamp: when the frame was **due**. This one
         // is when we actually got to run. The gap between them is how busy the
@@ -461,6 +453,7 @@ impl Player {
             let t0 = clock_ms();
             for _ in 0..ticks {
                 table.step();
+                self.touch_switches.tick(table);
             }
             // The physics has caught up, so the script may sync with the ROM:
             // `FireTimers(-2)` sits at exactly this point of the original's
@@ -1102,6 +1095,7 @@ fn view_from_name(name: &str) -> Option<View> {
 pub fn release_all_keys() {
     with_player(|player| {
         if let Some(table) = player.table.as_mut() {
+            player.touch_switches.cancel(table);
             table.controls.release_all(&mut table.engine.borrow_mut());
         }
     });
@@ -1563,12 +1557,12 @@ pub fn loop_stats() -> Option<LoopStats> {
     })
 }
 
-/// Puts a new ball in front of the plunger, clearing any tilt.
+/// Resets the ball only when firmware does not manage the trough.
 #[wasm_bindgen(js_name = newBall)]
 pub fn new_ball() {
     with_player(|player| {
         if let Some(table) = &mut player.table {
-            table.new_ball();
+            table.request_new_ball();
         }
     });
 }
@@ -1860,7 +1854,7 @@ fn install_and_run(renderer: TableRenderer, surface: Surface) {
         paused: false,
         interface: Default::default(),
         next_score: 0.,
-        coin_release_ms: None,
+        touch_switches: Default::default(),
     }));
     PLAYER.with(|p| *p.borrow_mut() = Some(player.clone()));
 

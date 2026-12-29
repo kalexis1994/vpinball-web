@@ -151,9 +151,10 @@ pub fn detect<'a>(set: &str, images: &'a [(String, Vec<u8>)]) -> Option<Detected
             u7,
             samples: [a, b, c, d],
         }),
-        (None, Some(u7), [Some(a), Some(b), Some(c), Some(d)]) => Some(DetectedSound::Bsmt {
+        // DE2S_SOUNDROM1444 and DE2S_SOUNDROM1888 leave U37 unpopulated.
+        (None, Some(u7), [Some(a), Some(b), Some(c), d]) => Some(DetectedSound::Bsmt {
             u7,
-            samples: [a, b, c, d],
+            samples: [a, b, c, d.unwrap_or_default()],
         }),
         _ => None,
     };
@@ -260,6 +261,24 @@ mod tests {
         assert!(matches!(d.sound, Some(DetectedSound::At91 { .. })));
         // The whole se3 generation keeps the flag at four.
         assert_eq!(d.fast_flips, Some(0x0004));
+    }
+
+    #[test]
+    fn three_sample_chips_are_a_complete_early_whitestar_board() {
+        let mut images = vec![
+            image("apolcpu.501", 0x20000),
+            image("apollo13.u7", 0x10000),
+            image("apollo13.u17", 0x80000),
+            image("apollo13.u21", 0x80000),
+            image("apollo13.u36", 0x80000),
+        ];
+        let detected = detect("apollo13", &images).unwrap();
+        let Some(DetectedSound::Bsmt { samples, .. }) = detected.sound else {
+            panic!("expected a BSMT2000");
+        };
+        assert_eq!(samples.map(<[u8]>::len), [0x80000, 0x80000, 0x80000, 0]);
+        images.push(image("bios.u8", 0x200000));
+        assert!(detect("other", &images).unwrap().sound.is_none());
     }
 
     #[test]

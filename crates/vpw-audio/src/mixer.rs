@@ -213,6 +213,16 @@ impl Mixer {
         self.voices.iter().any(|v| v.key == key)
     }
 
+    /// Snapshot the next sample of each mechanical voice at its current gain.
+    /// Probes can check individual effects without advancing the audio clock.
+    pub fn voice_levels(&self) -> impl Iterator<Item = (u64, f32)> + '_ {
+        self.voices.iter().map(|voice| {
+            let (left, right) = voice.sample();
+            let level = (left * voice.left).abs().max((right * voice.right).abs());
+            (voice.key, level * self.voice_gain * self.master)
+        })
+    }
+
     pub fn stop_all(&mut self) {
         self.voices.clear();
     }

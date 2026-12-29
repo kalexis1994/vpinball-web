@@ -7,6 +7,7 @@ pub enum PauseAction {
     Resume,
     Monitor,
     Graphics,
+    Audio,
     Camera,
     Fullscreen,
     Quit,
@@ -44,7 +45,7 @@ impl PauseMenu {
         } else {
             1
         };
-        let count = if self.fullscreen.is_some() { 6usize } else { 5 };
+        let count = 6 + usize::from(self.fullscreen.is_some());
         let height = 168. + count.div_ceil(columns) as f32 * 60.;
         let scale = (size.x / (columns as f32 * 340.))
             .min(size.y / (height + 16.))
@@ -75,6 +76,7 @@ impl PauseMenu {
                 Some(self.monitor != MonitorMode::Off),
             ),
             (Graphics, "Graphics", None),
+            (Audio, "Audio", None),
             (Camera, "Camera", None),
             (
                 Fullscreen,

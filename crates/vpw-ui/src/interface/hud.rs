@@ -18,6 +18,7 @@ pub(super) fn pause(p: &mut Page, m: &Model) {
             Resume => "resume",
             Monitor => "monitor",
             Graphics => "graphics",
+            Audio => "audio",
             Camera => "set:camera",
             Fullscreen => "fullscreen",
             Quit => "quit",

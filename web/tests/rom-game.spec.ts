@@ -86,6 +86,7 @@ test('import a real table and its ROM, start the machine and play', async ({ pag
     await playTerminator2(page);
     return;
   }
+  if (set === 'apollo13') await launchApolloFromTouch(page);
   // Other VPX layouts can use the same firmware with different ramp heights.
   const f14 = set === 'f14_l1' && await isF14Fixture(table);
   if (f14) {
@@ -115,13 +116,63 @@ test('import a real table and its ROM, start the machine and play', async ({ pag
   await page.keyboard.press('Shift+Tab');
   await expect(resume).toBeFocused();
   expect((await read()).handlerCalls).toBe(frozen);
-  await page.keyboard.press('Enter');
+  await pause.getByRole('button', { name: 'Audio', exact: true }).tap();
+  const machine = page.getByRole('slider', { name: 'Machine' });
+  await expect(page.getByRole('slider', { name: 'Master volume' })).toBeVisible();
+  await expect(page.getByRole('slider', { name: 'Table' })).toBeVisible();
+  await machine.focus();
+  await machine.press('ArrowLeft');
+  await expect(machine).toHaveValue('0.99');
+  await page.getByRole('button', { name: 'Back to pause' }).tap();
+  await pause.getByRole('button', { name: 'Audio', exact: true }).tap();
+  await expect(machine).toHaveValue('0.99');
+  await page.keyboard.press('Escape');
+  await expect(pause).toBeVisible();
+  expect((await read()).handlerCalls).toBe(frozen);
+  await expect(pause.getByRole('button', { name: 'Audio', exact: true })).toBeFocused();
+  await resume.tap();
   await expect(pause).toHaveCount(0);
   await expect.poll(async () => (await read()).handlerCalls).toBeGreaterThan(frozen);
   await page.keyboard.press('Escape');
   await pause.getByRole('button', { name: 'Quit' }).click();
   await expect(page.getByRole('button', { name: 'Play', exact:true })).toBeVisible();
 });
+
+async function launchApolloFromTouch(page: Page) {
+  await page.setViewportSize({ width: 915, height: 412 });
+  const samples = () => page.evaluate(async () => {
+    const { telemetryHeld } = await import('/src/lib/player.ts');
+    return (await telemetryHeld())[0];
+  });
+  const waitUntil = async (tick: number) => {
+    await expect.poll(samples, { timeout: 45_000, intervals: [100] }).toBeGreaterThan(tick);
+  };
+  await waitUntil(500);
+  await page.getByRole('button', { name: 'Insert coin' }).tap();
+  await waitUntil((await samples()) + 90);
+  await page.getByRole('button', { name: 'Start', exact: true }).tap();
+  await waitUntil((await samples()) + 95);
+  const launchAt = await samples();
+  await page.getByRole('button', { name: /Plunger: pull/ }).tap();
+  await waitUntil(launchAt + 100);
+  const result = await page.evaluate(async first => {
+    const { __vpw } = window as unknown as { __vpw: { call(op: string, args: unknown[]): Promise<string> } };
+    const dump = JSON.parse(await __vpw.call('telemetryDump', [12, 'Apollo 13 touch launch']));
+    const coils: number[] = dump.samples.solenoids;
+    const touch = first - (dump.samplesHeld - coils.length);
+    // Apollo has 13 balls and only the first four fit in the browser trace.
+    // Switch 16 tracks the shooter lane independently of ball ordering.
+    const lane = (dump.samples.switches as string[]).map(bits => (parseInt(bits.slice(-4), 16) & 0x8000) !== 0);
+    const pulse = coils.findIndex((mask, index) => index >= touch && (mask & 2) !== 0);
+    return {
+      release: coils.slice(0, touch).some(mask => (mask & 1) !== 0),
+      served: lane.slice(0, touch).some(Boolean),
+      launch: pulse >= touch,
+      leftLane: pulse >= 0 && lane.slice(pulse).some(closed => !closed),
+    };
+  }, launchAt);
+  expect(result).toEqual({ release: true, served: true, launch: true, leftLane: true });
+}
 
 // Compare a reference checkout in the Vite test server without changing the
 // bundle on disk. Both the bake worker and the player import this module.

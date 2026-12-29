@@ -73,17 +73,15 @@ pub fn interface_pointer(kind: &str, pointer: i32, x: f32, y: f32) {
             return;
         };
         match action {
+            Key(code, pressed) if code == "Digit1" => player.touch_switches.start(table, pressed),
             Key(code, pressed) => {
                 table.key(&code, pressed);
             }
-            Coin => {
-                table.key("Digit5", true);
-                player.coin_release_ms = Some(clock_ms() + 60.);
-            }
-            Pull(amount) => table.hold_plunger(amount),
-            Release => table.let_go_of_plunger(),
+            Coin => player.touch_switches.coin(table),
+            Pull(amount) => player.touch_switches.pull(table, amount),
+            Release => player.touch_switches.release(table),
             NewBall => {
-                table.new_ball();
+                table.request_new_ball();
             }
         }
     });
@@ -131,6 +129,14 @@ pub fn interface_event(kind: &str, json: &str) -> Result<String, JsValue> {
             .as_str()
             .and_then(super::view_from_name);
         let response = player.interface.dispatch(kind, data)?;
+        if previous == Screen::PauseAudio
+            && kind == "activate"
+            && let Some(table) = player.table.as_mut()
+        {
+            let settings = &player.interface.state.model.settings;
+            table.set_machine_volume(settings["volumeMachine"].as_f64().unwrap_or(1.) as f32);
+            table.set_table_volume(settings["volumeTable"].as_f64().unwrap_or(1.) as f32);
+        }
         if let Some(view) = player.interface.state.model.settings["camera"]
             .as_str()
             .and_then(super::view_from_name)
@@ -166,7 +172,11 @@ pub fn interface_event(kind: &str, json: &str) -> Result<String, JsValue> {
         }
         if previous != player.interface.state.screen {
             player.next_score = 0.;
-            player.coin_release_ms = None;
+            if previous == Screen::Game
+                && let Some(table) = player.table.as_mut()
+            {
+                player.touch_switches.cancel(table);
+            }
         }
         let paused = player.interface.state.screen != Screen::Game;
         if player.paused && !paused {

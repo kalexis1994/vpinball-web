@@ -113,33 +113,7 @@ pub fn draw(p: &mut Page, m: &Model, tab: &str, capture: Option<&str>, page: usi
         let y = 148. + line as f32 * step;
         let row = Rect::new(x, y, w, step - 6.);
         if tab == "sound" {
-            let (id, label, max) = SOUND[index];
-            let level = m.settings[id].as_f64().unwrap_or(1.);
-            let key = format!("set:{id}");
-            widgets::plate(
-                &mut p.frame,
-                row,
-                7.,
-                if p.focus == key { KEY } else { PANEL },
-            );
-            p.frame.line(
-                label,
-                Rect::new(x + 16., y + 9., w - 118., 26.),
-                BODY,
-                PAPER,
-            );
-            p.frame.label(
-                &format!("{:.0}%", level * 100.),
-                Rect::new(x + w - 94., y + 9., 80., 26.),
-                BODY,
-                ICE,
-            );
-            widgets::meter(
-                &mut p.frame,
-                Rect::new(x + 18., y + 44., w - 36., 19.),
-                (level / max) as f32,
-            );
-            p.node(&key, label, "range", row).value = Some(format!("{level},{max}"));
+            volume_control(p, m, index, row);
             continue;
         }
         if tab != "view" && index == CONTROLS.len() {
@@ -194,4 +168,52 @@ pub fn draw(p: &mut Page, m: &Model, tab: &str, capture: Option<&str>, page: usi
     }
     p.capture = capture.is_some();
     p.pager(Rect::new(x, bottom, w, 38.));
+}
+
+pub(super) fn paused_audio(p: &mut Page, m: &Model) {
+    p.header();
+    p.nodes.last_mut().unwrap().label = "Back to pause".into();
+    p.start_body();
+    let column = p.column();
+    let step = ((p.frame.size.y - 90.) / SOUND.len() as f32).min(86.);
+    for index in 0..SOUND.len() {
+        let row = Rect::new(
+            column.origin.x,
+            76. + index as f32 * step,
+            column.size.x,
+            step - 5.,
+        );
+        volume_control(p, m, index, row);
+    }
+}
+
+fn volume_control(p: &mut Page, m: &Model, index: usize, row: Rect) {
+    let (id, label, max) = SOUND[index];
+    let (x, y, w) = (row.origin.x, row.origin.y, row.size.x);
+    let level = m.settings[id].as_f64().unwrap_or(1.);
+    let key = format!("set:{id}");
+    widgets::plate(
+        &mut p.frame,
+        row,
+        7.,
+        if p.focus == key { KEY } else { PANEL },
+    );
+    p.frame.line(
+        label,
+        Rect::new(x + 16., y + 9., w - 118., 26.),
+        BODY,
+        PAPER,
+    );
+    p.frame.label(
+        &format!("{:.0}%", level * 100.),
+        Rect::new(x + w - 94., y + 9., 80., 26.),
+        BODY,
+        ICE,
+    );
+    widgets::meter(
+        &mut p.frame,
+        Rect::new(x + 18., y + 44., w - 36., 19.),
+        (level / max) as f32,
+    );
+    p.node(&key, label, "range", row).value = Some(format!("{level},{max}"));
 }

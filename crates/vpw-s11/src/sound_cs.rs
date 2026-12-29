@@ -110,19 +110,24 @@ impl CsSoundBus {
 
     /// Loads the board's sound images.
     ///
-    /// Each 32 KB image is mirrored four times inside the region, which is what
-    /// `S11CS_ROMLOAD8` (`wmssnd.h:79`) does: the same content ends up visible
-    /// from several banks.
+    /// Each socket occupies a 64 KiB bank, repeated at +256 KiB. Only
+    /// 32 KiB chips mirror within a bank (PinMAME S11CS_ROMLOAD8/ROMLOAD0).
     pub fn load_roms(&mut self, images: &[&[u8]]) -> bool {
-        if images.iter().any(|img| img.len() != 0x8000) {
+        if !(1..=4).contains(&images.len())
+            || images
+                .iter()
+                .any(|img| !matches!(img.len(), 0x8000 | 0x10000))
+        {
             return false;
         }
         for (slot, image) in images.iter().enumerate() {
-            let start = slot * 0x1_0000;
-            for mirror in [0x0000, 0x8000, 0x4_0000, 0x4_8000] {
-                let at = start + mirror;
-                if at + 0x8000 <= ROM_REGION_SIZE {
-                    self.rom[at..at + 0x8000].copy_from_slice(image);
+            for bank in [slot, slot + 4]
+                .into_iter()
+                .filter(|&i| i < ROM_REGION_SIZE / 0x1_0000)
+            {
+                let start = bank * 0x1_0000;
+                for copy in self.rom[start..start + 0x1_0000].chunks_exact_mut(image.len()) {
+                    copy.copy_from_slice(image);
                 }
             }
         }

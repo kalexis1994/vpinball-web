@@ -322,6 +322,7 @@ fn controls_stay_in_bounds_and_reachable_on_small_and_wide_panels() {
             Screen::Graphics { paused: false },
             Screen::Game,
             Screen::Pause,
+            Screen::PauseAudio,
         ] {
             ui.state.show(screen);
             let page = ui.state.page();
@@ -340,6 +341,31 @@ fn controls_stay_in_bounds_and_reachable_on_small_and_wide_panels() {
             }
         }
     }
+}
+
+#[test]
+fn audio_levels_change_without_leaving_the_paused_game() {
+    let mut ui = start();
+    send(&mut ui, "game", Value::Null);
+    send(&mut ui, "togglePause", Value::Null);
+    for back in ["back", "cancel"] {
+        let page = send(&mut ui, "activate", json!(["audio"]));
+        assert_eq!(ui.state.screen, Screen::PauseAudio);
+        assert_eq!(page["live"], false);
+        for key in ["volume", "volumeMachine", "volumeTable"] {
+            let response = send(&mut ui, "activate", json!([format!("set:{key}"), 0.45]));
+            assert_eq!(response["effect"][1][key], 0.45);
+            assert_eq!(response["live"], false);
+        }
+        if back == "back" {
+            send(&mut ui, "activate", json!(["back"]));
+        } else {
+            send(&mut ui, "back", Value::Null);
+        }
+        assert_eq!(ui.state.screen, Screen::Pause);
+        assert_eq!(ui.state.page().focus, "audio");
+    }
+    assert_eq!(send(&mut ui, "activate", json!(["resume"]))["live"], true);
 }
 
 #[test]

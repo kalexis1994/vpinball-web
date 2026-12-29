@@ -110,6 +110,8 @@ pub(super) fn play(
     let mut dcs = dcs::Monitor::default();
     let mut sam_at_start = None;
     let mut audio_activity = audio_activity::Activity::default();
+    let mut gameplay_audio = audio_activity::Activity::default();
+    let mut flipper_audio = audio_activity::Flippers::detect(&game.audio());
     let mut audio = vec![0.0; (super::AUDIO_RATE / 100 * 2) as usize];
     let mut max_balls = 0;
     let mut recent = std::collections::VecDeque::with_capacity(12);
@@ -227,6 +229,12 @@ pub(super) fn play(
         }
         if ticks % 10 == 0 {
             audio_activity.observe(game.audio().mixer.board_frames(), audio.len() / 2);
+            if progress.started() {
+                gameplay_audio.observe(game.audio().mixer.board_frames(), audio.len() / 2);
+                if let Some(flippers) = &mut flipper_audio {
+                    flippers.observe(&game.audio());
+                }
+            }
             game.render_audio(&mut audio);
             if audio.iter().any(|s| !s.is_finite()) {
                 return Err(format!("invalid audio at tick {ticks}"));
@@ -334,7 +342,18 @@ pub(super) fn play(
             })
         });
     let trace = log.0.lock().unwrap();
-    let status = if !trace.errors.is_empty()
+    let peaks = flipper_audio.as_ref().map(audio_activity::Flippers::peaks);
+    let audio_error = if !progress.complete() || script_only {
+        None
+    } else if !gameplay_audio.has_sustained_signal() {
+        Some("No sustained ROM audio during gameplay")
+    } else if flips > 1 && peaks.is_some_and(|levels| levels.iter().any(|&level| level < 0.001)) {
+        Some("Missing left or right VPW flipper audio during gameplay")
+    } else {
+        None
+    };
+    let status = if audio_error.is_some()
+        || !trace.errors.is_empty()
         || (!script_only && (!game.machine().is_running() || changes == 0))
     {
         "failed"
@@ -357,6 +376,8 @@ pub(super) fn play(
         "ticks":ticks,"wall_seconds":elapsed,"load_seconds":boot,"max_balls":max_balls,"output_changes":changes,"rom_audio":rom_audio,
         "last_movement":last_movement,"recent":recent,"switch_closures_20ms":edges.as_slice(),"flips":flips,"inputs":input_log,"t2":progress.t2_report(),
         "board_activity":audio_activity.report(),
+        "gameplay_board_activity":gameplay_audio.report(),
+        "flipper_peaks":peaks,"audio_error":audio_error,
         "game_state":progress.report(),
         "display_ms":display_ms,"motion_ticks":motion_ticks,"first_motion":first_motion,"last_motion":last_motion,
         "message_count":message_count,"messages":messages,"handlers":trace.events,"errors":trace.errors,"warnings":trace.warnings}),

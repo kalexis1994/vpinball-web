@@ -2,6 +2,7 @@
 /web/src/wasm
 /web/dist
 node_modules
+__pycache__/
 *.tsbuildinfo
 *.vpx
 *.vpw

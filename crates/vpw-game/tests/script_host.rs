@@ -9,6 +9,76 @@ fn game(script: &str) -> Game {
 }
 
 #[test]
+fn a_touch_drag_generates_only_one_pair_of_plunger_key_events() {
+    let mut game = game(
+        r#"
+        Dim trace
+        Sub Table1_KeyDown(ByVal key)
+            If key = PlungerKey Then trace = trace & "D"
+        End Sub
+        Sub Table1_KeyUp(ByVal key)
+            If key = PlungerKey Then trace = trace & "U"
+        End Sub
+    "#,
+    );
+    game.start().unwrap();
+    game.let_go_of_plunger();
+    game.hold_plunger(0.);
+    game.hold_plunger(0.7);
+    game.hold_plunger(1.);
+    game.let_go_of_plunger();
+    game.let_go_of_plunger();
+    assert_eq!(
+        game.script()
+            .get_global("trace")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .as_ref(),
+        "DU"
+    );
+}
+
+#[test]
+fn table_and_core_options_initialize_once_after_table_start() {
+    let mut game = game(
+        r#"
+        Dim volumeDial, trace
+        Sub Table1_Init()
+            trace = "I"
+        End Sub
+        Sub Table1_OptionEvent(ByVal eventId)
+            volumeDial = Table1.Option("Mech Volume", 0, 1, 0.01, 0.5, 1)
+            trace = trace & "T" & eventId
+        End Sub
+        Sub vpmOptionEvent(ByVal eventId)
+            trace = trace & "C" & eventId
+        End Sub
+    "#,
+    );
+    game.start().unwrap();
+    game.start().unwrap();
+    let script = game.script();
+    assert_eq!(
+        script
+            .get_global("trace")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .as_ref(),
+        "IT0C0"
+    );
+    assert_eq!(
+        script
+            .get_global("volumeDial")
+            .unwrap()
+            .to_number()
+            .unwrap(),
+        0.5
+    );
+}
+
+#[test]
 fn table_lighting_and_primitive_images_follow_the_script() {
     use vpin::vpx::gameitem::{GameItemEnum, primitive::Primitive};
     let mut table = vpin::vpx::VPX::default();

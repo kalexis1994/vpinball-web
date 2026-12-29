@@ -29,10 +29,25 @@ The table lists the 22 firmware profiles with game state maps in the native
 autoplay probe. The map is selected by the actual loaded ROM. The optional
 DLL has no live RAM reader here. A booted CPU alone cannot establish readiness.
 
+## Audio checks
+
+For a complete ROM game the probe requires at least 60 active 1/60-second
+windows after the machine accepts Start. It measures the ROM stream before
+adding mechanical effects. Tables with paired VPW Flipper_L0 and Flipper_R0
+banks also report per-side peak levels from the mixer during play. The probe
+samples these voices every 10 ms. A failed audio check sets `status` to
+`failed` and records `audio_error`. Inspect `game_state` separately for the
+score and Game Over. These checks measure signal presence, not sound fidelity.
+
+To isolate both flippers and check a touch launch with the embedded ROMs,
+set `VPW_F14_MOD_TABLE` and `VPW_APOLLO13_TABLE` to the VPW Mod v1.0 and
+UnclePaulie VR 2.1.4 VPW files respectively. Run
+`cargo test -p vpw-game --test packaged_audio -- --ignored`.
+
 ## Apollo 13
 
-Use the UnclePaulie VR 2.1.4 table and `apollo13.zip`. Set
-`VPW_APOLLO13_TABLE` to the VPX and `VPW_ROMS` to the ROM directory.
+Set `VPW_APOLLO13_TABLE` to the UnclePaulie VR 2.1.4 VPW package.
+For a loose VPX, also set `VPW_ROMS` to the directory containing `apollo13.zip`.
 Run `python tools/test_apollo13.py` for three cold starts with the Rust board
 on the table's own profile and another three with 10.9 forced.
 The test follows the first two coils, switch 16, the ramp trigger, drains

@@ -255,9 +255,8 @@ impl Hardware {
                 .dcs
                 .as_ref()
                 .map_or((false, 0), |board| (true, board.audio_stats().samples)),
-            // A System 11 makes its own sound on the same board, so there is
-            // never a separate one to be missing.
-            Self::S11(_) => (true, 0),
+            Self::S11(b) if b.sound.is_some() || b.sound_cs.is_some() => (true, b.audio_frames),
+            Self::S11(_) => (false, 0),
             Self::Whitestar(b) => b.sound_stats(),
             Self::Gts80(b) => b.sound_stats(),
         }
@@ -843,7 +842,13 @@ impl Machine {
             board.load_sound_roms(u21, u22);
         }
         if let (Some(u4), Some(u19)) = (pick_like(images, "u4"), pick_like(images, "u19")) {
-            board.load_cs_sound_roms(&[u4, u19]);
+            let loaded = match pick_like(images, "u20") {
+                Some(u20) => board.load_cs_sound_roms(&[u4, u19, u20]),
+                None => board.load_cs_sound_roms(&[u4, u19]),
+            };
+            if !loaded {
+                log::warn!("'{set}': invalid System 11 CS sound ROM sizes");
+            }
         }
 
         board.set_display_config(game.display);

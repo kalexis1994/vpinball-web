@@ -28,6 +28,7 @@ pub enum Screen {
     Content,
     Review,
     Settings,
+    PauseAudio,
     Graphics {
         paused: bool,
     },
@@ -83,6 +84,7 @@ impl Interface {
             Content => "Content",
             Review => "Review import",
             Settings => "Settings",
+            PauseAudio => "Audio",
             Graphics { .. } => "Graphics",
             Game => "Game",
             Pause => "Paused",
@@ -100,6 +102,7 @@ impl Interface {
                 settings::draw(&mut page, m, &self.tab, self.capture.as_deref(), self.index)
             }
             Graphics { paused } => graphics::draw(&mut page, m, self.index, paused),
+            PauseAudio => settings::paused_audio(&mut page, m),
             Pause => hud::pause(&mut page, m),
             Game => hud::live(&mut page, m),
             Loading => hud::loading(&mut page, m),
@@ -144,6 +147,7 @@ impl Interface {
             "home" => self.show(Home),
             "content" => self.show(Content),
             "settings" => self.show(Settings),
+            "audio" if self.screen == Pause => self.show(PauseAudio),
             "graphics" if arg.is_empty() => self.show(Graphics {
                 paused: self.screen == Pause,
             }),
@@ -169,6 +173,10 @@ impl Interface {
                     self.model.review = None;
                     self.show(Content);
                     return json!(["cancel"]);
+                }
+                PauseAudio => {
+                    self.show(Pause);
+                    self.focus("audio");
                 }
                 Graphics { paused } => {
                     self.show(if paused { Pause } else { Settings });

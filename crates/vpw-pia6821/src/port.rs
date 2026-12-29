@@ -168,9 +168,11 @@ impl Port {
     pub(crate) fn write_control(&mut self, value: u8) {
         self.control = value & 0x3F;
 
-        // In manual mode the line follows bit 3 right away.
-        if self.c2_mode() == C2Mode::Manual {
-            self.c2_output = self.control & 0x08 != 0;
+        // A pulse idles high, even if the previous mode left the pin low.
+        match self.c2_mode() {
+            C2Mode::Manual => self.c2_output = self.control & 0x08 != 0,
+            C2Mode::Pulse => self.c2_output = true,
+            _ => {}
         }
     }
 

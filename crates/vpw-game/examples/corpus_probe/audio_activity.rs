@@ -1,7 +1,44 @@
 //! Comparable 60 Hz windows for the Rust mixer input and PinMAME's
 //! audio callback. Retain only aggregate levels and long gaps.
 use serde_json::json;
-use vpw_game::AUDIO_RATE;
+use vpw_game::{AUDIO_RATE, sound::Sounds};
+
+/// Tables using the VPW mechanical sound library have independent banks for
+/// the two bats. A ball rolling or the other bat playing must not mask a mute.
+pub(super) struct Flippers {
+    banks: Vec<Option<usize>>,
+    peaks: [f32; 2],
+}
+
+impl Flippers {
+    pub fn detect(sounds: &Sounds) -> Option<Self> {
+        let prefixes = ["flipper_l0", "flipper_r0"];
+        let banks: Vec<_> = sounds
+            .bank
+            .iter()
+            .map(|sample| {
+                let name = sample.name.to_ascii_lowercase();
+                prefixes.iter().position(|prefix| name.starts_with(prefix))
+            })
+            .collect();
+        (banks.contains(&Some(0)) && banks.contains(&Some(1))).then_some(Self {
+            banks,
+            peaks: [0.; 2],
+        })
+    }
+
+    pub fn observe(&mut self, sounds: &Sounds) {
+        for (key, level) in sounds.mixer.voice_levels() {
+            if let Some(&Some(side)) = self.banks.get(key as usize) {
+                self.peaks[side] = self.peaks[side].max(level);
+            }
+        }
+    }
+
+    pub fn peaks(&self) -> [f32; 2] {
+        self.peaks
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Activity {
@@ -48,12 +85,28 @@ impl Activity {
         self.blocks += 1;
     }
 
+    /// Require at least one second of signal across a full game. A DC
+    /// transient or a single click is insufficient evidence of playback.
+    pub fn has_sustained_signal(&self) -> bool {
+        self.active >= 60
+    }
+
     pub fn report(&self) -> serde_json::Value {
         json!({
             "frames":self.blocks, "active":self.active, "first":self.first,
             "peak":self.peak, "quiet_runs":self.gaps, "trailing_quiet":self.quiet
         })
     }
+}
+
+#[test]
+fn boot_noise_or_a_click_does_not_pass_the_gameplay_audio_check() {
+    let mut gameplay = Activity::default();
+    gameplay.observe(&[[0.5, 0.]], AUDIO_RATE as usize * 2);
+    assert!(!gameplay.has_sustained_signal());
+    let signal = vec![[0., 0.25]; AUDIO_RATE as usize];
+    gameplay.observe(&signal, signal.len());
+    assert!(gameplay.has_sustained_signal());
 }
 
 #[test]

@@ -47,6 +47,43 @@ fn the_rom_bank_is_picked_from_7800() {
 }
 
 #[test]
+fn large_cs_images_keep_both_halves_and_mirror_all_three_sockets() {
+    let mut bus = CsSoundBus::new();
+    let mut u20 = vec![0x25; 0x10000];
+    u20[0x8000..].fill(0x76);
+    assert!(bus.load_roms(&[&vec![1; 0x10000], &vec![2; 0x8000], &u20]));
+    for mirror in [0, 8] {
+        for (bank, expected) in [(0, 1), (1, 2), (5, 2), (2, 0x25), (6, 0x76)] {
+            bus.write(0x7800, mirror | bank);
+            assert_eq!(bus.read(0x8000), expected);
+        }
+    }
+}
+
+#[test]
+fn one_cycle_widget_strobe_reaches_the_cs_command_input() {
+    use vpw_s11::{System11, pia};
+    let mut machine = System11::new();
+    let mut cs = CsSoundBoard::new();
+    cs.bus.write(0x4003, 0x05);
+    machine.sound_cs = Some(cs);
+    let widget = &mut machine.board.pias[pia::WIDGET];
+    widget.write(2, 0xff);
+    widget.write(3, 0x2c);
+    machine.step();
+    let cs = machine.sound_cs.as_mut().unwrap();
+    cs.bus.read(0x4002);
+    assert!(!cs.bus.pia.irq_b());
+    machine.board.pias[pia::WIDGET].write(2, 0x56);
+    machine.step();
+    let cs = machine.sound_cs.as_mut().unwrap();
+    assert!(cs.bus.pia.irq_b());
+    assert_eq!(cs.bus.read(0x4002), 0x56);
+    machine.step();
+    assert!(!machine.sound_cs.as_ref().unwrap().bus.pia.irq_b());
+}
+
+#[test]
 fn an_image_of_the_wrong_size_is_rejected() {
     let mut bus = CsSoundBus::new();
     assert!(!bus.load_roms(&[&[0u8; 0x4000]]));

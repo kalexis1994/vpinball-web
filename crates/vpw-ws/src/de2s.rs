@@ -99,7 +99,7 @@ impl Bus for De2sBus {
 }
 
 impl De2s {
-    /// Builds the board from the program ROM and the four sample images.
+    /// Builds the board from the program ROM and the populated sample sockets.
     ///
     /// `u7` is 64 KB with the vectors at its top; the samples go into the
     /// region in board order — u17, u21, u36, u37 at megabyte strides
@@ -111,12 +111,7 @@ impl De2s {
         // A short image still ends at the top, where the vectors live.
         rom[0x10000 - n..].copy_from_slice(&u7[u7.len() - n..]);
 
-        let mut region = vec![0u8; 0x40_0000];
-        for (i, image) in samples.iter().enumerate() {
-            let at = i * 0x10_0000;
-            let n = image.len().min(0x10_0000);
-            region[at..at + n].copy_from_slice(&image[..n]);
-        }
+        let region = sample_region(samples);
 
         let mut board = Self {
             cpu: Cpu::new(),
@@ -217,6 +212,19 @@ impl De2s {
     }
 }
 
+fn sample_region(samples: [&[u8]; 4]) -> Vec<u8> {
+    let mut region = vec![0; 0x40_0000];
+    for (slot, image) in region.chunks_exact_mut(0x10_0000).zip(samples) {
+        let size = image.len().min(slot.len());
+        slot[..size].copy_from_slice(&image[..size]);
+        // DE2S_ROMLOAD8 repeats the 512 KiB chip in the upper half.
+        if size == 0x8_0000 {
+            slot.copy_within(..size, size);
+        }
+    }
+    region
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -233,6 +241,18 @@ mod tests {
         u7[0xffff] = 0x00;
         let empty = [0u8; 0];
         De2s::new(&u7, [&empty, &empty, &empty, &empty])
+    }
+
+    #[test]
+    fn half_megabyte_chips_repeat_without_filling_the_vacant_socket() {
+        let small = vec![0x31; 0x80000];
+        let mut large = vec![0x44; 0x100000];
+        large[0x80000] = 0x55;
+        let region = sample_region([&small, &large, &small, &[]]);
+        assert_eq!(region[0xfffff], 0x31);
+        assert_eq!(region[0x180000], 0x55);
+        assert_eq!(region[0x2fffff], 0x31);
+        assert_eq!(region[0x300000], 0);
     }
 
     #[test]

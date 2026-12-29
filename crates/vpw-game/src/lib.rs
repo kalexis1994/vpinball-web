@@ -282,6 +282,7 @@ pub struct Game {
     animated: Option<Vec<Rc<Item>>>,
     /// Set once the script has been told the table is starting.
     started: bool,
+    touch_plunger_held: bool,
     /// What each kicker was holding last time the record looked, so a take or
     /// a release is an edge rather than a state repeated every sample.
     held_by_kicker: RefCell<HashMap<usize, bool>>,
@@ -502,6 +503,7 @@ impl Game {
             due_timers: Vec::new(),
             fired: Cell::new(0),
             started: false,
+            touch_plunger_held: false,
             held_by_kicker: RefCell::new(HashMap::new()),
             #[cfg(not(target_arch = "wasm32"))]
             profile: Profile::default(),
@@ -829,6 +831,14 @@ impl Game {
                 log::warn!("{name}: {e}");
             }
         }
+        // GameSession initializes table options after all part Init handlers.
+        // The global core.vbs listener runs after the table's own listener.
+        if let Some(name) = self.handler("OptionEvent") {
+            self.script.call(&name, &[Value::Long(0)])?;
+        }
+        if self.script.has_proc("vpmOptionEvent") {
+            self.script.call("vpmOptionEvent", &[Value::Long(0)])?;
+        }
         // core.vbs CreateEvents calls ExecuteGlobal from table and part
         // initialisers. The load-time scan cannot see those handlers yet.
         self.arm_hit_reporting();
@@ -912,6 +922,12 @@ impl Game {
     /// long as it is held, while a finger says exactly how far back the player
     /// means to pull. See [`vpw_physics::plunger::Plunger::hold_at`].
     pub fn hold_plunger(&mut self, travel: f32) {
+        // Launch buttons are wired by the table script, sometimes without a
+        // physical plunger. Send one key edge per contact, never per move.
+        if !self.touch_plunger_held {
+            self.touch_plunger_held = true;
+            self.script_key("Space", true);
+        }
         if let Some(i) = self.controls.plunger() {
             self.engine.borrow_mut().hold_plunger(i, travel);
         }
@@ -919,9 +935,13 @@ impl Game {
 
     /// Lets go of a rod that was being held. The shot comes from where it is.
     pub fn let_go_of_plunger(&mut self) {
+        if !std::mem::take(&mut self.touch_plunger_held) {
+            return;
+        }
         if let Some(i) = self.controls.plunger() {
             self.engine.borrow_mut().let_go_of_plunger(i);
         }
+        self.script_key("Space", false);
     }
 
     /// Every timer the script has armed, with its interval in milliseconds.
@@ -1526,6 +1546,14 @@ impl Game {
             {
                 log::error!("{handler}: {e}");
             }
+        }
+    }
+
+    /// Manual reset is for tables without firmware. Replacing the balls in
+    /// a running machine would invalidate the trough switches and locks.
+    pub fn request_new_ball(&mut self) {
+        if !self.machine().is_running() {
+            self.new_ball();
         }
     }
 
@@ -2199,6 +2227,12 @@ impl Object for TableObject {
             // which is how the tilt bob gets exercised on a ROM table.
             "nudge" => ScriptNudge(self.state.engine.clone()).get("", args),
             "name" => Ok(Value::str(&self.state.table_object)),
+            // Without a player override, PinTable::get_Option returns the
+            // author's default, including fractional mechanical sound levels.
+            "option" => match args {
+                [_, _, _, _, default, _, ..] => Ok(Value::Double(default.to_number()?)),
+                _ => Err(VbError::wrong_argument_count("Table.Option")),
+            },
 
             // The playfield's size, and not an optional nicety: the `Pan`
             // function that virtually every table carries is
