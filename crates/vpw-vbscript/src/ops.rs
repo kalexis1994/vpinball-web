@@ -132,7 +132,7 @@ pub fn binary(op: BinOp, lhs: &Value, rhs: &Value) -> Result<Value> {
             })
         }),
 
-        Eq | Ne | Lt | Gt | Le | Ge => compare(op, lhs, rhs),
+        Eq | Ne | Lt | Gt | Le | Ge => compare(op, lhs, rhs, false),
 
         And | Or | Xor | Eqv | Imp => logical(op, lhs, rhs),
     }
@@ -181,18 +181,22 @@ fn to_i32(v: &Value) -> Result<i32> {
     Ok(n as i32)
 }
 
-/// Comparison, with the rule that decides everything else: **two strings
-/// compare as strings, anything else compares as numbers**.
-///
-/// So `"10" = 10` is true — the string becomes a number — while `"10" = "9"` is
-/// false, because as strings `"10"` sorts first. A table that stores a switch
-/// number as a string and compares it against a number gets the answer it
-/// wanted; one that compares two strings gets lexicographic order.
+/// When both operands are Variants (including function results), numbers
+/// sort before strings. Literal operands allow numeric coercion.
+pub(crate) fn binary_variants(op: BinOp, lhs: &Value, rhs: &Value) -> Result<Value> {
+    use BinOp::*;
+    match op {
+        Eq | Ne | Lt | Gt | Le | Ge => compare(op, lhs, rhs, true),
+        _ => binary(op, lhs, rhs),
+    }
+}
+
+/// Compare scalar operands after resolving their expression types.
 ///
 /// `Empty` is a special case in both directions: it equals `0` and it equals
 /// `""`, which is how `If x = "" Then` works on a variable that was never
 /// assigned.
-fn compare(op: BinOp, lhs: &Value, rhs: &Value) -> Result<Value> {
+fn compare(op: BinOp, lhs: &Value, rhs: &Value, variants: bool) -> Result<Value> {
     if lhs.is_null() || rhs.is_null() {
         return Ok(Value::Null);
     }
@@ -202,6 +206,8 @@ fn compare(op: BinOp, lhs: &Value, rhs: &Value) -> Result<Value> {
         // `Empty` compared with a string behaves as `""`.
         (Value::Empty, Value::Str(b)) => "".cmp(&**b),
         (Value::Str(a), Value::Empty) => (**a).cmp(""),
+        (Value::Str(_), Value::Long(_) | Value::Double(_) | Value::Bool(_)) if variants => Greater,
+        (Value::Long(_) | Value::Double(_) | Value::Bool(_), Value::Str(_)) if variants => Less,
         _ => {
             let (a, b) = (lhs.to_number()?, rhs.to_number()?);
             // NaN cannot come from a script's arithmetic —division raises

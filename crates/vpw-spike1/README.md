@@ -140,6 +140,9 @@ ticks per wall second together over seconds 16–30 of simulated time. The
 target is 1,000 ticks per second. Board time includes audio mixing. WASM
 memory is the capacity of the player instance, excluding the GPU, browser
 and separate lightmap worker. Load time ends when polling sees the running ROM.
+The JSON report also includes WASM capacity at each loading phase. Set
+`VPW_FIXED_RESOLUTION=1` to disable adaptive scaling after launch and
+check every gameplay sample against the 1280 × 720 viewport.
 
 Large external firmware ZIPs stay in IndexedDB. Each worker with
 `FileReaderSync` caches up to sixteen 128 KiB blocks per open archive.

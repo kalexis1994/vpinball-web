@@ -76,6 +76,16 @@ fn concatenation_binds_looser_than_addition() {
 }
 
 #[test]
+fn mixed_variant_comparisons_preserve_the_operand_types() {
+    let src = r#"
+        n = Len("test")
+        s = CStr(n)
+        ok = (Len("test") < Space(20)) And (s > n) And (n <> s) And (n = "4") And (s = 4)
+    "#;
+    assert!(matches!(run(src, "ok"), Value::Bool(true)));
+}
+
+#[test]
 fn comparison_binds_tighter_than_and() {
     // The reason tables write `If a = 1 And b = 2 Then` without parentheses.
     assert!(truth("x = 1 : y = 2 : a = x = 1 And y = 2", "a"));

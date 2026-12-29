@@ -227,8 +227,22 @@ impl Object for FileSystem {
         "FileSystemObject"
     }
 
-    fn get(&self, name: &str, _args: &[Value]) -> Result<Value> {
+    fn get(&self, name: &str, args: &[Value]) -> Result<Value> {
         match &*name.to_ascii_lowercase() {
+            "getparentfoldername" => {
+                let [path] = args else {
+                    return Err(Error::wrong_argument_count(name));
+                };
+                let path = path.to_str()?;
+                let trimmed = path.trim_end_matches(['/', '\\']);
+                let parent = match trimmed.rfind(['/', '\\']) {
+                    Some(0) => &trimmed[..1],
+                    Some(2) if trimmed.as_bytes()[1] == b':' => &trimmed[..3],
+                    Some(index) => &trimmed[..index],
+                    None => "",
+                };
+                Ok(Value::str(parent))
+            }
             // Nothing is there, which is what a table checks before reading.
             "fileexists" | "folderexists" | "driveexists" => Ok(Value::Bool(false)),
             // And a file it opens to write is somewhere to write to.
@@ -275,6 +289,21 @@ impl Object for TextStream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parent_folder_is_lexical_even_without_host_files() {
+        for (path, expected) in [
+            ("", ""),
+            (r"C:\Pinball\User\", r"C:\Pinball"),
+            (r"C:\User", r"C:\"),
+            ("/tables/User/", "/tables"),
+        ] {
+            let parent = FileSystem
+                .get("GetParentFolderName", &[Value::str(path)])
+                .unwrap();
+            assert_eq!(&*parent.to_str().unwrap(), expected);
+        }
+    }
 
     fn d() -> Dictionary {
         Dictionary::new()

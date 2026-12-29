@@ -893,13 +893,19 @@ use vpin::vpx::gameitem::primitive::Primitive;
 
 /// Builds the drawable scene of an already parsed table.
 pub fn extract(vpx: &VPX) -> Scene {
-    extract_with_gate_depths(vpx, Default::default(), Default::default())
+    extract_with_gate_depths(
+        vpx,
+        Default::default(),
+        Default::default(),
+        vpx.images.iter().cloned(),
+    )
 }
 
 pub(crate) fn extract_with_gate_depths(
     vpx: &VPX,
     gate_depths: std::collections::BTreeMap<usize, f32>,
     artwork: crate::launcher::artwork::Artwork,
+    source_images: impl Iterator<Item = vpin::vpx::image::ImageData>,
 ) -> Scene {
     let g = &vpx.gamedata;
     let playfield = Bounds {
@@ -1008,7 +1014,7 @@ pub(crate) fn extract_with_gate_depths(
     // Usually, and not always — which is the whole of the check below.
     let head = crate::backbox::Backbox::for_playfield(playfield);
     let build_head = !brings_its_own_head(&meshes, playfield, &head);
-    let mut images = images(vpx);
+    let mut images = images(source_images);
     // The table's own switch, the same one the original reads before it
     // looks the picture up at all.
     let backdrop_image = if g.render_decals {
@@ -1684,13 +1690,10 @@ fn palette_of(images: &[Image], playfield_image: &str) -> crate::backglass::Pale
     crate::backglass::Palette::fallback()
 }
 
-fn images(vpx: &VPX) -> Vec<Image> {
-    vpx.images
-        .iter()
+fn images(source: impl Iterator<Item = vpin::vpx::image::ImageData>) -> Vec<Image> {
+    source
         .map(|i| Image {
             redrawn: false,
-            name: i.name.clone(),
-            encoded: i.jpeg.as_ref().map(|j| j.data.clone()),
             rgba: i
                 .bits
                 .as_ref()
@@ -1707,6 +1710,8 @@ fn images(vpx: &VPX) -> Vec<Image> {
             // `Texture.cpp:937`. A table that never set one leaves the field at
             // its own default, which is below zero and means "do not".
             alpha_test: i.alpha_test_value / 255.0,
+            name: i.name,
+            encoded: i.jpeg.map(|j| j.data),
         })
         .collect()
 }

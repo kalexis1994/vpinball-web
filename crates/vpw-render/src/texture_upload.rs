@@ -3,6 +3,9 @@
 use image::{ImageBuffer, Rgba};
 use wgpu::util::DeviceExt;
 
+mod scanline_exr;
+pub(crate) use scanline_exr::ScanlineExr;
+
 fn staging_bytes(width: u32, height: u32) -> u64 {
     upload_size(width, height, 4)
 }

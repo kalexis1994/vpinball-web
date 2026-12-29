@@ -77,7 +77,7 @@ pub fn detect(script: &str) -> RomRequirement {
     // table identifier. "Nudge Test and Calibration" declares
     // `Const cGameName = "dof_test"` and never touches PinMAME. A marker that
     // the table really does talk to the emulator is needed as well.
-    if !PINMAME_MARKERS.iter().any(|m| lower.contains(m)) {
+    if !lower.lines().any(uses_pinmame) {
         return RomRequirement::NotNeeded;
     }
 
@@ -88,6 +88,26 @@ pub fn detect(script: &str) -> RomRequirement {
         },
         None => RomRequirement::RequiredUnknown,
     }
+}
+
+fn uses_pinmame(line: &str) -> bool {
+    PINMAME_MARKERS.iter().any(|&marker| match marker {
+        // A B2S restart in a script-only table controls its backglass.
+        "controller.run" => {
+            line.contains(marker) && !line.trim_start().starts_with("if b2son then ")
+        }
+        // FlexDMD uses GameName to select display settings.
+        ".gamename" => line
+            .match_indices(marker)
+            .any(|(index, _)| !line[..index].trim_end().ends_with("flexdmd")),
+        _ => line.contains(marker),
+    })
+}
+
+/// Tables with a scripted trough serve through a kicker after Start.
+pub fn script_serves_balls(script: &str) -> bool {
+    let code = strip_comments(script).to_ascii_lowercase();
+    code.contains(".createball") || code.contains(".createsizedball")
 }
 
 /// Strips VBScript comments (`'` to end of line), respecting quotes. Without
@@ -267,6 +287,28 @@ mod tests {
             }
             other => panic!("expected Required, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn standalone_display_and_scripted_trough_need_no_rom_or_synthetic_ball() {
+        let script = "Const cGameName = \"demo\"\nFlexDMD.GameName = cGameName\nK.CreateSizedBallWithMass 25, 1";
+        assert_eq!(detect(script), RomRequirement::NotNeeded);
+        assert!(script_serves_balls(script));
+        assert!(!script_serves_balls("' K.CreateBall"));
+        assert!(matches!(
+            detect(&format!("{script}\nController.GameName = cGameName")),
+            RomRequirement::Required { .. }
+        ));
+    }
+
+    #[test]
+    fn a_backglass_restart_does_not_require_firmware() {
+        let script = "Const cGameName = \"demo\"\nIf B2SOn Then Controller.Stop: Controller.Run";
+        assert_eq!(detect(script), RomRequirement::NotNeeded);
+        assert!(matches!(
+            detect(&format!("{script}\nController.Run")),
+            RomRequirement::Required { .. }
+        ));
     }
 
     #[test]

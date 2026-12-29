@@ -91,6 +91,21 @@ impl ParsedTable {
     /// Only explicit conversion of a legacy file applies the VPX migration
     /// wizard's gate clearance correction.
     pub fn into_scene(self, requested: Option<PhysicsProfile>) -> (VPX, Scene, PhysicsProfile) {
+        self.build_scene(requested, None)
+    }
+
+    /// The player only needs artwork in the scene. Transfer the compressed
+    /// image buffers instead of retaining a second set on the returned VPX.
+    pub fn into_player_scene(mut self) -> (VPX, Scene, PhysicsProfile) {
+        let images = std::mem::take(&mut self.vpx.images);
+        self.build_scene(None, Some(images))
+    }
+
+    fn build_scene(
+        self,
+        requested: Option<PhysicsProfile>,
+        owned_images: Option<Vec<vpin::vpx::image::ImageData>>,
+    ) -> (VPX, Scene, PhysicsProfile) {
         let Self {
             embedded_rom: _,
             artwork,
@@ -113,7 +128,17 @@ impl ParsedTable {
                 }
             }
         }
-        let mut scene = geometry::extract_with_gate_depths(&vpx, depths, artwork);
+        let mut scene = match owned_images {
+            Some(images) => {
+                geometry::extract_with_gate_depths(&vpx, depths, artwork, images.into_iter())
+            }
+            None => geometry::extract_with_gate_depths(
+                &vpx,
+                depths,
+                artwork,
+                vpx.images.iter().cloned(),
+            ),
+        };
         for flasher in &mut scene.flashers {
             if let Some(&mode) = flasher_blends.get(&flasher.name) {
                 flasher.state.blend_mode = mode;
@@ -294,6 +319,39 @@ fn read_records(mut stream: impl Read + Seek) -> io::Result<PhysicsProfile> {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn player_transfers_encoded_artwork_without_copying_its_allocation() {
+        use vpin::vpx::image::{ImageData, ImageDataJpeg};
+        let bytes = vpin::vpx::to_bytes(&VPX::default()).unwrap();
+        let mut parsed = ParsedTable::from_bytes(&bytes).unwrap();
+        let data = vec![0x76, 0x2f, 0x31, 0x01];
+        let allocation = data.as_ptr();
+        parsed.vpx.images.push(ImageData {
+            name: "atlas".into(),
+            path: "atlas.exr".into(),
+            internal_name: None,
+            width: 8,
+            height: 8,
+            link: None,
+            alpha_test_value: -1.,
+            is_opaque: None,
+            is_signed: None,
+            jpeg: Some(ImageDataJpeg {
+                name: "atlas".into(),
+                path: "atlas.exr".into(),
+                internal_name: None,
+                data,
+            }),
+            bits: None,
+            md5_hash: None,
+        });
+        let (vpx, scene, _) = parsed.into_player_scene();
+        let image = scene.image("atlas").unwrap();
+        assert!(vpx.images.is_empty());
+        assert!(!image.has_alpha);
+        assert_eq!(image.encoded.as_ref().unwrap().as_ptr(), allocation);
+    }
 
     #[test]
     fn gate_depth_is_independent_of_the_pivot_height() {

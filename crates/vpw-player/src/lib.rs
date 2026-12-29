@@ -2007,21 +2007,17 @@ pub fn camera_orbit(_dx: f32, _dy: f32) {
 fn observe_groups(
     vpx: &vpin::vpx::VPX,
     roms: PageRoms,
-    physics: vpw_table::geometry::TablePhysics,
+    scene: &vpw_table::geometry::Scene,
     candidates: &[String],
     observe_seconds: f32,
 ) -> Vec<Vec<String>> {
     if observe_seconds <= 0.0 || candidates.is_empty() {
         return Vec::new();
     }
-    // A scene of its own: `Game::load` takes the moving parts out of the one
-    // it is given, and the bake wants the scene whole.
-    let mut scene = vpw_table::geometry::extract(vpx);
-    scene.physics = physics;
     let resources = Resources::new(Rc::new(PageLibraries))
         .with_roms(Rc::new(roms))
         .with_clock(Rc::new(PageClock));
-    let Ok(mut game) = Game::load(vpx, &mut scene, resources) else {
+    let Ok(mut game) = Game::load_headless(vpx, scene, resources) else {
         return Vec::new();
     };
     if game.start().is_err() {
@@ -2037,17 +2033,27 @@ fn observe_groups(
 }
 
 #[wasm_bindgen(js_name = bakeGi)]
-pub fn bake_gi(bytes: &[u8], observe_seconds: f32) -> Result<JsValue, JsValue> {
-    let mut parsed = vpw_table::ParsedTable::from_bytes(bytes)
+pub fn bake_gi(bytes: Vec<u8>, observe_seconds: f32) -> Result<JsValue, JsValue> {
+    trace_load_memory("bake-input");
+    let mut parsed = vpw_table::ParsedTable::from_bytes(&bytes)
         .map_err(|e| JsValue::from_str(&format!("could not read the table: {e}")))?;
+    drop(bytes);
     let roms = PageRoms(parsed.embedded_rom.take());
-    let (vpx, scene, _) = parsed.into_scene(None);
+    let (vpx, mut scene, _) = parsed.into_player_scene();
+    // Ray tracing uses the image names and alpha flags only.
+    for image in &mut scene.images {
+        image.encoded = None;
+        image.rgba = None;
+    }
+    trace_load_memory("bake-geometry");
 
     // The machine's own answer first: run it and watch what switches
     // together. Names and colours only when there is nothing to watch —
     // no ROM handed over, or a game that will not start.
     let candidates = vpw_render::bake::field_scale_candidates(&scene);
-    let observed = observe_groups(&vpx, roms, scene.physics, &candidates, observe_seconds);
+    let observed = observe_groups(&vpx, roms, &scene, &candidates, observe_seconds);
+    drop(vpx);
+    trace_load_memory("bake-observe");
     let groups = if observed.is_empty() {
         log::trace!("bake: grouping by names and colours (no machine to watch)");
         vpw_render::bake::gi_groups(&scene)
@@ -2289,19 +2295,30 @@ pub fn camera_zoom(_out: bool) {
     // Fixed, like the orbit above: the framing is the view's own.
 }
 
+/// Linear memory grows in 64 KiB pages and cannot shrink after a temporary
+/// allocation. Record where that growth occurs, including in the GI worker.
+fn trace_load_memory(phase: &str) {
+    let capacity_mib = core::arch::wasm32::memory_size(0) as f64 / 16.;
+    log::debug!("WASM load {phase} {capacity_mib:.2} MiB");
+}
+
 /// Loads a table into the already started player.
 ///
 /// It accepts VPX and VPW bytes. Parsing and uploading can take hundreds of
 /// milliseconds on a big table, so the UI had better show something before
 /// calling.
 #[wasm_bindgen(js_name = loadTable)]
-pub fn load_table(bytes: &[u8]) -> Result<SceneStats, JsValue> {
+pub fn load_table(bytes: Vec<u8>) -> Result<SceneStats, JsValue> {
     let t0 = clock_ms();
-    let mut parsed = vpw_table::ParsedTable::from_bytes(bytes)
+    trace_load_memory("input");
+    let mut parsed = vpw_table::ParsedTable::from_bytes(&bytes)
         .map_err(|e| JsValue::from_str(&format!("could not read the table: {e}")))?;
+    drop(bytes);
     let t1 = clock_ms();
+    trace_load_memory("parsed");
     let roms = PageRoms(parsed.embedded_rom.take());
-    let (vpx, mut scene, _) = parsed.into_scene(None);
+    let (vpx, mut scene, _) = parsed.into_player_scene();
+    trace_load_memory("geometry");
     let t2 = clock_ms();
 
     PLAYER.with(|p| {
@@ -2325,7 +2342,10 @@ pub fn load_table(bytes: &[u8]) -> Result<SceneStats, JsValue> {
             .with_clock(Rc::new(PageClock));
         let mut table = Game::load(&vpx, &mut scene, resources)
             .map_err(|e| JsValue::from_str(&format!("the table's script failed: {e}")))?;
+        let scripted_trough = vpw_table::rom::script_serves_balls(&vpx.gamedata.code.string);
+        drop(vpx);
         let t_built = clock_ms();
+        trace_load_memory("game");
         // Whatever this table saved last time, before its `Init` goes looking
         // for it. See `vpw_game::Game::restore_table_values`.
         TABLE_VALUES.with(|v| table.restore_table_values(&v.borrow()));
@@ -2339,23 +2359,23 @@ pub fn load_table(bytes: &[u8]) -> Result<SceneStats, JsValue> {
         // on, the cabinet walls it turns off. See
         // `vpw_game::Game::apply_visibility_changes`.
         table.apply_visibility_changes(&mut scene);
-        // No ball. On a ROM table the machine serves one when somebody puts a
-        // coin in and presses start, and putting one in the lane before that
-        // is a ball the game does not know about: it sits there through the
-        // attract mode and the machine still serves its own when a game
-        // begins. A table with no ROM has `newBall` for the same purpose.
-        if !table.machine().is_running() {
+        // A scripted trough owns the serve just like a ROM. Injecting a ball
+        // here would also erase the captive balls created during Init.
+        if !table.machine().is_running() && !scripted_trough && table.engine.borrow().balls.is_empty() {
             table.new_ball();
         }
 
         let t_script = clock_ms();
+        trace_load_memory("script");
         player.interface.state.model.backglass_aspect = player.renderer.load_game(scene, table.parts());
+        trace_load_memory("renderer");
         let t_gpu = clock_ms();
         // Zero milliseconds: this is the first sync of a table that has not
         // run yet, so a lamp's fade has nothing to advance over — it should
         // start wherever the file left it, not somewhere along a ramp.
         sync(&mut table, &mut player.renderer, 0.0);
         let t3 = clock_ms();
+        trace_load_memory("sync");
 
         {
             let engine = table.engine.borrow();

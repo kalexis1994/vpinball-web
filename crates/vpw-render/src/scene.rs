@@ -343,6 +343,33 @@ pub(crate) struct SceneImages {
     pub alpha: AlphaCache,
 }
 
+impl SceneImages {
+    /// Inspect transparency during the upload so a large atlas is only
+    /// decoded once. Redrawn displays retain their per-owner textures.
+    pub(crate) fn prepare_alpha(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        image: Option<&vpw_table::geometry::Image>,
+    ) -> bool {
+        let Some(image) = image else { return false };
+        if let Some(&known) = self.alpha.get(&image.name) {
+            return known;
+        }
+        if image.has_alpha
+            && !image.redrawn
+            && !self.textures.contains_key(&image.name)
+            && let Some((texture, translucent)) = create_image_texture(device, queue, image, true)
+        {
+            let view = texture.create_view(&Default::default());
+            self.textures.insert(image.name.clone(), (texture, view));
+            self.alpha.insert(image.name.clone(), translucent);
+            return translucent;
+        }
+        has_alpha_cached(&mut self.alpha, Some(image))
+    }
+}
+
 impl GpuScene {
     /// Uploads a scene. `layout` has to be group 1 of the pipeline.
     pub fn upload(
@@ -390,7 +417,7 @@ impl GpuScene {
             // — a channel in the texture, or an opacity that is not one
             // (`Shader.cpp:850`). Both halves: a material with opacity off is
             // opaque whatever its texture carries.
-            let with_alpha = has_alpha_cached(&mut images.alpha, scene.image(&m.image));
+            let with_alpha = images.prepare_alpha(device, queue, scene.image(&m.image));
             // VPX draws a static playfield with depth writes. Its alpha
             // test cuts openings for inserts just below the top surface.
             // Blending the entire field without depth exposes their quads.
@@ -1012,7 +1039,12 @@ pub(crate) fn create_image_texture(
     let (w, h, pixels) = if let Some(rgba) = &image.rgba {
         (image.width, image.height, rgba.as_slice())
     } else {
-        let picture = decode(image.encoded.as_deref()?)?;
+        let bytes = image.encoded.as_deref()?;
+        if let Some(atlas) = crate::texture_upload::ScanlineExr::open(bytes, &device.limits()) {
+            let texture = atlas.upload(device, queue, &image.name)?;
+            return Some((texture, false));
+        }
+        let picture = decode(bytes)?;
         if matches!(
             picture,
             image::DynamicImage::ImageRgb32F(_) | image::DynamicImage::ImageRgba32F(_)

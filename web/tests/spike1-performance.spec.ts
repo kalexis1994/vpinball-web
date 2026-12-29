@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
 const rom = process.env.VPW_GBUST_117H;
+const fixedResolution = process.env.VPW_FIXED_RESOLUTION === '1';
 const tables = [
   ['vpw', process.env.VPW_GHOSTBUSTERS_VPW],
   ['mod', process.env.VPW_GHOSTBUSTERS_MOD],
@@ -17,13 +18,19 @@ for (const [name, table] of tables) {
     test.setTimeout(300_000);
     mkdirSync(output, { recursive: true });
     const errors: string[] = [];
+    const loadMemoryMiB: Record<string, number> = {};
     page.on('pageerror', error => errors.push(error.message));
     page.on('crash', () => console.error('Renderer crashed'));
     page.on('console', message => {
       const text = message.text();
+      const memory = /^WASM load (\S+) ([\d.]+) MiB$/.exec(text);
+      if (memory) {
+        loadMemoryMiB[memory[1]] = Number(memory[2]);
+        console.log(text);
+      }
       if (/\[player\]|GPU adapter|WebGPU|WebGL|panicked|failed|rom '|error:/i.test(text))
         console.log(text.slice(0, 250));
-      if (/unreachable|panicked|device lost|out of memory|validation error/i.test(text) && errors.length < 5)
+      if (/unreachable|panicked|device lost|out of memory|validation error|could not stream EXR|texture would not decode/i.test(text) && errors.length < 5)
         errors.push(text.slice(0, 250));
     });
     await page.goto('/');
@@ -50,7 +57,11 @@ for (const [name, table] of tables) {
     });
     await expect.poll(read, { timeout: 100_000 }).toBeTruthy();
     const loadMs = Date.now() - launch;
-    await page.evaluate(async () => (await import('/src/lib/player.ts')).setTelemetry(true));
+    await page.evaluate(async fixed => {
+      const player = await import('/src/lib/player.ts');
+      if (fixed) await player.setAdaptive(false);
+      await player.setTelemetry(true);
+    }, fixedResolution);
     console.log('Loaded in', loadMs, 'ms');
     const samples: NonNullable<Awaited<ReturnType<typeof read>>>[] = [];
     const waitForTime = async (deadline: number) => {
@@ -87,6 +98,7 @@ for (const [name, table] of tables) {
     const seconds = (last.wallMs - first.wallMs) / 1000;
     const frames = last.measuredFrames - first.measuredFrames;
     const gameplay = {
+      fixedResolution,
       seconds,
       fps: frames / seconds,
       tps: (last.simMs - first.simMs) / seconds,
@@ -94,10 +106,14 @@ for (const [name, table] of tables) {
       wasmMiB: last.wasmMiB,
       host: last.host,
     };
-    const report = { browser: browser.version(), importMs: launch-start, loadMs, gameplay, samples, telemetry, errors };
+    const report = { browser: browser.version(), importMs: launch-start, loadMs, loadMemoryMiB, gameplay, samples, telemetry, errors };
     writeFileSync(resolve(output, name + '.json'), JSON.stringify(report));
     console.log('Gameplay', gameplay, errors);
     expect(frames).toBeGreaterThan(0);
+    if (fixedResolution) {
+      const duringPlay = samples.filter(sample => sample.simMs >= 16000);
+      expect(duringPlay.every(sample => sample.sceneWidth === 1280 && sample.sceneHeight === 720)).toBe(true);
+    }
     expect(last.boardMsTotal).toBeGreaterThan(first.boardMsTotal);
     expect(last.romName.toLowerCase()).toBe('gbust_117h');
     expect(last.soundRate).toBeGreaterThan(0);

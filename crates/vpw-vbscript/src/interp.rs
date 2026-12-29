@@ -946,7 +946,13 @@ impl Interpreter {
                 // Deliberately not short-circuiting: see `ops`.
                 let l = self.eval(lhs)?;
                 let r = self.eval(rhs)?;
-                ops::binary(*op, &l, &r)
+                let literal =
+                    |value: &Expr| matches!(value, Expr::Number(_) | Expr::Str(_) | Expr::Bool(_));
+                if literal(lhs) || literal(rhs) {
+                    ops::binary(*op, &l, &r)
+                } else {
+                    ops::binary_variants(*op, &l, &r)
+                }
             }
         }
     }

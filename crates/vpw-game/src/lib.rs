@@ -36,6 +36,8 @@ mod collection_events;
 pub mod controller;
 pub mod grouping;
 pub mod items;
+mod light_sequence;
+mod pin_display;
 pub mod sound;
 mod table_lighting;
 pub mod telemetry;
@@ -396,6 +398,18 @@ impl Game {
         scene: &mut Scene,
         resources: Resources,
     ) -> Result<Self, VbError> {
+        let game = Self::load_headless(vpx, scene, resources)?;
+        scene.remove(&vpw_table::animation::names(&game.parts));
+        game.apply_visibility_changes(scene);
+        Ok(game)
+    }
+
+    /// Observe the running machine while retaining every mesh for light baking.
+    pub fn load_headless(
+        vpx: &vpin::vpx::VPX,
+        scene: &Scene,
+        resources: Resources,
+    ) -> Result<Self, VbError> {
         let g = &vpx.gamedata;
         // Before anything: what every material *was*. `apply_material_changes`
         // writes into this same scene later, so read now or not at all.
@@ -439,7 +453,6 @@ impl Game {
 
         let controls = Controls::new(vpx, &engine);
         let parts = vpw_table::animation::animated_parts(vpx, &engine);
-        scene.remove(&vpw_table::animation::names(&parts));
 
         let engine = Rc::new(RefCell::new(engine));
         let items = Items::new(vpx, &collision.owners, engine.clone());
@@ -513,7 +526,6 @@ impl Game {
         };
         game.load_script(&vpx.gamedata.code.string)?;
         game.arm_hit_reporting();
-        game.apply_visibility_changes(scene);
         Ok(game)
     }
 
@@ -1810,7 +1822,7 @@ fn vp_global(name: &str) -> Option<Value> {
         "scriptsdirectory" | "tablesdirectory" | "musicdirectory" | "userdirectory" => {
             Value::str("")
         }
-        _ => return None,
+        _ => Value::Long(light_sequence::constant(name)?),
     })
 }
 
@@ -2125,6 +2137,10 @@ impl Host for TableHost {
         // is a real System 11 board. Every caller gets the same one — see
         // [`GameState::controller`].
         let id = prog_id.to_ascii_lowercase();
+        if id == "pinupplayer.pindisplay" {
+            log::warn!("PinUp Player display and external media are unavailable");
+            return Ok(Value::Object(Rc::new(pin_display::OfflineDisplay)));
+        }
         if id.contains("vpinmame") {
             return Ok(Value::Object(self.state.controller()));
         }

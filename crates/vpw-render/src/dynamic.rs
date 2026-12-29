@@ -246,6 +246,7 @@ impl DynamicParts {
                              depth_bias: f32,
                              centre_z: f32|
          -> (Part, wgpu::Buffer) {
+            let with_alpha = images.prepare_alpha(device, queue, image);
             let slot = crate::scene::material_slot_cached(
                 device,
                 queue,
@@ -258,7 +259,6 @@ impl DynamicParts {
                 [disable_lighting, mesh.disable_lighting_below],
                 &mut images.textures,
             );
-            let with_alpha = crate::scene::has_alpha_cached(&mut images.alpha, image);
             let transparent = material.is_some_and(|m| m.is_transparent(with_alpha));
 
             let model_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
