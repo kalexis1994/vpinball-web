@@ -18,9 +18,13 @@ export class PreviewQueue {
 
   request(entry: TableEntry, peer: HTMLElement) {
     const request = { entry, peer };
-    void cachedPreview(entry.id).catch(() => null).then(bytes => {
+    void cachedPreview(entry.id).catch(() => null).then(async bytes => {
       if (!peer.isConnected) return;
       if (bytes) return upload(request, bytes);
+      const host = await getHost();
+      if (!peer.isConnected) return;
+      await host.call('interfacePreviewPending', [entry.id]);
+      if (!peer.isConnected) return;
       this.waiting.push(request);
       this.pump();
     }).catch(error => console.warn('Preview unavailable', error));
@@ -68,8 +72,9 @@ export class PreviewQueue {
         this.worker?.terminate();
         this.worker = undefined;
         console.warn('Could not generate table preview', error);
-        const fallback = await readThumbnail(request.entry);
-        if (fallback) await upload(request, fallback);
+        const fallback = await readThumbnail(request.entry).catch(() => null);
+        // Empty bytes end the pending state and leave the procedural poster.
+        await upload(request, fallback ?? new ArrayBuffer(0));
       }
     } catch (reason) {
       console.warn('Preview unavailable', reason);

@@ -145,7 +145,9 @@ impl Card<'_> {
         let frame = &mut page.frame;
         widgets::plate(frame, b, 10., if selected { CHERRY } else { LINE });
         widgets::plate(frame, b.expand(if selected { -3. } else { -1. }), 8., PANEL);
-        let poster = frame.fill(image, 0., accent);
+        // The photo's antialiased edge must resolve against the card enamel,
+        // even when the card lands between physical pixels.
+        let poster = frame.fill(image.expand(-2.), 0., accent);
         poster.cut = 6.;
         poster.finish = art;
         let size = (image.size.y * 0.38).min(66.);
@@ -204,7 +206,7 @@ impl Card<'_> {
             12.,
             if self.ready { MUTED } else { SUN },
         );
-        frame.images.push((self.table.id.clone(), image));
+        frame.image(&self.table.id, image);
         page.node(&self.table.id, self.table.title(), "image", image)
             .value = Some("preview".into());
         page.node("", self.table.title(), "text", title);

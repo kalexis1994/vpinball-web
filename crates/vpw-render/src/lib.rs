@@ -6,6 +6,7 @@
 
 pub mod bake;
 pub mod camera;
+pub mod dot_matrix;
 pub mod dynamic;
 pub mod env;
 pub mod flashers;

@@ -89,6 +89,11 @@ pub fn interface_pointer(kind: &str, pointer: i32, x: f32, y: f32) {
     });
 }
 
+#[wasm_bindgen(js_name=interfacePreviewPending)]
+pub fn interface_preview_pending(key: &str) {
+    with_player(|player| player.interface.preview_pending(key));
+}
+
 #[wasm_bindgen(js_name=interfaceThumbnail)]
 pub fn interface_thumbnail(key: &str, bytes: &[u8]) {
     with_player(|player| {
@@ -100,8 +105,8 @@ pub fn interface_thumbnail(key: &str, bytes: &[u8]) {
         {
             return;
         }
-        player.renderer.ui_thumbnail(key, bytes);
-        player.interface.dirty = true;
+        let uploaded = player.renderer.ui_thumbnail(key, bytes);
+        player.interface.preview_finished(key, uploaded);
     });
 }
 

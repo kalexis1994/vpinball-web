@@ -1,5 +1,7 @@
 //! Reusable decorations and control states. All dimensions are logical pixels.
+mod spinner;
 use crate::{Finish, Frame, Rect, theme::*};
+pub use spinner::spinner;
 use vpw_math::Vec2;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

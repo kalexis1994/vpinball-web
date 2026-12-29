@@ -218,6 +218,7 @@ function newId(): string {
   await transact([STORE_TABLES, STORE_FILES, STORE_THUMBS], 'readwrite', async (tx) => {
     tx.objectStore(STORE_TABLES).put(entry);
     tx.objectStore(STORE_FILES).put(file, id);
+    tx.objectStore(STORE_THUMBS).delete(legacyPreviewKey(id));
     if (parsed.preview) {
       const photo = new Blob([parsed.preview as BlobPart], { type: 'image/jpeg' });
       tx.objectStore(STORE_THUMBS).put(photo, previewKey(id));
@@ -233,6 +234,7 @@ export async function removeTable(id: string): Promise<TableEntry[]> {
   await transact([STORE_TABLES, STORE_FILES, STORE_THUMBS], 'readwrite', async (tx) => {
     tx.objectStore(STORE_TABLES).delete(id);
     tx.objectStore(STORE_FILES).delete(id);
+    tx.objectStore(STORE_THUMBS).delete(legacyPreviewKey(id));
     tx.objectStore(STORE_THUMBS).delete(id);
     tx.objectStore(STORE_THUMBS).delete(previewKey(id));
   });
@@ -259,7 +261,8 @@ export async function readTableFile(id: string): Promise<Uint8Array> {
 
 // Derived previews are independent of the original screenshot and can be
 // regenerated from an existing library without another import.
-const previewKey = (id: string) => 'launcher-v1:' + id;
+const legacyPreviewKey = (id: string) => 'launcher-v1:' + id;
+const previewKey = (id: string) => 'launcher-v2:' + id;
 
 export async function cachedPreview(id: string): Promise<ArrayBuffer | null> {
   const blob = await transact([STORE_THUMBS], 'readonly', tx =>
@@ -270,8 +273,10 @@ export async function cachedPreview(id: string): Promise<ArrayBuffer | null> {
 export async function cachePreview(id: string, bytes: ArrayBuffer): Promise<void> {
   const blob = new Blob([bytes], { type: 'image/jpeg' });
   await transact([STORE_TABLES, STORE_THUMBS], 'readwrite', async tx => {
-    if (await promisify(tx.objectStore(STORE_TABLES).getKey(id)))
+    if (await promisify(tx.objectStore(STORE_TABLES).getKey(id))) {
       tx.objectStore(STORE_THUMBS).put(blob, previewKey(id));
+      tx.objectStore(STORE_THUMBS).delete(legacyPreviewKey(id));
+    }
   });
 }
 

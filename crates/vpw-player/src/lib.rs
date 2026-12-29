@@ -20,6 +20,7 @@ use vpw_game::{Clock, Game, Resources, ScriptLibrary};
 use vpw_physics::FixedStep;
 use vpw_render::TableRenderer;
 use vpw_render::camera::View;
+use vpw_render::dot_matrix::draw as dot_raster;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
@@ -751,83 +752,6 @@ fn window_rasters(
         }
     }
     out
-}
-
-/// Draws a dot matrix into the panel on the machine's head.
-///
-/// A dot has a level rather than a bit — see `vpw_ws::dmd::Pwm` for how a
-/// one-bit panel produces shades and how they are smoothed — so this is not a
-/// stencil, it is brightnesses of the same amber. The dots are drawn as dots, with a gap, because that is what
-/// the thing looks like: a solid block of lit pixels reads as a screen and a
-/// grid of round lights reads as a machine.
-fn dot_raster(
-    dots: &[u8],
-    width: usize,
-    height: usize,
-    size: (u32, u32),
-) -> vpw_render::segments::Raster {
-    let (w, h) = (size.0 as usize, size.1 as usize);
-    let mut rgba = vec![0u8; w * h * 4];
-    if width == 0 || height == 0 {
-        return vpw_render::segments::Raster {
-            width: size.0,
-            height: size.1,
-            rgba,
-        };
-    }
-
-    // Keep dots square even on windows wider than the machine's display.
-    let cell = (w / width).min(h / height).max(1);
-    let top = (h.saturating_sub(height * cell)) / 2;
-    let left = (w.saturating_sub(width * cell)) / 2;
-    // A dot fills most of its cell, so the grid between them stays visible.
-    let dot = (cell * 4 / 5).max(1);
-    let inset = (cell - dot) / 2;
-
-    for y in 0..height {
-        for x in 0..width {
-            let level = dots[y * width + x];
-            if level == 0 {
-                continue;
-            }
-            // 0 is dark, 255 is full, and everything between is the board's
-            // own flicker averaged the way an eye averages it — see
-            // `vpw_ws::dmd::Pwm`. Not four steps: a game animates by moving a
-            // dot between the two frames, and four steps of that strobe.
-            let scale = f32::from(level) / 255.0;
-            let colour = [
-                (255.0 * scale) as u8,
-                (150.0 * scale) as u8,
-                (30.0 * scale) as u8,
-                255,
-            ];
-            for dy in 0..dot {
-                let py = top + y * cell + inset + dy;
-                if py >= h {
-                    continue;
-                }
-                for dx in 0..dot {
-                    let px = left + x * cell + inset + dx;
-                    if px >= w {
-                        continue;
-                    }
-                    let at = (py * w + px) * 4;
-                    rgba[at..at + 4].copy_from_slice(&colour);
-                }
-            }
-        }
-    }
-
-    // The same phosphor halo the segment display gets: a dot matrix is the
-    // same gas behind the same glass, and the dots are round for the same
-    // reason. See `vpw_render::segments::bloom`.
-    vpw_render::segments::bloom(&mut rgba, size.0, size.1, 0.5, [255, 150, 30]);
-
-    vpw_render::segments::Raster {
-        width: size.0,
-        height: size.1,
-        rgba,
-    }
 }
 
 /// Copies the state of the physics into the renderer's matrices.

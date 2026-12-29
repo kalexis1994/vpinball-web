@@ -1068,14 +1068,14 @@ impl TableRenderer {
         Ok(true)
     }
 
-    pub fn ui_thumbnail(&mut self, key: &str, bytes: &[u8]) {
-        if bytes.len() > 16 * 1024 * 1024 {
-            return;
+    pub fn ui_thumbnail(&mut self, key: &str, bytes: &[u8]) -> bool {
+        if bytes.is_empty() || bytes.len() > 16 * 1024 * 1024 {
+            return false;
         }
         let Ok(mut reader) =
             image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()
         else {
-            return;
+            return false;
         };
         let mut limits = image::Limits::default();
         limits.max_alloc = Some(64 * 1024 * 1024);
@@ -1094,7 +1094,9 @@ impl TableRenderer {
                 thumbnail.height(),
                 thumbnail.as_raw(),
             );
+            return true;
         }
+        false
     }
 
     pub fn ui_image(&mut self, key: &str, width: u32, height: u32, pixels: &[u8]) {

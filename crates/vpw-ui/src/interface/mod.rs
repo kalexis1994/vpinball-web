@@ -11,6 +11,7 @@ mod model;
 mod monitor;
 mod motion;
 mod page;
+mod previews;
 mod runtime;
 mod settings;
 pub use model::{Catalog, Model, Review};

@@ -135,7 +135,7 @@ impl UiRenderer {
         let changed = self.previous.as_ref().is_none_or(|prev| prev != frame);
         if changed {
             self.images
-                .retain(|key, _| frame.images.iter().any(|(id, _)| id == key));
+                .retain(|key, _| frame.images.iter().any(|image| &image.key == key));
             self.instances.clear();
             for quad in &frame.quads {
                 let origin = quad.bounds.origin / frame.size;
@@ -168,10 +168,10 @@ impl UiRenderer {
                     ],
                 });
             }
-            for (key, bounds) in &frame.images {
-                if let Some(image) = self.images.get(key) {
-                    let mut instance = image.instance(*bounds, frame.size);
-                    instance.colour[3] = frame.image_opacity;
+            for placement in &frame.images {
+                if let Some(image) = self.images.get(&placement.key) {
+                    let mut instance = image.instance(placement.bounds, frame.size);
+                    instance.colour[3] = placement.opacity;
                     self.instances.push(instance);
                 }
             }
@@ -211,8 +211,8 @@ impl UiRenderer {
         pass.set_vertex_buffer(0, buffer.slice(..));
         let mut index = frame.quads.len() as u32;
         pass.draw(0..4, 0..index);
-        for (key, _) in &frame.images {
-            if let Some(image) = self.images.get(key) {
+        for placement in &frame.images {
+            if let Some(image) = self.images.get(&placement.key) {
                 pass.set_bind_group(0, &image.bind, &[]);
                 pass.draw(0..4, index..index + 1);
                 index += 1;

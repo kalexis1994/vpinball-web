@@ -67,14 +67,20 @@ pub struct Quad {
     pub cut: f32,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct FrameImage {
+    pub key: String,
+    pub bounds: Rect,
+    pub opacity: f32,
+}
+
 #[derive(Clone, PartialEq)]
 pub struct Frame {
     /// Vertical scene interval in normalized surface coordinates, below the UI.
     pub scene: [f32; 2],
     pub size: Vec2,
     pub quads: Vec<Quad>,
-    pub images: Vec<(String, Rect)>,
-    pub image_opacity: f32,
+    pub images: Vec<FrameImage>,
     pub cabinet_progress: f32,
 }
 
@@ -85,9 +91,15 @@ impl Frame {
             scene: [0., 1.],
             quads: Vec::new(),
             images: Vec::new(),
-            image_opacity: 1.,
             cabinet_progress: 1.,
         }
+    }
+    pub fn image(&mut self, key: &str, bounds: Rect) {
+        self.images.push(FrameImage {
+            key: key.into(),
+            bounds,
+            opacity: 1.,
+        });
     }
     pub fn label(&mut self, text: &str, b: Rect, em: f32, ink: [u8; 4]) {
         self.text(text, b.origin + b.size * 0.5, true, em, b.size.x, ink);

@@ -1,11 +1,13 @@
 //! Deterministic launcher photos, independent of a live game, GPU or saved POV.
 mod cabinet;
+mod fit;
+mod lighting;
 mod raster;
 
 use image::{Rgb, RgbImage, RgbaImage};
 use raster::View;
 use std::collections::BTreeMap;
-use vpw_math::{Vec2, Vec3};
+use vpw_math::Vec2;
 use vpw_table::geometry::{Mesh, MeshKind, Scene};
 
 pub fn render(scene: &Scene) -> Result<Vec<u8>, image::ImageError> {
@@ -29,13 +31,6 @@ pub fn render_with_art(
                 .or_else(|| texture(scene, &scene.playfield_image))
         })
         .flatten();
-    let mut corner = cabinet::photograph(length, backglass.or(glass.as_ref()), side);
-    let mut overhead = View::fit(
-        330,
-        492,
-        Vec3::Z,
-        &[Vec3::new(-0.5, 0., 0.), Vec3::new(0.5, length, 0.)],
-    );
     let mut batches: BTreeMap<String, Vec<&Mesh>> = BTreeMap::new();
     for mesh in &scene.meshes {
         if !mesh.visible
@@ -51,11 +46,22 @@ pub fn render_with_art(
         {
             continue;
         }
+        if fit::outside_cabinet(mesh, field.min, width, length) {
+            continue;
+        }
         batches
             .entry(mesh.image.to_ascii_lowercase())
             .or_default()
             .push(mesh);
     }
+    let fit = fit::PlayfieldFit::measure(
+        field.min,
+        width,
+        length,
+        batches.values().flatten().copied(),
+    );
+    let mut corner = cabinet::photograph(fit.length(), backglass.or(glass.as_ref()), side);
+    let mut overhead = View::overhead(length);
     // Hold at most one decoded playfield texture, even for large VR packages.
     for (name, meshes) in batches {
         let image = texture(scene, &name);
@@ -71,17 +77,10 @@ pub fn render_with_art(
                 .vertices
                 .iter()
                 .map(|vertex| {
-                    let mut point =
-                        (mesh.transform.transform_point3(vertex.pos.into()) - field.min) / width;
-                    point.x -= 0.5;
-                    let outside = point.x.abs() > 0.56
-                        || point.y < -0.06
-                        || point.y > length + 0.06
-                        || point.z > 0.38
-                        || point.z < -0.15;
+                    let point = fit.normalize(mesh.transform.transform_point3(vertex.pos.into()));
                     (
-                        outside,
-                        corner.project(point),
+                        !fit.contains(point),
+                        corner.project(fit.mount(point)),
                         overhead.project(point),
                         Vec2::from_array(vertex.uv),
                     )
@@ -101,7 +100,7 @@ pub fn render_with_art(
             }
         }
     }
-    let cover = compose(&corner, &overhead);
+    let cover = compose(&corner, &overhead, fit.length());
     let mut bytes = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 90).encode_image(&cover)?;
     Ok(bytes)
@@ -119,7 +118,7 @@ pub fn texture(scene: &Scene, name: &str) -> Option<RgbaImage> {
     RgbaImage::from_raw(w, h, pixels)
 }
 
-fn compose(corner: &View, overhead: &View) -> RgbImage {
+fn compose(corner: &View, overhead: &View, length: f32) -> RgbImage {
     // A soft enlargement of the playfield connects the two silhouettes.
     let wash = image::imageops::resize(
         &overhead.pixels,
@@ -140,12 +139,12 @@ fn compose(corner: &View, overhead: &View) -> RgbImage {
             10. + glow * 33.,
             28. + glow * 48.,
         ];
-        let shadow = (1. - ((u - 0.28) / 0.19).powi(2) - ((v - 0.83) / 0.095).powi(2)).max(0.);
         Rgb(std::array::from_fn(|i| {
-            ((base[i] + (0.13 + gradient * 0.54) * color[i] as f32) * (1. - 0.72 * shadow)) as u8
+            (base[i] + (0.13 + gradient * 0.54) * color[i] as f32) as u8
         }))
     });
-    for (view, left, top) in [(corner, 17, 15), (overhead, 537, 24)] {
+    lighting::floor(&mut output, corner, Vec2::new(17., 15.), length);
+    for (view, left, top, is_cabinet) in [(corner, 17, 15, true), (overhead, 537, 24, false)] {
         let curve = view.exposure();
         for y in 0..view.pixels.height() / 2 {
             for x in 0..view.pixels.width() / 2 {
@@ -154,10 +153,16 @@ fn compose(corner: &View, overhead: &View) -> RgbImage {
                 for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                     let (sx, sy) = (2 * x + dx, 2 * y + dy);
                     let sample = if view.occupied(sx, sy) {
-                        view.pixels
+                        let rgb = view
+                            .pixels
                             .get_pixel(sx, sy)
                             .0
-                            .map(|value| curve[value as usize])
+                            .map(|value| curve[value as usize]);
+                        if is_cabinet {
+                            lighting::shade(view.world(sx, sy), length, rgb)
+                        } else {
+                            rgb
+                        }
                     } else {
                         dst.0
                     };

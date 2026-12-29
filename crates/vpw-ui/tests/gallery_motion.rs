@@ -75,11 +75,11 @@ fn only_visible_tiles_request_images_and_filters_preserve_identity() {
         6
     );
     runtime.dispatch("activate", json!(["next"])).unwrap();
-    assert_eq!(runtime.page.as_ref().unwrap().frame.images[0].0, "file-6");
+    assert_eq!(runtime.page.as_ref().unwrap().frame.images[0].key, "file-6");
     runtime.dispatch("activate", json!(["ready"])).unwrap();
     let filtered = runtime.page.as_ref().unwrap();
     assert_eq!(filtered.pages, 1);
-    assert_eq!(filtered.frame.images[0].0, "file-1");
+    assert_eq!(filtered.frame.images[0].key, "file-1");
     assert!(
         runtime
             .dispatch("activate", json!(["launch:6"]))
@@ -91,6 +91,27 @@ fn only_visible_tiles_request_images_and_filters_preserve_identity() {
         serde_json::from_str::<Value>(&response).unwrap()["effect"],
         json!(["launch", "file-1"])
     );
+}
+
+#[test]
+fn provisional_art_stays_inside_the_photo_at_fractional_card_widths() {
+    let mut runtime = gallery(6);
+    for width in [428, 781, 1280] {
+        runtime
+            .dispatch("resize", json!({"width":width, "height":830}))
+            .unwrap();
+        let frame = &runtime.page.as_ref().unwrap().frame;
+        let posters: Vec<_> = frame
+            .quads
+            .iter()
+            .filter(|q| matches!(q.finish, Finish::Orbit | Finish::Loop | Finish::Prism))
+            .collect();
+        assert_eq!(posters.len(), frame.images.len());
+        for (poster, photo) in posters.iter().zip(&frame.images) {
+            assert_eq!(poster.bounds, photo.bounds.expand(-2.));
+            assert!((photo.bounds.size.x / photo.bounds.size.y - 16. / 9.).abs() < 0.001);
+        }
+    }
 }
 
 #[test]
@@ -114,6 +135,48 @@ fn motion_is_time_based_and_ends_on_the_exact_layout() {
     a.set_motion_enabled(false);
     a.dispatch("activate", json!(["next"])).unwrap();
     assert!(!a.animating());
+}
+
+#[test]
+fn a_cooked_preview_crossfades_independently_of_queue_and_focus() {
+    let mut runtime = gallery(6);
+    runtime.frame_at(0.);
+    let base = runtime.frame_at(500.).unwrap().clone();
+    runtime.preview_pending("file-0");
+    runtime.preview_pending("file-1");
+    let waiting = runtime.frame_at(550.).unwrap().clone();
+    assert!(waiting.quads.len() > base.quads.len());
+    assert_eq!(waiting.images[0].opacity, 0.);
+    assert_eq!(waiting.images[2].opacity, 1.);
+    assert_ne!(waiting.quads, runtime.frame_at(650.).unwrap().quads);
+    runtime.preview_finished("file-0", true);
+    assert_eq!(runtime.frame_at(700.).unwrap().images[0].opacity, 0.);
+    runtime.dispatch("focus", json!("launch:2")).unwrap();
+    let mid = runtime.frame_at(880.).unwrap();
+    assert_eq!(mid.images[0].opacity, 0.5);
+    assert_eq!(mid.images[1].opacity, 0.);
+    assert_eq!(mid.images[2].opacity, 1.);
+    runtime.preview_finished("file-1", false);
+    let expected = runtime.page.as_ref().unwrap().frame.clone();
+    assert!(runtime.frame_at(1200.) == Some(&expected));
+    assert!(!runtime.animating());
+}
+
+#[test]
+fn leaving_the_shelf_cancels_spinners_and_ignores_late_results() {
+    let mut runtime = gallery(16);
+    runtime.preview_pending("file-0");
+    runtime.frame_at(100.);
+    runtime.dispatch("activate", json!(["next"])).unwrap();
+    runtime.frame_at(200.);
+    runtime.preview_finished("file-0", true);
+    runtime.preview_pending("file-0");
+    let settled = runtime.frame_at(500.).unwrap();
+    assert!(settled.images.iter().all(|image| image.opacity == 1.));
+    assert!(!runtime.animating());
+    runtime.set_motion_enabled(false);
+    runtime.preview_pending("file-6");
+    assert!(!runtime.animating());
 }
 
 #[test]

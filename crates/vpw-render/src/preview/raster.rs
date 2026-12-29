@@ -11,9 +11,21 @@ pub(super) struct View {
     eye: Vec3,
     center: Vec3,
     scale: f32,
+    clip_min: Vec2,
+    clip_max: Vec2,
 }
 
 impl View {
+    /// Keep the cabinet hardware outside the overhead picture without
+    /// removing it from the oblique projection or distorting edge UVs.
+    pub fn overhead(length: f32) -> Self {
+        let field = [Vec3::new(-0.5, 0., 0.), Vec3::new(0.5, length, 0.)];
+        let mut view = Self::fit(330, 492, Vec3::Z, &field);
+        view.clip_min = view.project(field[0]).truncate().round();
+        view.clip_max = view.project(field[1]).truncate().round();
+        view
+    }
+
     /// Unlit VPX artwork can be several stops darker than the live table.
     /// Lift midtones without clipping insert lettering or raising black.
     pub fn exposure(&self) -> [u8; 256] {
@@ -59,11 +71,20 @@ impl View {
             eye,
             center,
             scale,
+            clip_min: Vec2::ZERO,
+            clip_max: size,
         }
     }
 
     pub fn occupied(&self, x: u32, y: u32) -> bool {
         self.depth[(y * self.pixels.width() + x) as usize].is_finite()
+    }
+
+    pub fn world(&self, x: u32, y: u32) -> Vec3 {
+        let p = (Vec2::new(x as f32 + 0.5, y as f32 + 0.5) - self.center.truncate()) / self.scale;
+        self.right * p.x
+            + self.down * p.y
+            + self.eye * self.depth[(y * self.pixels.width() + x) as usize]
     }
 
     pub fn project(&self, p: Vec3) -> Vec3 {
@@ -94,8 +115,8 @@ impl View {
         if area.abs() < 0.01 || !area.is_finite() {
             return;
         }
-        let lo = a.min(b).min(c);
-        let hi = a.max(b).max(c);
+        let lo = a.min(b).min(c).truncate().max(self.clip_min);
+        let hi = a.max(b).max(c).truncate().min(self.clip_max);
         let width = self.pixels.width();
         let height = self.pixels.height();
         let inv = 1. / area;

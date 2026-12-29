@@ -84,9 +84,7 @@ pub(super) fn live(p: &mut Page, m: &Model) {
         }
     }
     if let Some([x, y, w, h]) = p.score {
-        p.frame
-            .images
-            .push(("@score".into(), Rect::new(x, y, w, h)));
+        p.frame.image("@score", Rect::new(x, y, w, h));
     }
     let mut pause_x = if left { width - 60. } else { 12. };
     if let Some(score) = score_bounds(p, m)
@@ -193,17 +191,18 @@ pub(super) fn loading(p: &mut Page, m: &Model) {
         },
         0.,
     );
-    let b = Rect::new(center.x - w / 2., center.y - 82., w, 164.);
+    let b = Rect::new(center.x - w / 2., center.y - 116., w, 232.);
     widgets::plate(&mut p.frame, b, 12., NIGHT);
     widgets::title(
         &mut p.frame,
         "LOADING",
-        center - Vec2::Y * 42.,
+        center + Vec2::Y * 12.,
         32.,
         w - 30.,
     );
-    p.frame.text(&m.title, center, true, 17., w - 30., PAPER);
     p.frame
-        .text(&m.progress, center + Vec2::Y * 36., true, 13., w - 30., ICE);
+        .text(&m.title, center + Vec2::Y * 54., true, 17., w - 30., PAPER);
+    p.frame
+        .text(&m.progress, center + Vec2::Y * 86., true, 13., w - 30., ICE);
     p.node("", &m.progress, "text", b);
 }

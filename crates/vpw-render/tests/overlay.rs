@@ -239,6 +239,27 @@ fn the_window_shows_what_was_put_in_it_and_the_picture_shows_round_it() {
 }
 
 #[test]
+fn an_unlit_dot_matrix_blocks_artwork_only_inside_its_window() {
+    let Some(mut gpu) = gpu() else { return };
+    let mut scene = scene([0.05, 0.05, 0.4, 0.2]);
+    scene.score_windows.over = true;
+    let gpu_scene = gpu.upload(&scene);
+    let display = vpw_render::dot_matrix::draw(&[0; 128 * 32], 128, 32, (512, 128));
+    gpu.set_score_window(0, &display);
+    let frame = gpu.render(&gpu_scene, &camera());
+    let off = pixel(&frame, 40, 18);
+    let artwork = pixel(&frame, 80, 18);
+    assert!(
+        off.iter().all(|c| *c < 10),
+        "off dots leaked artwork: {off:?}"
+    );
+    assert!(
+        artwork.iter().all(|c| *c > 60),
+        "missing artwork: {artwork:?}"
+    );
+}
+
+#[test]
 fn a_transparent_window_leaves_the_picture_alone() {
     let Some(mut gpu) = gpu() else { return };
     let window = [0.05, 0.05, 0.4, 0.2];

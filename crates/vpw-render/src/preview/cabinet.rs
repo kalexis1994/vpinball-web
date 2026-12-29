@@ -19,10 +19,14 @@ pub(super) fn photograph(
         Vec3::new(-0.65, -0.28, -1.62),
         Vec3::new(0.65, length + 0.1, 1.36),
     );
-    let mut view = View::fit(500, 510, Vec3::new(0.74, 1., 0.52), &extent);
+    let mut view = View::fit(500, 510, Vec3::new(0.74, 1., 0.83), &extent);
     let mut cabinet = Cabinet(&mut view);
     let front = length + 0.05;
-    cabinet.block([-0.55, -0.17, -0.62], [0.55, front, -0.005], FRAME);
+    // An open well, not a solid block. The authored side walls sit inside
+    // the rails and remain visible wherever the table provides them.
+    cabinet.block([-0.55, -0.17, -0.62], [0.55, front, -0.55], BLACK);
+    cabinet.block([-0.55, -0.17, -0.58], [0.55, 0., 0.], BLACK);
+    cabinet.block([-0.55, length, -0.62], [0.55, front, 0.], FRAME);
     cabinet.block([-0.56, -0.18, -0.65], [0.56, front + 0.004, -0.61], EDGE);
     cabinet.block(
         [-0.56, front - 0.04, 0.],
@@ -31,14 +35,27 @@ pub(super) fn photograph(
     );
     for side in [-1., 1.] {
         let x = 0.53 * side;
+        cabinet.block([x - 0.020, -0.15, -0.62], [x + 0.020, length, 0.], FRAME);
         cabinet.block([x - 0.03, -0.15, 0.], [x + 0.03, length, 0.067], STEEL);
         cabinet.block([x - 0.02, -0.15, 0.069], [x + 0.02, length, 0.075], EDGE);
-        for y in [-0.12, front - 0.022] {
+        for y in leg_positions(length) {
             cabinet.block(
-                [x - 0.032, y - 0.036, -1.57],
-                [x + 0.032, y + 0.036, -0.23],
+                [x - 0.036, y - 0.039, -1.57],
+                [x + 0.036, y + 0.039, -0.23],
                 STEEL,
             );
+            cabinet.block(
+                [x - 0.038, y + 0.039, -1.54],
+                [x - 0.026, y + 0.042, -0.235],
+                PAPER_STEEL,
+            );
+            for z in [-0.31, -0.51] {
+                cabinet.block(
+                    [x - 0.011, y + 0.039, z],
+                    [x + 0.011, y + 0.045, z + 0.022],
+                    EDGE,
+                );
+            }
             cabinet.block(
                 [x - 0.043, y - 0.044, -1.61],
                 [x + 0.043, y + 0.044, -1.56],
@@ -109,7 +126,8 @@ pub(super) fn photograph(
         }
     }
     cabinet.block([-0.64, -0.27, 0.], [0.64, 0., 1.34], FRAME);
-    cabinet.block([-0.64, -0.27, 1.34], [0.64, 0.005, 1.36], STEEL);
+    cabinet.block([-0.64, -0.27, 1.34], [0.64, 0.005, 1.36], EDGE);
+    cabinet.block([-0.64, 0.004, 1.345], [0.64, 0.011, 1.36], STEEL);
     cabinet.block([-0.62, 0., 0.04], [0.62, 0.009, 1.32], BLACK);
     if let Some(art) = art {
         let aspect = art.width() as f32 / art.height() as f32;
@@ -134,6 +152,11 @@ pub(super) fn photograph(
 }
 
 struct Cabinet<'a>(&'a mut View);
+const PAPER_STEEL: [u8; 3] = [235, 245, 255];
+
+pub(super) fn leg_positions(length: f32) -> [f32; 2] {
+    [-0.12, length + 0.028]
+}
 impl Cabinet<'_> {
     // Only the three faces visible to the fixed corner camera.
     fn block(&mut self, min: [f32; 3], max: [f32; 3], color: [u8; 3]) {

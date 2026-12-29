@@ -169,6 +169,7 @@ impl Runtime {
             ui.model.pull = 0.;
         }
         let page = ui.page();
+        self.motion.previews.retain_visible(&page.frame);
         ui.index = page.index;
         if ui.screen == Screen::Game
             || (ui.screen != Screen::Loading && ui.size != size_before && kind == "resize")

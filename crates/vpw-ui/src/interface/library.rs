@@ -215,8 +215,7 @@ pub(super) fn draw(p: &mut Page, m: &Model, index: usize) {
                 Rect::new(left, top + 6., 92., b.size.y - 12.),
             );
             p.frame
-                .images
-                .push((id.clone(), Rect::new(left, top + 6., 92., b.size.y - 12.)));
+                .image(id, Rect::new(left, top + 6., 92., b.size.y - 12.));
             left += 106.;
         }
         let available = x + w - left - if row.action.is_empty() { 14. } else { 112. };

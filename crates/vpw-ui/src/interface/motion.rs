@@ -2,7 +2,8 @@
 use super::{Page, Runtime, Screen};
 use crate::{
     Finish, Frame, Rect,
-    theme::{ICE, PAPER, SPECTRUM},
+    theme::{ICE, PAPER},
+    widgets,
 };
 use std::ops::Range;
 use vpw_math::Vec2;
@@ -27,7 +28,8 @@ impl Page {
 
 #[derive(Default)]
 pub(super) struct Motion {
-    disabled: bool,
+    pub(super) disabled: bool,
+    pub(super) previews: super::previews::Previews,
     clip: Option<Clip>,
     start_ms: Option<f64>,
     next_ms: f64,
@@ -51,37 +53,41 @@ impl Motion {
     }
 
     fn sample<'a>(&'a mut self, page: &'a Page, screen: Screen, now_ms: f64) -> &'a Frame {
-        let Some(clip) = self.clip else {
-            return &page.frame;
-        };
         let elapsed = (now_ms - *self.start_ms.get_or_insert(now_ms)).max(0.) as f32;
-        if matches!(clip, Clip::Loading) {
-            self.next_ms = now_ms + 85.;
-        }
-        let duration = match clip {
-            Clip::Focus(_) => 250.,
-            Clip::Page(_) => 220.,
-            Clip::Loading => f32::INFINITY,
+        let duration = match self.clip {
+            Some(Clip::Focus(_)) => 250.,
+            Some(Clip::Page(_)) => 220.,
+            Some(Clip::Loading) => f32::INFINITY,
             _ if screen == Screen::Home && page.frame.images.is_empty() => 620.,
             _ => 300.,
         };
         if elapsed >= duration {
             self.clip = None;
+        }
+        if self.clip.is_none() && !self.previews.active() {
             return &page.frame;
         }
+        self.next_ms = if matches!(self.clip, None | Some(Clip::Loading)) {
+            now_ms + 1000. / 30.
+        } else {
+            now_ms
+        };
         let base = &page.frame;
         let frame = self.scratch.get_or_insert_with(|| Frame::new(base.size));
         frame.size = base.size;
         frame.scene = base.scene;
         frame.quads.clone_from(&base.quads);
         frame.images.clone_from(&base.images);
-        frame.image_opacity = 1.;
         frame.cabinet_progress = 1.;
-        match clip {
-            Clip::Focus(bounds) => trace(frame, bounds, elapsed / duration),
-            Clip::Loading => chase(frame, elapsed),
-            _ => reveal(frame, page, screen, clip, elapsed),
+        match self.clip {
+            Some(Clip::Focus(bounds)) => trace(frame, bounds, elapsed / duration),
+            Some(Clip::Loading) => {
+                widgets::spinner(frame, frame.size * 0.5 - Vec2::Y * 59., 84., elapsed, 1.)
+            }
+            Some(clip) => reveal(frame, page, screen, clip, elapsed),
+            None => {}
         }
+        self.previews.draw(frame, now_ms);
         frame
     }
 }
@@ -91,11 +97,12 @@ impl Runtime {
         self.motion.disabled = !enabled;
         if !enabled {
             self.motion.play(None);
+            self.motion.previews = Default::default();
             self.dirty = true;
         }
     }
     pub fn animating(&self) -> bool {
-        self.motion.clip.is_some()
+        self.motion.clip.is_some() || self.motion.previews.active()
     }
     pub fn needs_frame(&self, now_ms: f64) -> bool {
         self.dirty || self.rebuild || self.animating() && now_ms >= self.motion.next_ms
@@ -115,7 +122,9 @@ fn ease(t: f32) -> f32 {
 fn reveal(frame: &mut Frame, page: &Page, screen: Screen, clip: Clip, elapsed: f32) {
     let entered = ease(elapsed / 175.);
     let opacity = 0.3 + 0.7 * entered;
-    frame.image_opacity = opacity;
+    for image in &mut frame.images {
+        image.opacity = opacity;
+    }
     let shift = match clip {
         Clip::Page(direction) => Vec2::X * direction * 15.,
         Clip::Return => Vec2::Y * -10.,
@@ -139,8 +148,8 @@ fn reveal(frame: &mut Frame, page: &Page, screen: Screen, clip: Clip, elapsed: f
         }
     }
     if page.groups.is_empty() {
-        for (_, rect) in &mut frame.images {
-            rect.origin += offset;
+        for image in &mut frame.images {
+            image.bounds.origin += offset;
         }
     }
     for (index, group) in page.groups.iter().enumerate() {
@@ -149,8 +158,8 @@ fn reveal(frame: &mut Frame, page: &Page, screen: Screen, clip: Clip, elapsed: f
         for q in &mut frame.quads[group.quads.clone()] {
             q.bounds.origin += delta;
         }
-        for (_, rect) in &mut frame.images[group.images.clone()] {
-            rect.origin += delta;
+        for image in &mut frame.images[group.images.clone()] {
+            image.bounds.origin += delta;
         }
     }
     if screen == Screen::Home && elapsed > 130. {
@@ -185,22 +194,5 @@ fn trace(frame: &mut Frame, b: Rect, t: f32) {
             0.,
             ICE,
         );
-    }
-}
-
-fn chase(frame: &mut Frame, elapsed: f32) {
-    let center = frame.size * 0.5 + Vec2::Y * 65.;
-    let step = (elapsed / 85.) as usize;
-    for i in 0..12 {
-        let distance = (step + 12 - i) % 12;
-        let mut ink = SPECTRUM[i / 2];
-        ink[3] = 255u8.saturating_sub((distance * 35).min(255) as u8).max(44);
-        frame
-            .fill(
-                Rect::new(center.x + (i as f32 - 6.) * 13., center.y, 9., 5.),
-                0.,
-                ink,
-            )
-            .slant = 0.34;
     }
 }
