@@ -99,6 +99,11 @@ pub(super) fn play(
     // PinMAME's spike1_lptest uses four coins, 600 ms apart, and starts
     // four seconds after the first one. The cabinet script delays each pulse.
     let spike1 = set.as_deref().is_some_and(vpw_spike1::is_spike_set);
+    let trough_coil_mask = match set.as_deref() {
+        Some("primus_103" | "primus_104") => 1 << 5,
+        Some("gbust_117h") => 1,
+        _ => 0,
+    };
     let start_delay = if spike1 { 4000 } else { 1800 };
     let mut start_at = coin + start_delay;
     let mut last_coils = 0u32;
@@ -274,7 +279,7 @@ pub(super) fn play(
         let coils = game.machine().solenoids_active();
         if t >= start_at {
             let mut rising = coils & !last_coils;
-            if spike1 && rising & 1 != 0 {
+            if rising & trough_coil_mask != 0 {
                 trough_pulses.push(ticks);
             }
             if let Some(serve) = &mut serve {

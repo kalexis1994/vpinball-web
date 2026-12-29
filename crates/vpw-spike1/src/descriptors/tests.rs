@@ -1,4 +1,5 @@
 use super::*;
+use crate::clock::Clock;
 use crate::find;
 
 fn fixture() -> (Descriptors, AddressSpace<'static>) {
@@ -11,6 +12,59 @@ fn fixture() -> (Descriptors, AddressSpace<'static>) {
 fn open(fds: &mut Descriptors, mem: &mut AddressSpace, name: &str, flags: u32) -> u32 {
     mem.write(0x1000, format!("{name}\0").as_bytes());
     fds.path_call(5, [0x1000, flags, 0, 0, 0, 0], mem).unwrap() as u32
+}
+
+#[test]
+fn vectored_pipe_io_returns_partial_progress_before_blocking() {
+    let (mut fds, mut mem) = fixture();
+    let clock = Clock::new();
+    fds.call(42, [0x1000, 0, 0, 0, 0, 0], &mut mem).unwrap();
+    let reader = mem.r32(0x1000);
+    let writer = mem.r32(0x1004);
+    mem.write(0x4000, b"abcd");
+    for i in 0..2 {
+        mem.w32(0x2000 + i * 8, 0x4000 + i * 2);
+        mem.w32(0x2004 + i * 8, 2);
+    }
+    let write = [writer, 0x2000, 2, 0, 0, 0];
+    assert_eq!(
+        fds.transfer_vectors(146, write, &mut mem, &clock)
+            .unwrap()
+            .ok(),
+        Some(4)
+    );
+    mem.w32(0x2000, 0x5000);
+    mem.w32(0x2004, 4);
+    let read = [reader, 0x2000, 2, 0, 0, 0];
+    assert_eq!(
+        fds.transfer_vectors(145, read, &mut mem, &clock)
+            .unwrap()
+            .ok(),
+        Some(4)
+    );
+    assert_eq!(mem.r32(0x5000), u32::from_le_bytes(*b"abcd"));
+    assert!(matches!(
+        fds.transfer_vectors(145, read, &mut mem, &clock),
+        Some(Err(_))
+    ));
+}
+
+#[test]
+fn random_device_is_not_a_terminal_and_follows_the_guest_clock() {
+    let (mut fds, mut mem) = fixture();
+    let mut clock = Clock::new();
+    clock.cycles = 1;
+    for path in ["/dev/urandom", "/dev/random"] {
+        let fd = open(&mut fds, &mut mem, path, 0);
+        assert_eq!(fds.ioctl(fd, 0x5401, 0, &mut mem), Some(-25));
+        let args = [fd, 0x2000, 4, 0, 0, 0];
+        assert_eq!(
+            fds.transfer(3, args, &mut mem, &clock).unwrap().ok(),
+            Some(4)
+        );
+        assert_eq!(mem.r8(0x2000), 0xb1);
+        assert_eq!(mem.r8(0x2001), 0xd8 ^ 151);
+    }
 }
 
 #[test]
@@ -117,7 +171,7 @@ fn i2c_eeprom_wraps_and_potentiometers_scale_stereo_independently() {
     mem.w16(buf, 1234);
     mem.w16(buf + 2, (-4000i16) as u16);
     assert_eq!(
-        fds.transfer(4, [audio, buf, 4, 0, 0, 0], &mut mem, 0)
+        fds.transfer(4, [audio, buf, 4, 0, 0, 0], &mut mem, &Clock::new())
             .unwrap()
             .ok(),
         Some(4)
@@ -134,10 +188,15 @@ fn display_combines_four_msb_first_planes_and_enforces_frame_period() {
     mem.w8(0x2200, 0x40);
     mem.w8(0x2400, 0x20);
     mem.w8(0x2600, 0x81);
-    assert_eq!(fds.transfer(4, args, &mut mem, 0).unwrap().ok(), Some(2048));
+    let mut clock = Clock::new();
+    assert_eq!(
+        fds.transfer(4, args, &mut mem, &clock).unwrap().ok(),
+        Some(2048)
+    );
+    clock.cycles = 1;
     assert_eq!(&fds.display.pixels[..8], &[9, 2, 4, 0, 0, 0, 0, 8]);
     assert!(matches!(
-        fds.transfer(4, args, &mut mem, 1),
+        fds.transfer(4, args, &mut mem, &clock),
         Some(Err(Wait(15_750_000)))
     ));
     assert_eq!(fds.display.frames, 1);

@@ -160,8 +160,18 @@ impl Process<'_> {
                     break;
                 }
             }
-            if self.use_fast_arm && !self.current.cpu.thumb_mode() {
-                let budget = u64::from(self.remaining).min(end - self.clock.cycles) as u32;
+            if !self.current.cpu.thumb_mode()
+                && (self.use_fast_arm
+                    || self
+                        .memory
+                        .resident_word(self.pc())
+                        .is_some_and(arm::is_signed_multiply))
+            {
+                let budget = if self.use_fast_arm {
+                    u64::from(self.remaining).min(end - self.clock.cycles) as u32
+                } else {
+                    1
+                };
                 let burst = arm::run(&mut self.current.cpu, &mut self.memory, budget);
                 self.remaining -= burst.executed;
                 self.instructions += u64::from(burst.executed);

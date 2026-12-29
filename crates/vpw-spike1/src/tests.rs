@@ -155,6 +155,22 @@ fn update_roundtrip_checks_boundaries_and_payload() {
 }
 
 #[test]
+fn update_uses_the_trailer_offset_to_skip_the_installer() {
+    let mut data = b"SPKS not a game".to_vec();
+    let offset = data.len() as u32;
+    data.extend(update_file());
+    let trailer = data.len() - 4;
+    data[trailer..].copy_from_slice(&offset.to_le_bytes());
+    let mut dest = Cursor::new(Vec::new());
+    update::write_rom(SAMPLE, Cursor::new(&data), &mut dest).unwrap();
+    Firmware::open(SAMPLE, dest).unwrap().verify_all().unwrap();
+    for invalid in [0, offset + 1, u32::MAX] {
+        data[trailer..].copy_from_slice(&invalid.to_le_bytes());
+        assert!(update::write_rom(SAMPLE, Cursor::new(&data), Cursor::new(Vec::new())).is_err());
+    }
+}
+
+#[test]
 fn registry_distinguishes_different_revisions_and_board_families() {
     assert_eq!(find("GbUsT_117H").unwrap().folder, "ghostbusters_le");
     assert!(find("gbust_117").is_none());

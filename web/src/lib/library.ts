@@ -6,7 +6,7 @@
 // touching the files.
 
 import type { ParsedTable, TableEntry } from './types';
-import { playableRom } from './romCompatibility';
+import { hasCompatibleSet, playableRom } from './romCompatibility';
 import ParseWorker from './parse.worker?worker';
 import type { ParseRequest, ParseResponse } from './parse.worker';
 
@@ -105,7 +105,7 @@ export async function loadLibrary(): Promise<TableEntry[]> {
     const entries = await transact([STORE_TABLES], 'readonly', (tx) =>
       promisify(tx.objectStore(STORE_TABLES).getAll() as IDBRequest<TableEntry[]>),
     );
-    if (entries.some((entry) => entry.rom.name?.toLowerCase() === 'tom_14hb')) {
+    if (entries.some((entry) => hasCompatibleSet(entry.rom))) {
       const available = new Set(await listRoms());
       for (const entry of entries) entry.rom = playableRom(entry.rom, available);
     }

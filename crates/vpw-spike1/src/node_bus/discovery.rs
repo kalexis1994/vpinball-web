@@ -1,5 +1,5 @@
 //! Discover the board layout and firmware records through the guest's ELF32 symbols.
-//! The supported SPIKE 1 SDKs use the original 28-byte link offset (up to 0.52).
+//! The runtime image list layout depends on the SDK used to build the game.
 use super::NodeBus;
 use crate::{Game, memory::AddressSpace};
 use arm32_cpu::Memory;
@@ -62,6 +62,7 @@ pub(super) struct Images {
     base: u32,
     stride: u32,
     kind_offset: u32,
+    next_offset: u32,
     head: u32,
     parts: Vec<u32>,
 }
@@ -89,27 +90,47 @@ impl Images {
         }
         let mut record = mem.r32(self.head);
         for _ in 0..64 {
-            if !mem.accessible(record, 32) {
+            if record == 0 || !mem.accessible(record, self.next_offset + 4) {
                 break;
             }
             if mem.r32(record) == kind {
                 let key = mem.r32(record + 4).checked_sub(1)?;
-                let address = mem
-                    .r32(record + 12)
-                    .checked_add(mem.r32(record + 16))?
-                    .checked_add(9)?;
-                if !mem.accessible(address, 3) {
-                    return None;
-                }
-                return Some(Image {
-                    version: std::array::from_fn(|i| mem.r8(address + i as u32)),
-                    part: *self.parts.get(key as usize)?,
-                    checksum: mem.r16(record + 24),
-                });
+                return Some(self.image(mem, record, *self.parts.get(key as usize)?));
             }
-            record = mem.r32(record + 28);
+            record = mem.r32(record + self.next_offset);
         }
         None
+    }
+
+    fn image(&self, mem: &mut AddressSpace, record: u32, part: u32) -> Image {
+        let mut image = Image {
+            part,
+            ..Image::default()
+        };
+        let (content, offset) = if self.next_offset == 56 {
+            if mem.r32(record + 40) != 1 {
+                return image;
+            }
+            if mem.r32(record + 32) != 0 {
+                image.version = std::array::from_fn(|i| mem.r8(record + 16 + 2 * i as u32));
+                return image;
+            }
+            let offset = mem.r32(record + 44);
+            if mem.r32(record + 48).saturating_sub(offset) < 12 {
+                return image;
+            }
+            (mem.r32(record + 28), offset)
+        } else {
+            image.checksum = mem.r16(record + 24);
+            (mem.r32(record + 12), mem.r32(record + 16))
+        };
+        if content != 0
+            && let Some(address) = content.checked_add(offset).and_then(|n| n.checked_add(9))
+            && mem.accessible(address, 3)
+        {
+            image.version = std::array::from_fn(|i| mem.r8(address + i as u32));
+        }
+        image
     }
 }
 
@@ -143,7 +164,8 @@ impl NodeBus {
     pub(crate) fn discover(&mut self, game: Game, elf: &[u8], mem: &mut AddressSpace) {
         let symbols = symbols(elf);
         let address = |name: &str| symbols.get(name).map_or(0, |s| s.0);
-        self.packed_leds = address("_Z23NODEBUS_SetLEDMultiple2hhPhS_S_") != 0;
+        self.packed_leds = address("_Z23NODEBUS_SetLEDMultiple2hhPhS_S_") != 0
+            || address("_Z23NODEBUS_SetLEDMultiple2hhhPhS_S_") != 0;
         // PinMAME's SPIKE1_ENCODER_MOTOR entry for the Slimer mechanism.
         if game.folder == "ghostbusters_le" {
             self.limits.insert((8, 0), [-6.0, 96.0]);
@@ -172,6 +194,19 @@ impl NodeBus {
         layout.parts = chips.into_iter().map(part).collect();
         layout.head = address("node_board_runtime_hex_image_list_head");
         layout.kind_offset = 88;
+        // As in PinMAME's node_image_for, inspect the list traversal's
+        // LDR r3, [r3, #next]. The initial load at offset zero reads the head.
+        layout.next_offset = 28;
+        let lookup = address("_Z50node_board_runtime_hex_image_manager_get_image_pdijj");
+        if lookup != 0 && mem.accessible(lookup, 64) {
+            for pc in (lookup..lookup + 64).step_by(4) {
+                let op = mem.r32(pc);
+                if op >> 12 == 0xe5933 && matches!(op & 4095, 28 | 56) {
+                    layout.next_offset = op & 4095;
+                    break;
+                }
+            }
+        }
         // The SDK emits the block base in an ARM literal pool and the stride
         // as an immediate. Both differ between builds of the same program.
         let function = address("_Z33sys_node_board_get_next_block_ptrh");
@@ -225,15 +260,16 @@ impl NodeBus {
         let dedicated = rows(mem, address("switch_dedicated_table"), 18);
         let mut trough = Vec::new();
         let devices = rows(mem, address("node_board_device_table"), 24);
-        self.wiring = super::Wiring::load(mem, &symbols, &devices, &addresses);
-        for row in devices {
+        let devices = super::devices::decode(mem, &symbols, &devices, &addresses);
+        self.wiring = super::Wiring::load(mem, &symbols, &devices);
+        for super::devices::Device {
+            row,
+            node,
+            position,
+            kind,
+        } in devices
+        {
             let number = mem.r16(row + 8);
-            let node = addresses
-                .get(mem.r16(row + 16) as usize)
-                .copied()
-                .unwrap_or(0);
-            let position = mem.r16(row + 22);
-            let kind = mem.r16(row + 18);
             if !matches!(kind, 4 | 7) || position >= 96 {
                 continue;
             }

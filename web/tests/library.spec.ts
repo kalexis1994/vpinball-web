@@ -1,4 +1,16 @@
 import { expect, test } from '@playwright/test';
+import { playableRom } from '../src/lib/romCompatibility';
+
+test('Primus uses the compatible parent only when the requested firmware is absent', () => {
+  const rom = { status: 'required' as const, name: 'primus_103', zip: 'primus_103.zip', alternates: [] };
+  const available = new Set(['primus_104']);
+  expect(playableRom(rom, available)).toMatchObject({
+    name: 'primus_104', zip: 'primus_104.zip', alternates: ['primus_103'],
+  });
+  expect(playableRom({ ...rom, embedded: true }, available).name).toBe('primus_103');
+  available.add('primus_103');
+  expect(playableRom(rom, available)).toBe(rom);
+});
 
 test('a failed WASM download rejects all imports and the next import reaches the parser', async ({ page, context }) => {
   await page.goto('/');

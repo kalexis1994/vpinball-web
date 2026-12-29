@@ -4,7 +4,8 @@ The Rust controller runs the ARM Linux program, schedules guest threads and
 connects the Node Bus to playfield switches, solenoids, lamps and motors.
 It also delivers DMD frames and stereo DAC samples to the player.
 Ghostbusters LE 1.17.0 has completed three-ball games on VPW 1.0 and
-CakeLancelot 1.3 in the native Rust simulator. Primus remains untested.
+CakeLancelot 1.3 in the native Rust simulator. Primus MW Mod 1.4 (SPIKE 1)
+has completed a three-ball game in Chrome with firmware 1.04.0.
 
 The reference is [PinMAME a979b50](https://github.com/vpinball/pinmame/tree/a979b50/src/spike1)
 and its [driver](https://github.com/vpinball/pinmame/blob/a979b50/src/wpc/spike1.c).
@@ -14,10 +15,11 @@ The ARM interpreter is isolated from the existing ARM7 sound board.
 ## Local firmware
 
 Use a complete standalone set. The current manifests cover Ghostbusters LE
-1.17.0 (`gbust_117h`) and Primus 1.03.0 (`primus_103`). Ghostbusters Pro uses
+1.17.0 (`gbust_117h`) and Primus 1.03.0 and 1.04.0 (`primus_103` and
+`primus_104`). Ghostbusters Pro uses
 a different program. Keep the VPX table, optional Nixie layout and firmware
 distinct. The firmware importer accepts plain, uncompressed SPKS entries and
-does not execute the system installer.
+uses the SEND trailer to skip any installer before the SPKS data.
 
 Run from the workspace root with your own files. The output ZIP must not exist.
 
@@ -25,6 +27,32 @@ Run from the workspace root with your own files. The output ZIP must not exist.
 cargo run -p vpw-spike1 --example spike1_import -- Ghostbusters_le-1_17_0.spk gbust_117h.zip
 cargo run -p vpw-spike1 --example spike1_probe -- gbust_117h.zip --verify
 ```
+
+### Primus MW Mod 1.4
+
+The SPIKE 1 release requests `primus_103`. The player prefers that exact
+set and accepts `primus_104` when 1.03 is absent. Both revisions share
+the same playfield wiring. Keep the original script and ZIP name intact.
+Import the extracted VPX and the generated ZIP together in Settings → Content.
+
+```powershell
+cargo run -p vpw-spike1 --example spike1_import -- primus-1_04_0.spk primus_104.zip
+$env:VPW_PRIMUS_104 = (Resolve-Path primus_104.zip).Path
+cargo test -p vpw-spike1 --test primus -- --ignored
+$env:VPW_PRIMUS_TABLE = (Resolve-Path 'Primus (Stern 2018) 1.4 MW Mod.vpx').Path
+$env:VPW_BROWSER_CHANNEL = 'chrome'
+$env:VPW_FULL_GAME = '1'
+npm --prefix web test -- spike1-performance -g primus
+```
+
+The board test checks the trough opto, credit reel, serve coil, first ball
+lamp, node firmware versions and audio. The browser test also checks physical
+ball travel. Full-game mode follows the script's reel values and Game Over
+lamps, waits 25 seconds for the attract sequence and checks that the next
+game serves a ball. The native simulator's RAM-based game state monitor
+has no Primus map.
+
+### Boot diagnostics
 
 The probe checks file names, sizes and directory CRCs before loading the
 program. Use `--verify` to stream every file through its CRC check and

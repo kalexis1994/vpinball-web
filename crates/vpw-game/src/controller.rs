@@ -1594,12 +1594,22 @@ impl Controller {
         if set.is_empty() {
             return Err(VbError::new(5, "the game name was never set"));
         }
-        if let Some(game) = vpw_spike1::find(&set)
-            && let Some(archive) = self.roms.open_archive(game.set)
-        {
-            return self.report_start(game.set, self.machine.load_spike1(game, archive));
+        // Primus 1.04 keeps 1.03's switch, driver and lamp numbering. Only
+        // fall back when the exact set is absent, never on validation failure.
+        let fallback = set.eq_ignore_ascii_case("primus_103").then_some("primus_104");
+        let mut resolved = None;
+        for candidate in std::iter::once(set.as_str()).chain(fallback) {
+            if let Some(game) = vpw_spike1::find(candidate)
+                && let Some(archive) = self.roms.open_archive(game.set)
+            {
+                return self.report_start(game.set, self.machine.load_spike1(game, archive));
+            }
+            resolved = resolve_table_rom(&*self.roms, candidate);
+            if resolved.is_some() {
+                break;
+            }
         }
-        let Some((set, zip)) = resolve_table_rom(&*self.roms, &set) else {
+        let Some((set, zip)) = resolved else {
             let why = format!("no ROM available for '{set}'");
             log::warn!("{why}");
             *self.failure.borrow_mut() = Some(why.clone());
@@ -2245,7 +2255,7 @@ mod tests {
     #[test]
     fn spike_archives_cannot_fall_back_to_expanding_every_member() {
         let machine = Machine::new();
-        for set in ["GBUST_117H", "primus_103", "gbust_113h"] {
+        for set in ["GBUST_117H", "primus_103", "primus_104", "gbust_113h"] {
             let reason = machine.load(set, b"not a ZIP", None).unwrap_err();
             assert!(reason.contains("SPIKE 1"), "{reason}");
             assert!(!machine.is_running());

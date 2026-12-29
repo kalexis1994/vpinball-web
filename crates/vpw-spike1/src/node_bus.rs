@@ -1,5 +1,6 @@
 //! SPIKE 1 node bus. The two UART paths lead to the same half-duplex line.
 mod coils;
+mod devices;
 mod discovery;
 mod insert;
 mod lights;
@@ -224,8 +225,9 @@ impl NodeBus {
                 self.board(node).lights.mask(data);
                 return vec![];
             }
-            0x80..=0xc0 if cmd != 0xc0 || !self.packed_leds => {
-                let packed = self.packed_leds;
+            0x80..=0xc0 => {
+                // SDK 0.65 mixes packed updates with extended runs (0xc0).
+                let packed = self.packed_leds && cmd != 0xc0;
                 let lights = &mut self.board(node).lights;
                 let ok = if packed {
                     lights.packed(cmd, data, now)

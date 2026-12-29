@@ -10,6 +10,42 @@ fn frame(node: u8, command: u8, payload: &[u8], reply_length: u8) -> Vec<u8> {
 }
 
 #[test]
+fn packed_lamp_updates_and_extended_channel_runs_can_share_one_bus() {
+    let mut bus = NodeBus {
+        packed_leds: true,
+        ..Default::default()
+    };
+    let mut memory = AddressSpace::new(0x9000);
+    bus.write(&mut memory, &frame(2, 0x85, &[12], 0), 0, 10);
+    bus.write(&mut memory, &frame(2, 0xc0, &[65, 0, 0, 123], 0), 1000, 10);
+    assert_eq!(bus.light(2, 12, 2000), 255);
+    assert_eq!(bus.light(2, 65, 2000), 123);
+    assert_eq!(bus.stats.rejected, 0);
+}
+
+#[test]
+fn both_sdk_layouts_resolve_the_input_used_by_the_compiled_switch_map() {
+    let mut memory = AddressSpace::new(0x9000);
+    let symbols = BTreeMap::from([
+        ("g_node_data", (0x1000, 8)),
+        ("g_smap_cab", (0x2000, 0x54 + 8 * 64)),
+    ]);
+    memory.w32(0x1000, 2);
+    memory.w32(0x1004, 0x2000);
+    memory.w32(0x2000 + 21 * 8, 0x11);
+    memory.w32(0x2004 + 21 * 8, 2);
+    memory.w16(0x3008, 146);
+    for (a, b, c) in [(7, 1, 22), (22, 7, 1)] {
+        memory.w16(0x3012, a);
+        memory.w16(0x3014, b);
+        memory.w16(0x3016, c);
+        let devices = devices::decode(&mut memory, &symbols, &[0x3000], &[2]);
+        let input = devices[0];
+        assert_eq!((input.kind, input.node, input.position), (7, 2, 21));
+    }
+}
+
+#[test]
 fn serializes_replies_and_flushes_only_delivered_bytes() {
     let mut bus = NodeBus {
         bridge_version: [0, 52, 0],

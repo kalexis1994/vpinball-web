@@ -3,18 +3,19 @@ import { test, expect } from '@playwright/test';
 import { resolve } from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
-const rom = process.env.VPW_GBUST_117H;
+const ghostbustersRom = process.env.VPW_GBUST_117H;
 const fixedResolution = process.env.VPW_FIXED_RESOLUTION === '1';
 const tables = [
-  ['vpw', process.env.VPW_GHOSTBUSTERS_VPW],
-  ['mod', process.env.VPW_GHOSTBUSTERS_MOD],
+  ['vpw', process.env.VPW_GHOSTBUSTERS_VPW, ghostbustersRom, 'gbust_117h', 1],
+  ['mod', process.env.VPW_GHOSTBUSTERS_MOD, ghostbustersRom, 'gbust_117h', 1],
+  ['primus', process.env.VPW_PRIMUS_TABLE, process.env.VPW_PRIMUS_104, 'primus_104', 6],
 ] as const;
 const output = resolve('../target/spike1-test', process.env.VPW_BROWSER_RUN ?? 'browser');
 test.use({ viewport: { width: 1280, height: 720 }, launchOptions: { args: ['--enable-gpu'] } });
 
-for (const [name, table] of tables) {
+for (const [name, table, rom, expectedSet, troughCoil] of tables) {
   test('SPIKE 1 browser performance ' + name, async ({page, browser}) => {
-    test.skip(!rom || !table, 'Set the local Ghostbusters table and ROM paths.');
+    test.skip(!rom || !table, 'Set the local SPIKE 1 table and ROM paths.');
     test.setTimeout(300_000);
     mkdirSync(output, { recursive: true });
     const errors: string[] = [];
@@ -30,7 +31,7 @@ for (const [name, table] of tables) {
       }
       if (/\[player\]|GPU adapter|WebGPU|WebGL|panicked|failed|rom '|error:/i.test(text))
         console.log(text.slice(0, 250));
-      if (/unreachable|panicked|device lost|out of memory|validation error|could not stream EXR|texture would not decode/i.test(text) && errors.length < 5)
+      if (/unreachable|panicked|device lost|out of memory|validation error|could not stream EXR|texture would not decode|VBScript error|Init failed|SPIKE 1 .* stopped/i.test(text) && errors.length < 5)
         errors.push(text.slice(0, 250));
     });
     await page.goto('/');
@@ -47,14 +48,17 @@ for (const [name, table] of tables) {
     const launch = Date.now();
     console.log('Imported in', launch-start, 'ms');
     await play.click();
-    const read = () => page.evaluate(async () => {
+    const read = () => page.evaluate(async checkReels => {
       const player = await import('/src/lib/player.ts');
       const loop = await player.loopStats();
       if (!loop?.romRunning) return null;
       const host = await (await import('/src/lib/host.ts')).getHost();
       const dump = JSON.parse(await host.call('telemetryDump', [0.25, 'benchmark']));
-      return { wallMs: performance.now(), simMs: dump.tableTimeMs, host: host.kind, ...loop };
-    });
+      const reels = checkReels ? await Promise.all(
+        ['ShownCredits', 'ShownBall', 'ShownScore', 'ShownGameOver'].map(key => host.call<number>('scriptNumber', [key])),
+      ) : undefined;
+      return { wallMs: performance.now(), simMs: dump.tableTimeMs, host: host.kind, reels, ...loop };
+    }, name === 'primus');
     await expect.poll(read, { timeout: 100_000 }).toBeTruthy();
     const loadMs = Date.now() - launch;
     await page.evaluate(async fixed => {
@@ -115,14 +119,64 @@ for (const [name, table] of tables) {
       expect(duringPlay.every(sample => sample.sceneWidth === 1280 && sample.sceneHeight === 720)).toBe(true);
     }
     expect(last.boardMsTotal).toBeGreaterThan(first.boardMsTotal);
-    expect(last.romName.toLowerCase()).toBe('gbust_117h');
+    expect(last.romName.toLowerCase()).toBe(expectedSet);
     expect(last.soundRate).toBeGreaterThan(0);
     expect(errors).toEqual([]);
     const serve = telemetry.events.find((event: {kind: string; n: number; on: boolean; t: number}) =>
-      event.kind === 'solenoid' && event.n === 1 && event.on && event.t >= 14000);
+      event.kind === 'solenoid' && event.n === troughCoil && event.on && event.t >= 14000);
     expect(serve, 'ROM requested a trough eject').toBeDefined();
     expect(telemetry.samples.balls.some((balls: number[][], index: number) =>
       telemetry.samples.t[index] > serve.t &&
       balls.some(([, y, , vx, vy]) => y < 1000 && Math.hypot(vx, vy) > 3))).toBe(true);
+    if (name !== 'primus') return;
+    expect(samples.some(s => s.reels && s.reels[0] > 0)).toBe(true);
+    expect(samples.some(s => s.simMs > serve.t && s.reels?.[1] === 1)).toBe(true);
+    if (process.env.VPW_FULL_GAME !== '1') return;
+
+    // The backbox lamps are driven by the board. Wait for Game Over after
+    // actual ball changes, rather than assuming the factory ball count.
+    const history = samples.filter(s => s.simMs > serve.t).map(s => ({ ms: s.simMs, reels: s.reels! }));
+    const balls = new Set(history.map(s => s.reels[1]).filter(n => n > 0));
+    for (let turn = 0; turn < 110 && !errors.length; turn++) {
+      const frame = await read();
+      if (!frame?.reels) throw new Error('Lost the SPIKE 1 board or backbox');
+      const [, ball, score, gameOver] = frame.reels;
+      history.push({ ms: frame.simMs, reels: frame.reels });
+      writeFileSync(resolve(output, name + '-game.json'), JSON.stringify(history));
+      if (ball > 0 && !balls.has(ball)) {
+        balls.add(ball);
+        console.log('Ball', ball, 'score', score);
+      }
+      if (balls.size >= 3 && gameOver === 1) break;
+      await page.keyboard.press('Space', { delay: 850 });
+      await page.waitForTimeout(750);
+    }
+    await page.screenshot({ path: resolve(output, name + '-end.png') });
+    expect(errors).toEqual([]);
+    expect([...balls].slice(0, 3)).toEqual([1, 2, 3]);
+    expect(history.some(s => s.reels[2] > 0)).toBe(true);
+    expect(history.at(-1)?.reels[3]).toBe(1);
+    // Let the attract sequence render again before asking for another game.
+    // Starting immediately skips the logo animation and its decompression.
+    const idleUntil = history.at(-1)!.ms + 25000;
+    await waitForTime(idleUntil);
+    for (let coin = 0; coin < 4; coin++) {
+      await page.keyboard.press('5', { delay: 140 });
+      await page.waitForTimeout(460);
+    }
+    await waitForTime(idleUntil + 4000);
+    await page.keyboard.press('1', { delay: 350 });
+    await waitForTime(idleUntil + 7500);
+    const restart = samples.at(-1)!;
+    expect(restart.reels?.[1]).toBe(1);
+    expect(restart.reels?.[3]).toBe(0);
+    const restartEvents = await page.evaluate(async () => {
+      const host = await (await import('/src/lib/host.ts')).getHost();
+      return JSON.parse(await host.call('telemetryDump', [6, 'restart'])).events;
+    });
+    expect(restartEvents.some((event: {kind: string; n: number; on: boolean}) =>
+      event.kind === 'solenoid' && event.n === troughCoil && event.on)).toBe(true);
+    expect(errors).toEqual([]);
+    await page.screenshot({ path: resolve(output, name + '-restart.png') });
   });
 }

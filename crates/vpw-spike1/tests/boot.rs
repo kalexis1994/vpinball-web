@@ -31,6 +31,25 @@ fn load(bytes: &[u8]) -> Process<'static> {
 }
 
 #[test]
+fn signed_halfword_product_includes_the_image_header_before_allocating() {
+    let bytes = program(
+        &[
+            0xe3a0_0080, // width = 128
+            0xe3a0_2020, // height = 32
+            0xe3a0_300d, // header = 13
+            0xe100_3280, // smlabb r0, r0, r2, r3
+            0xef90_00f8, // exit_group
+        ],
+        false,
+    );
+    for fast in [true, false] {
+        let mut guest = load(&bytes);
+        guest.set_fast_arm(fast);
+        assert_eq!(guest.run(5), Stop::Exit(128 * 32 + 13));
+    }
+}
+
+#[test]
 fn clone_sets_child_tls_and_exit_wakes_parent_waiting_on_tid() {
     let mut guest = load(&program(
         &[

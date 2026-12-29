@@ -1,5 +1,5 @@
 //! Translate SDK device indices to the switch, driver and light references
-//! used by table scripts. Layouts match the 0.28 and 0.52 node SDKs.
+//! used by table scripts.
 use super::discovery::rows;
 use crate::{Process, memory::AddressSpace};
 use arm32_cpu::Memory;
@@ -23,18 +23,17 @@ impl Wiring {
     pub fn load(
         mem: &mut AddressSpace,
         symbols: &BTreeMap<&str, (u32, u32)>,
-        devices: &[u32],
-        addresses: &[u8],
+        devices: &[super::devices::Device],
     ) -> Self {
         let mut map = Self::default();
         let symbol = |name: &str| symbols.get(name).copied().unwrap_or_default();
-        let pin = |mem: &mut AddressSpace, index: u16, kind: u16| -> Option<Pin> {
+        let pin = |index: u16, kind: u16| -> Option<Pin> {
             let &device = devices.get(index as usize)?;
-            if mem.r16(device + 18) != kind {
+            if device.kind != kind {
                 return None;
             }
-            let node = *addresses.get(mem.r16(device + 16) as usize)?;
-            let index = mem.r16(device + 22);
+            let node = device.node;
+            let index = device.position;
             let limit = match kind {
                 2 => 16,
                 4 => 96,
@@ -57,7 +56,7 @@ impl Wiring {
                         1 => (mem.r16(end - 24), mem.r16(end - 4)),
                         _ => (mem.r16(end - 22), mem.r16(end - 24)),
                     };
-                    if let Some(input) = pin(mem, index, 7) {
+                    if let Some(input) = pin(index, 7) {
                         let offset = if input.node == 0 { 100 } else { 0 };
                         if let Some(id) = number.checked_add(offset) {
                             map.switches.insert(id, input);
@@ -75,7 +74,7 @@ impl Wiring {
         {
             let index = mem.r16(row + 14);
             if mem.r16(row + 16) & 8 == 0
-                && let Some(output) = pin(mem, index, 4)
+                && let Some(output) = pin(index, 4)
             {
                 map.lamps.insert(mem.r16(row + 12), output);
             }
@@ -104,8 +103,9 @@ impl Wiring {
             );
         }
         let mut extra = 51;
-        for (i, &row) in devices.iter().enumerate() {
-            let Some(output) = pin(mem, i as u16, 2) else {
+        for (i, device) in devices.iter().enumerate() {
+            let row = device.row;
+            let Some(output) = pin(i as u16, 2) else {
                 continue;
             };
             let number = numbers

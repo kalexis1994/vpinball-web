@@ -93,7 +93,7 @@ impl Process<'_> {
             }
         }
         let result = match number {
-            3 | 4 | 142 | 168 => match if matches!(number, 142 | 168) {
+            3 | 4 | 142 | 145 | 146 | 168 => match if matches!(number, 142 | 168) {
                 Some(self.descriptors.poll(
                     number,
                     args,
@@ -101,9 +101,12 @@ impl Process<'_> {
                     self.clock.now(),
                     &mut self.current.poll_deadline,
                 ))
+            } else if matches!(number, 145 | 146) {
+                self.descriptors
+                    .transfer_vectors(number, args, &mut self.memory, &self.clock)
             } else {
                 self.descriptors
-                    .transfer(number, args, &mut self.memory, self.clock.now())
+                    .transfer(number, args, &mut self.memory, &self.clock)
             } {
                 Some(Ok(value)) => {
                     self.current.poll_deadline = None;

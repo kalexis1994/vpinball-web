@@ -34,17 +34,18 @@ fn text(bytes: &[u8]) -> io::Result<&str> {
 
 fn index(input: &mut (impl Read + Seek), game: Game) -> io::Result<Vec<(u64, u64)>> {
     let length = input.seek(SeekFrom::End(0))?;
-    input.rewind()?;
-    // SPKS counts just the enclosed SPK0 sections, excluding the 12-byte
-    // container header and 12-byte SEND trailer.
-    if u64::from(header(input, b"SPKS")?) + 24 != length {
-        return Err(io::Error::other("invalid update length"));
-    }
+    // SEND points past the optional installer. Never decompress or run it.
     input.seek(SeekFrom::End(-12))?;
     if header(input, b"SEND")? != 4 {
         return Err(io::Error::other("missing SPK trailer"));
     }
-    input.seek(SeekFrom::Start(8))?;
+    let mut offset = [0; 4];
+    input.read_exact(&mut offset)?;
+    let start = u64::from(u32::from_le_bytes(offset));
+    input.seek(SeekFrom::Start(start))?;
+    if start + u64::from(header(input, b"SPKS")?) + 24 != length {
+        return Err(io::Error::other("invalid update length"));
+    }
     let mut count = [0; 4];
     input.read_exact(&mut count)?;
     for _ in 0..u32::from_le_bytes(count).min(32) {

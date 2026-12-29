@@ -2,6 +2,55 @@ use super::*;
 use arm32_cpu::Memory;
 
 #[test]
+fn dsp_products_select_signed_halves_and_preserve_sticky_overflow() {
+    let mut user = User {
+        regs: [0; 16],
+        cpsr: CARRY,
+    };
+    user.regs[0] = 0xfffe_0003;
+    user.regs[1] = 0x0004_fffb;
+    user.regs[2] = i32::MAX as u32;
+    // SMLATB combines -2 and -5 with the accumulator.
+    assert!(user.signed_multiply(0xe103_21a0));
+    assert_eq!(user.regs[3], (i32::MAX as u32) + 10);
+    assert_eq!(user.cpsr, CARRY | (1 << 27));
+    assert!(user.signed_multiply(0xe163_01e0)); // SMULTT
+    assert_eq!(user.regs[3] as i32, -8);
+    assert_eq!(user.cpsr, CARRY | (1 << 27));
+    user.regs[2] = 1;
+    user.regs[3] = 0;
+    assert!(user.signed_multiply(0xe143_2180)); // SMLALBB
+    assert_eq!(user.regs[2] as i32, -14);
+    assert_eq!(user.regs[3], u32::MAX);
+    user.regs[0] = 0x0001_8000;
+    assert!(user.signed_multiply(0xe123_01e0)); // SMULWT
+    assert_eq!(user.regs[3], 6);
+    assert!(user.signed_multiply(0xe123_21c0)); // SMLAWT
+    assert_eq!(user.regs[3] as i32, -8);
+}
+
+#[test]
+fn conditional_smlawb_reads_operands_before_overwriting_the_source() {
+    let mut memory = AddressSpace::new(0x4000);
+    let mut user = User {
+        regs: [0; 16],
+        cpsr: 0,
+    };
+    user.regs[1] = 0x0001_8002;
+    user.regs[2] = 9;
+    // SMLAWBHI r1, r1, r1, r2. HI requires C set and Z clear.
+    assert!(user.execute(0x8121_2181, &mut memory));
+    assert_eq!(user.regs[1], 0x0001_8002);
+    user.cpsr = CARRY;
+    assert!(user.execute(0x8121_2181, &mut memory));
+    assert_eq!(
+        user.regs[1] as i32,
+        ((98_306_i64 * -32_766) >> 16) as i32 + 9
+    );
+    assert_eq!(user.cpsr, CARRY);
+}
+
+#[test]
 fn resident_stack_access_respects_page_and_stack_boundaries() {
     use crate::memory::{PAGE, STACK_TOP};
     let mut memory = AddressSpace::new(0x4000);
@@ -59,6 +108,11 @@ fn common_encodings_match_single_stepping() {
                 16 => 0x0185_2413 | (bits & 0x60),       // register-shifted ORR
                 _ => bits & 0x01ff_efef,
             };
+        // arm32_cpu does not implement ARMv5TE DSP products. Their expected
+        // values are checked independently above and in the process tests.
+        if is_signed_multiply(opcode) {
+            continue;
+        }
         fast.w32(0x1000, opcode);
         slow.w32(0x1000, opcode);
         let mut expected = cpu;

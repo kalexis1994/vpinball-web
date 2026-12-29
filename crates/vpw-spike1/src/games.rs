@@ -36,6 +36,24 @@ pub fn is_spike_set(set: &str) -> bool {
 
 const GAMES: &[Game] = &[
     Game {
+        set: "primus_104",
+        folder: "primus",
+        lamps: 76,
+        files: &[
+            ("game", 3266105, 0x1b2c_923f),
+            ("image.bin", 1374700569, 0x9624_fe73),
+            ("coil4node-LPC1112_101-0_65_0.hex", 34692, 0x5cf2_6603),
+            ("coil4node-LPC1112_201-0_65_0.hex", 34692, 0x01df_5e4e),
+            ("coil4node-LPC1313-0_65_0.hex", 60661, 0xb3cd_d9dd),
+            ("lcdnode-LPC1113_302-0_65_0.hex", 46228, 0x942b_fb68),
+            ("node4-LPC1124_303-0_65_0.hex", 40460, 0xc2b6_5552),
+            ("pinnode-LPC1112_101-0_65_0.hex", 34692, 0x7a6e_95cb),
+            ("pinnode-LPC1112_201-0_65_0.hex", 34692, 0x2750_e06e),
+            ("pinnode-LPC1313-0_65_0.hex", 63545, 0xe2a0_e340),
+            ("ws2812node-LPC1313-0_65_0.hex", 31808, 0xbd35_e05d),
+        ],
+    },
+    Game {
         set: "primus_103",
         folder: "primus",
         lamps: 76,

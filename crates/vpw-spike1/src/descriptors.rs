@@ -19,6 +19,7 @@ pub(crate) struct Wait(pub u64);
 mod storage;
 #[cfg(test)]
 mod tests;
+mod vectored;
 const LIMIT: usize = 1024;
 const NONBLOCK: u32 = 0x800;
 const CLOEXEC: u32 = 0x80000;
@@ -74,10 +75,23 @@ impl Descriptors {
         nr: u32,
         args: [u32; 6],
         mem: &mut AddressSpace,
-        now: u64,
+        clock: &crate::clock::Clock,
     ) -> Option<Result<u32, Wait>> {
+        let now = clock.now();
         let [fd, buf, len, ..] = args;
         Some(match (self.device(fd), nr) {
+            (Some("/dev/random" | "/dev/urandom"), 3) => {
+                if !mem.accessible(buf, len) {
+                    return Some(Ok((-14i32) as u32));
+                }
+                // PinMAME seeds the game's simulated device from the virtual clock.
+                let seed = clock.cycles.wrapping_mul(2_654_435_761);
+                for i in 0..len {
+                    let byte = (seed >> (i % 24)) as u8 ^ (i as u8).wrapping_mul(151);
+                    mem.w8(buf + i, byte);
+                }
+                Ok(len)
+            }
             (Some("/dev/ttyS3" | "/dev/ttyS4"), 4) => {
                 if len > 258 {
                     return Some(Ok((-90i32) as u32));
@@ -152,7 +166,7 @@ impl Descriptors {
             );
         }
         Some(match (self.device(fd), request) {
-            (None, _) => -25,
+            (None | Some("/dev/random" | "/dev/urandom"), _) => -25,
             (Some("/dev/i2s"), _) => return self.audio.configure(request, arg, mem),
             (Some("/dev/ttyS3" | "/dev/ttyS4"), _) => return self.serial.ioctl(request, arg, mem),
             (Some("/dev/spi1"), r) if r & 0xc000ffff == 0x40006b00 => {

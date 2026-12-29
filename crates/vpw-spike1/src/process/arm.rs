@@ -2,6 +2,8 @@
 //! user-bank specialization. Exceptions, Thumb and uncommon encodings are
 //! executed by arm32_cpu with the architectural PC still on that instruction.
 mod arithmetic;
+mod signed_multiply;
+pub(super) use signed_multiply::is_signed_multiply;
 #[cfg(test)]
 mod tests;
 mod transfer;
@@ -76,6 +78,7 @@ impl User {
                 self.regs[PC] = target.wrapping_sub(4);
                 true
             }
+            0 if is_signed_multiply(op) => self.signed_multiply(op),
             0 if op & 0x90 == 0x90 && op & 0x60 != 0 => self.extra_transfer(op, memory),
             0 if op & 0x0fc0_00f0 == 0x90 || op & 0x0f80_00f0 == 0x0080_0090 => self.multiply(op),
             0 if op & 0x0fff_0ff0 == 0x016f_0f10 => {
