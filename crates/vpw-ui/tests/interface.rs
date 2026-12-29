@@ -247,6 +247,36 @@ fn both_playfield_views_keep_the_floating_backglass_and_score_in_the_selected_gu
 }
 
 #[test]
+fn landscape_score_clears_the_flipper_and_plunger_on_touch_screens() {
+    for camera in ["perspective", "overhead"] {
+        for (side, control) in [("left", "KeyZ"), ("right", "plunger")] {
+            let mut ui = start();
+            ui.state.model.settings["camera"] = json!(camera);
+            ui.state.model.settings["scoreSide"] = json!(side);
+            ui.state.model.backglass_aspect = Some(0.65);
+            send(&mut ui, "game", Value::Null);
+            ui.state.model.stats = json!({"playfield":[0.36,0.,0.28,1.]});
+            send(&mut ui, "resize", json!({"width":915,"height":412}));
+            let page = ui.page.as_ref().unwrap();
+            let button = page
+                .nodes
+                .iter()
+                .find(|node| node.id == control)
+                .unwrap()
+                .bounds();
+            let [_, y, _, height] = page.score.unwrap();
+            assert!(y + height + 12. <= button.origin.y);
+            assert!(
+                page.frame
+                    .images
+                    .iter()
+                    .any(|image| image.key == vpw_ui::interface::BACKGLASS_IMAGE)
+            );
+        }
+    }
+}
+
+#[test]
 fn dock_and_pause_preserve_scene_interval() {
     for dock in ["top", "bottom", "hidden"] {
         let mut ui = start();

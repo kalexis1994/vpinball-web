@@ -83,6 +83,9 @@ pub(super) fn live(p: &mut Page, m: &Model) {
     let left = m.settings["scoreSide"] == "left";
     p.frame.scene = scene_interval(size, m);
     let [top, bottom] = p.frame.scene.map(|v| v * size.y);
+    let key = 54. * s;
+    let flipper_y = bottom - key - 13.;
+    let plunger_y = flipper_y - 2.1 * key;
     if room.is_none() && separate && dock != "hidden" {
         let height = (width * 0.25).min(size.y * 0.13);
 
@@ -96,13 +99,19 @@ pub(super) fn live(p: &mut Page, m: &Model) {
         let w = (room - 56.).min(640.).min(size.y);
         let cx = if left { room * 0.5 } else { width - room * 0.5 };
         let score_height = w * 0.25;
-        let mut y = (size.y - score_height) * 0.5;
+        // The score and artwork share a column with the selected side's controls.
+        let panel_bottom = if m.touch {
+            if left { flipper_y } else { plunger_y }
+        } else {
+            bottom
+        };
+        let mut y = (panel_bottom - score_height) * 0.5;
         if let Some(aspect) = m.backglass_aspect.filter(|ratio| *ratio > 0.) {
-            let available = (size.y - score_height - 56.).max(0.);
+            let available = (panel_bottom - score_height - 56.).max(0.);
             let height = (w / aspect).min(available);
             if height >= 64. {
                 let art_width = height * aspect;
-                y = (size.y - height - score_height - 8.) * 0.5;
+                y = (panel_bottom - height - score_height - 8.) * 0.5;
                 p.frame.image(
                     BACKGLASS_IMAGE,
                     Rect::new(cx - art_width * 0.5, y, art_width, height),
@@ -136,16 +145,14 @@ pub(super) fn live(p: &mut Page, m: &Model) {
     }
     p.node("pause", &format!("Pause {}", m.title), "button", pause);
     if m.touch {
-        let key = 54. * s;
-        let y = bottom - key - 13.;
         let middle = width / 2.;
-        for (id, label, symbol, cx, cy, ink) in [
-            ("KeyZ", "Left flipper", "L", key * 0.75, y, ICE),
-            ("KeyM", "Right flipper", "R", width - key * 0.75, y, ICE),
-            ("coin", "Insert coin", "5", middle - key * 0.6, y, SUN),
-            ("Digit1", "Start", "1", middle + key * 0.6, y, MINT),
+        for (id, label, symbol, cx, ink) in [
+            ("KeyZ", "Left flipper", "L", key * 0.75, ICE),
+            ("KeyM", "Right flipper", "R", width - key * 0.75, ICE),
+            ("coin", "Insert coin", "5", middle - key * 0.6, SUN),
+            ("Digit1", "Start", "1", middle + key * 0.6, MINT),
         ] {
-            let bounds = Rect::new(cx - key / 2., cy, key, key);
+            let bounds = Rect::new(cx - key / 2., flipper_y, key, key);
             let held = m.held.iter().any(|value| value == id);
             p.frame.fill(bounds, key / 2., ink);
             if !held {
@@ -156,7 +163,7 @@ pub(super) fn live(p: &mut Page, m: &Model) {
                 .label(symbol, bounds, 20. * s, if held { NIGHT } else { ink });
             p.node(id, label, "hold", bounds);
         }
-        let rod = Rect::new(width - key * 1.25, y - 2.1 * key, key, 1.92 * key);
+        let rod = Rect::new(width - key * 1.25, plunger_y, key, 1.92 * key);
         widgets::plate(&mut p.frame, rod, 8., [8, 9, 24, 191]);
         let knob = Rect::new(
             rod.origin.x + 4.,
