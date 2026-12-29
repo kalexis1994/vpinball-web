@@ -189,11 +189,23 @@ impl AddressSpace<'_> {
     // before returning the range to the allocator. Re-read the word on every
     // fetch so guest stores are immediately visible, even for generated code.
     #[inline(always)]
+    fn resident_index(addr: u32) -> Option<usize> {
+        let offset = if addr < LOW_LIMIT {
+            addr
+        } else if (STACK_TOP - STACK_SIZE..STACK_TOP).contains(&addr) {
+            LOW_LIMIT + (addr - (STACK_TOP - STACK_SIZE))
+        } else {
+            return None;
+        };
+        Some((offset / PAGE) as usize)
+    }
+
+    #[inline(always)]
     pub fn resident_word(&self, aligned: u32) -> Option<u32> {
-        if aligned >= LOW_LIMIT || aligned & 3 != 0 {
+        if aligned & 3 != 0 {
             return None;
         }
-        let page = self.pages[(aligned / PAGE) as usize].as_ref()?;
+        let page = self.pages[Self::resident_index(aligned)?].as_ref()?;
         let offset = (aligned % PAGE) as usize;
         Some(u32::from_le_bytes(
             page[offset..offset + 4].try_into().unwrap(),
@@ -212,8 +224,8 @@ impl AddressSpace<'_> {
     #[inline]
     pub fn store_word(&mut self, address: u32, value: u32) {
         let aligned = address & !3;
-        if aligned < LOW_LIMIT
-            && let Some(page) = &mut self.pages[(aligned / PAGE) as usize]
+        if let Some(index) = Self::resident_index(aligned)
+            && let Some(page) = &mut self.pages[index]
         {
             let offset = (aligned % PAGE) as usize;
             page[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
@@ -222,12 +234,17 @@ impl AddressSpace<'_> {
         }
     }
 
+    #[inline]
     fn read<const N: usize>(&mut self, addr: u32) -> [u8; N] {
         let offset = (addr % PAGE) as usize;
         if offset + N > PAGE as usize {
             return std::array::from_fn(|i| self.r8(addr.wrapping_add(i as u32)));
         }
-        let page = if (KUSER..KUSER + PAGE).contains(&addr) {
+        let page = if let Some(index) = Self::resident_index(addr)
+            && let Some(page) = &self.pages[index]
+        {
+            page
+        } else if (KUSER..KUSER + PAGE).contains(&addr) {
             &self.helpers
         } else if (LOW_LIMIT..STACK_TOP - STACK_SIZE).contains(&addr) {
             let Some(page) = self.files.page(addr) else {
@@ -235,18 +252,28 @@ impl AddressSpace<'_> {
                 return [0; N];
             };
             page
-        } else if let Some(i) = self.index(addr) {
-            let Some(page) = &self.pages[i] else {
-                return [0; N];
-            };
-            page
         } else {
-            self.fault.get_or_insert(addr);
+            if self.index(addr).is_none() {
+                self.fault.get_or_insert(addr);
+            }
             return [0; N];
         };
         let mut bytes = [0; N];
         bytes.copy_from_slice(&page[offset..offset + N]);
         bytes
+    }
+
+    #[inline]
+    fn store_small<const N: usize>(&mut self, addr: u32, bytes: [u8; N]) {
+        let offset = (addr % PAGE) as usize;
+        if offset + N <= PAGE as usize
+            && let Some(index) = Self::resident_index(addr)
+            && let Some(page) = &mut self.pages[index]
+        {
+            page[offset..offset + N].copy_from_slice(&bytes);
+        } else {
+            self.write(addr, &bytes);
+        }
     }
 
     pub fn write(&mut self, mut addr: u32, mut bytes: &[u8]) {
@@ -276,10 +303,10 @@ impl Memory for AddressSpace<'_> {
         u32::from_le_bytes(self.read(addr))
     }
     fn w8(&mut self, addr: u32, val: u8) {
-        self.write(addr, &[val]);
+        self.store_small(addr, [val]);
     }
     fn w16(&mut self, addr: u32, val: u16) {
-        self.write(addr, &val.to_le_bytes());
+        self.store_small(addr, val.to_le_bytes());
     }
     fn w32(&mut self, addr: u32, val: u32) {
         self.write(addr, &val.to_le_bytes());

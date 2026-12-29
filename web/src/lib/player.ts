@@ -141,7 +141,12 @@ async function provideRom(h: PlayerHost, rom: RomInfo | undefined): Promise<void
       console.warn(`[player] import ${rom.name}.zip to start the machine`);
       return;
     }
-    await h.call('addRom', [rom.name, zip]);
+    if (h.kind === 'worker') {
+      await h.call('addRomBlob', [rom.name, zip]);
+    } else {
+      // FileReaderSync is only available in workers.
+      await h.call('addRom', [rom.name, new Uint8Array(await zip.arrayBuffer())]);
+    }
   }
 
   // And the machine's own memory, so it is the same machine as last time,
@@ -158,12 +163,12 @@ async function provideRom(h: PlayerHost, rom: RomInfo | undefined): Promise<void
  * `/debug` give you a whole machine without loading anything into IndexedDB
  * first. In a build this is dead code and the bundler drops it.
  */
-async function devRom(set: string): Promise<Uint8Array | null> {
+async function devRom(set: string): Promise<Blob | null> {
   if (!import.meta.env.DEV) return null;
   try {
     const r = await fetch(`/debug-assets/roms/${set}.zip`);
     if (!r.ok) return null;
-    return new Uint8Array(await r.arrayBuffer());
+    return await r.blob();
   } catch {
     return null;
   }
@@ -445,10 +450,9 @@ async function ensureGiBake(
     const request: BakeRequest = {
       key,
       bytes: bytes.buffer as ArrayBuffer,
-      rom: rom?.name && zip ? { name: rom.name, zip: zip.buffer as ArrayBuffer } : undefined,
+      rom: rom?.name && zip ? { name: rom.name, zip } : undefined,
     };
     const transfer: ArrayBuffer[] = [bytes.buffer as ArrayBuffer];
-    if (request.rom) transfer.push(request.rom.zip);
     worker.postMessage(request, transfer);
   });
   signal.throwIfAborted();

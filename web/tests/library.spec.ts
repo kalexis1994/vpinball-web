@@ -34,6 +34,23 @@ test('a crashed reader rejects pending requests and a fresh reader can start', a
   }
 });
 
+test('a standalone firmware ZIP stays file-backed during import', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const { planImport } = await import('/src/lib/ingest.ts');
+    const { addRom, readRom } = await import('/src/lib/library.ts');
+    const emptyZip = new Uint8Array(22);
+    emptyZip.set([0x50, 0x4b, 5, 6]);
+    const firmware = new File([emptyZip], 'example.zip');
+    const plan = await planImport([firmware]);
+    const [{ file }] = plan.roms;
+    await addRom(file);
+    const stored = await readRom('EXAMPLE');
+    return { original: file === firmware, blob: stored instanceof Blob, size: stored?.size };
+  });
+  expect(result).toEqual({ original: true, blob: true, size: 22 });
+});
+
 test('stored WPC firmware is labelled available and unsupported before launch', async ({ page }) => {
   await page.goto('/');
   await page.evaluate(async () => {

@@ -103,8 +103,7 @@ export interface Progress {
 interface Candidate {
   origin: string;
   name: string;
-  bytes: () => Promise<Uint8Array>;
-  size: number;
+  openFile: () => Promise<File>;
 }
 
 /**
@@ -160,8 +159,7 @@ export async function planImport(
       const candidate: Candidate = {
         origin,
         name: entry.name,
-        size: entry.size,
-        bytes: () => readZipEntry(file, entry),
+        openFile: async () => new File([await readZipEntry(file, entry) as BlobPart], entry.name),
       };
       (isTableFile(entry.name) ? tableFiles : romFiles).push(candidate);
     }
@@ -185,7 +183,7 @@ export async function planImport(
 
     let file: File;
     try {
-      file = new File([await candidate.bytes() as BlobPart], candidate.name);
+      file = await candidate.openFile();
     } catch (e) {
       errors.push(`${candidate.origin}: ${message(e)}`);
       continue;
@@ -234,7 +232,7 @@ export async function planImport(
 
     let file: File;
     try {
-      file = new File([await candidate.bytes() as BlobPart], candidate.name);
+      file = await candidate.openFile();
     } catch (e) {
       errors.push(`${candidate.origin}: ${message(e)}`);
       continue;
@@ -335,8 +333,7 @@ export async function applyPlan(
   const total = plan.tables.length + plan.roms.length;
   let done = 0;
 
-  // ROMs first. They are small and quick, and doing them before the tables
-  // means a table stored halfway through a long import is already playable.
+  // Store firmware first so tables are playable even during a long import.
   for (const rom of plan.roms) {
     onProgress?.({ stage: 'reading', name: rom.file.name, done: done++, total });
     try {
@@ -364,11 +361,11 @@ export async function applyPlan(
 }
 
 function fromFile(file: File): Candidate {
+  // Preserve the file backing for IndexedDB, especially for multi-GB firmware.
   return {
     origin: file.name,
     name: file.name,
-    size: file.size,
-    bytes: async () => new Uint8Array(await file.arrayBuffer()),
+    openFile: async () => file,
   };
 }
 

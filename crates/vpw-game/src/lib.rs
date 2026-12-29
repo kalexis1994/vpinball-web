@@ -850,6 +850,12 @@ impl Game {
 
     /// Advances one millisecond of table time.
     pub fn step(&mut self) {
+        self.step_with_board_clock(|| 0.);
+    }
+
+    /// Return wall milliseconds spent running the machine and mixing its audio.
+    /// Hosts can supply a monotonic clock only when profiling is enabled.
+    pub fn step_with_board_clock(&mut self, now_ms: impl Fn() -> f64) -> f64 {
         #[cfg(not(target_arch = "wasm32"))]
         let mut mark = std::time::Instant::now();
         self.engine.borrow_mut().step();
@@ -864,6 +870,7 @@ impl Game {
         // The ROM runs on the table's clock, not on its own thread. It is a
         // no-op until the script says `Controller.Run`, and on a table with no
         // ROM it stays one forever.
+        let before_board = now_ms();
         self.state.machine.advance(STEP_MS / 1000.0);
         // What the board made while it ran goes straight into the mix. Draining
         // it here and not in `render_audio` keeps the two clocks separate: the
@@ -872,6 +879,7 @@ impl Game {
         self.state
             .machine
             .mix_board_audio(&mut self.state.audio.borrow_mut().mixer);
+        let board_ms = now_ms() - before_board;
 
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -897,6 +905,7 @@ impl Game {
             self.profile.ticks += 1;
         }
         self.record();
+        board_ms
     }
 
     /// How far the shooter rod is drawn back, from 0 to 1, if there is one.
@@ -1048,9 +1057,9 @@ impl Game {
             locked: engine
                 .balls
                 .iter()
-                .take(8)
+                .take(telemetry::MAX_BALLS)
                 .enumerate()
-                .fold(0u8, |bits, (n, b)| bits | (u8::from(b.locked) << n)),
+                .fold(0u16, |bits, (n, b)| bits | (u16::from(b.locked) << n)),
             flipper_left: angle(Button::Left),
             flipper_right: angle(Button::Right),
             solenoids: self.state.machine.solenoids_active(),

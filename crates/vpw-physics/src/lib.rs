@@ -47,6 +47,7 @@ use constants::PHYSICS_STEPTIME_S;
 #[derive(Debug, Clone)]
 pub struct FixedStep {
     accumulator: f64,
+    pending_steps: u32,
     step: f64,
     /// Cap on ticks per frame, so we do not enter a death spiral if the tab
     /// was in the background. Derived from [`FixedStep::max_catch_up_seconds`]
@@ -84,6 +85,7 @@ impl FixedStep {
         debug_assert!(step_seconds > 0.0);
         Self {
             accumulator: 0.0,
+            pending_steps: 0,
             step: step_seconds,
             max_steps_per_frame: (MAX_CATCH_UP_S / step_seconds).ceil() as u32,
         }
@@ -107,6 +109,12 @@ impl FixedStep {
 
     /// Adds the elapsed time and returns how many ticks have to be simulated.
     pub fn advance(&mut self, delta_seconds: f64) -> u32 {
+        self.advance_bounded(delta_seconds, self.max_steps_per_frame)
+    }
+
+    /// Spread expensive catch-up work across frames, keeping the same backlog
+    /// ceiling as advance(). No tick inside the window is skipped.
+    pub fn advance_bounded(&mut self, delta_seconds: f64, budget: u32) -> u32 {
         self.accumulator += delta_seconds;
         let mut steps = (self.accumulator / self.step) as u32;
         if steps > self.max_steps_per_frame {
@@ -120,7 +128,12 @@ impl FixedStep {
         } else {
             self.accumulator -= steps as f64 * self.step;
         }
-        steps
+        let owed = steps
+            .saturating_add(self.pending_steps)
+            .min(self.max_steps_per_frame);
+        let scheduled = owed.min(budget);
+        self.pending_steps = owed - scheduled;
+        scheduled
     }
 
     /// Fraction of the next tick already elapsed, to interpolate the render.
@@ -133,6 +146,17 @@ impl FixedStep {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounded_frames_keep_the_debt_until_caught_up() {
+        let mut clock = FixedStep::default();
+        assert_eq!(clock.advance_bounded(0.0955, 40), 40);
+        assert_eq!(clock.advance_bounded(0.010, 40), 40);
+        assert!((clock.alpha() - 0.5).abs() < 0.001);
+        assert_eq!(clock.advance_bounded(0.010, 40), 35);
+        assert_eq!(clock.advance_bounded(30.0, 40), 40);
+        assert_eq!(clock.advance(0.0), clock.max_steps_per_frame - 40);
+    }
 
     #[test]
     fn physics_runs_at_1000_hz() {

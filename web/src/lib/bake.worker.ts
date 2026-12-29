@@ -9,7 +9,8 @@
 // reason. The result crosses back as one transferable buffer and goes into
 // IndexedDB, so a table pays for its bake exactly once.
 
-import init, { addRom, addScriptLibrary, bakeGi } from '../wasm/vpw_player.js';
+import init, { addScriptLibrary, bakeGi } from '../wasm/vpw_player.js';
+import { provideWorkerRom } from './workerRom';
 import wasmUrl from '../wasm/vpw_player_bg.wasm?url';
 import { provideLibraries } from './scripts';
 
@@ -21,7 +22,7 @@ export interface BakeRequest {
   /** The machine, when the table has one: with it the baker boots the game
    * and asks the ROM which lamps switch together; without it the grouping
    * falls back to names and colours. */
-  rom?: { name: string; zip: ArrayBuffer };
+  rom?: { name: string; zip: Blob };
 }
 
 export type BakeResponse =
@@ -48,7 +49,7 @@ self.onmessage = (event: MessageEvent<BakeRequest>) => {
       // The same table-loading courtesies the player extends: the script
       // libraries, and the ROM when there is one.
       provideLibraries(addScriptLibrary);
-      if (rom) addRom(rom.name, new Uint8Array(rom.zip));
+      if (rom) await provideWorkerRom(rom.name, rom.zip);
       const result = bakeGi(new Uint8Array(bytes), rom ? OBSERVE_S : 0) as {
         width?: number;
         height?: number;

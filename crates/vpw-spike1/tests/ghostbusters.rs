@@ -44,31 +44,47 @@ fn ghostbusters_le_runs_through_linux_initialization() {
     };
     process.set_fast_arm(false);
     let snapshot = boot(&mut process, 400_000_000);
+    let reference = start_game(&mut process);
     drop(process);
     let mut replay = firmware.into_process().unwrap();
     assert_eq!(boot(&mut replay, 1_000_003), snapshot);
+    let optimized = start_game(&mut replay);
+    assert_eq!(optimized.0, reference.0, "first trough pulse");
+    assert_eq!(optimized.1.len(), reference.1.len());
+    assert_eq!(
+        optimized
+            .1
+            .iter()
+            .zip(&reference.1)
+            .position(|(a, b)| a != b),
+        None,
+        "first different stereo frame"
+    );
+}
 
+fn start_game(process: &mut vpw_spike1::Process<'_>) -> (u32, Vec<[i16; 2]>) {
     // Use the cabinet inputs from spike1.vbs. Never synthesize a driver pulse.
     let mut serve = None;
-    let mut sound = false;
+    let mut audio = Vec::new();
     for ms in (9000..16000).step_by(10) {
         match ms {
-            10000 | 10600 | 11200 | 11800 => assert!(replay.set_switch(81, true)),
-            10120 | 10720 | 11320 | 11920 => assert!(replay.set_switch(81, false)),
-            14000 => assert!(replay.set_switch(78, true)),
-            14350 => assert!(replay.set_switch(78, false)),
+            10000 | 10600 | 11200 | 11800 => assert!(process.set_switch(81, true)),
+            10120 | 10720 | 11320 | 11920 => assert!(process.set_switch(81, false)),
+            14000 => assert!(process.set_switch(78, true)),
+            14350 => assert!(process.set_switch(78, false)),
             _ => (),
         }
-        assert_eq!(replay.run(4_000_000), Stop::Budget);
-        if replay.take_solenoids()[1] != 0 {
+        assert_eq!(process.run(4_000_000), Stop::Budget);
+        if process.take_solenoids()[1] != 0 {
             serve.get_or_insert(ms);
         }
-        sound |= replay.drain_audio().any(|frame| frame != [0; 2]);
+        audio.extend(process.drain_audio());
     }
     assert!(
         matches!(serve, Some(14000..=15500)),
         "trough pulse: {serve:?}"
     );
-    assert!(sound);
-    assert_eq!(replay.bus_stats().rejected, 0);
+    assert!(audio.iter().any(|&frame| frame != [0; 2]));
+    assert_eq!(process.bus_stats().rejected, 0);
+    (serve.unwrap(), audio)
 }

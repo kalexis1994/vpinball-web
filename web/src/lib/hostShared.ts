@@ -24,6 +24,9 @@ export interface SceneStats {
 
 /** What the HUD shows: the loop's numbers plus the state of the game. */
 export interface Loop {
+  boardMsTotal: number;
+  measuredFrames: number;
+  wasmMiB: number;
   stepMs: number;
   syncMs: number;
   renderMs: number;
@@ -88,6 +91,9 @@ export function sceneStats(s: Wasm.SceneStats): SceneStats {
 /** Flattens the loop's answer and frees the wasm-side struct. */
 export function loopStats(l: Wasm.LoopStats): Loop {
   const out = {
+    boardMsTotal: l.boardMsTotal,
+    measuredFrames: l.measuredFrames,
+    wasmMiB: l.wasmMiB,
     stepMs: l.stepMs,
     syncMs: l.syncMs,
     renderMs: l.renderMs,

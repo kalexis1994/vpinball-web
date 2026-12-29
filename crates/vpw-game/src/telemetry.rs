@@ -41,9 +41,9 @@ pub const WINDOW_MS: u32 = 30 * 60 * 1000;
 
 /// How many balls a sample records.
 ///
-/// Four. A System 11 multiball is three, and the fourth is there so that a bug
-/// which produces a ball too many is visible rather than silently cropped.
-pub const MAX_BALLS: usize = 4;
+/// Include the playfield ball on tables with a physical trough and captive
+/// balls. Ghostbusters LE can have twelve balls in the scene at launch.
+pub const MAX_BALLS: usize = 12;
 
 /// The most edges to keep. Past this the oldest go, the same as the samples.
 ///
@@ -79,7 +79,7 @@ pub struct Sample {
     /// Worth its own bit because a held ball and a ball merely resting in the
     /// bowl look almost identical from position alone, and the difference is
     /// the whole question when a saucer will not give a ball back.
-    pub locked: u8,
+    pub locked: u16,
     /// Flipper angles in degrees, left and right, or `NaN` where there is no
     /// such flipper.
     pub flipper_left: f32,

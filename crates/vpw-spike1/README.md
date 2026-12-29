@@ -92,7 +92,8 @@ cargo check -p vpw-player --target wasm32-unknown-unknown
 The opt-in ROM test verifies the archive and compares single-step boot
 against optimized execution with a different slice size. It checks node
 discovery, motor calibration, coin and start
-inputs, the trough solenoid and nonzero audio. To exercise a VPX with
+inputs, the trough solenoid and identical stereo samples through game start.
+To exercise a VPX with
 `gbust_117h.zip` in the current directory, use a fresh PowerShell session
 without `VPW_PINMAME_DLL`. Inspect `spike1_bus` in the resulting JSON.
 
@@ -115,3 +116,37 @@ for the board and the Rust engine for the table. Its SPIKE driver uses a
 separate guest address space behind a dummy MAME memory map. The DLL probe
 therefore reports `unverified` for game state. It also lacks ROM audio
 capture. See [autoplay](../../tools/autoplay.md) for full Rust validation.
+
+## Browser performance
+
+From the workspace root, build the release player and provide local paths.
+The browser test uses Playwright with Chrome, the normal library import
+and the game's default settings. Each table runs in a fresh context.
+
+```powershell
+cargo build --locked --release -p vpw-player --target wasm32-unknown-unknown
+wasm-bindgen --target web --out-dir web/src/wasm target/wasm32-unknown-unknown/release/vpw_player.wasm
+$env:VPW_BROWSER_CHANNEL = 'chrome'
+$env:VPW_GBUST_117H = (Resolve-Path gbust_117h.zip).Path
+$env:VPW_GHOSTBUSTERS_VPW = (Resolve-Path vpw.vpx).Path
+$env:VPW_GHOSTBUSTERS_MOD = (Resolve-Path mod.vpx).Path
+npm --prefix web test -- spike1-performance --workers=1
+```
+
+The test inserts credits, presses Start, launches and operates the flippers.
+It checks the eject driver, playfield motion and audio production. Reports
+and screenshots stay under `target/spike1-test/browser`. Compare FPS and
+ticks per wall second together over seconds 16–30 of simulated time. The
+target is 1,000 ticks per second. Board time includes audio mixing. WASM
+memory is the capacity of the player instance, excluding the GPU, browser
+and separate lightmap worker. Load time ends when polling sees the running ROM.
+
+Large external firmware ZIPs stay in IndexedDB. Each worker with
+`FileReaderSync` caches up to sixteen 128 KiB blocks per open archive.
+On the main thread the archive stays in a JavaScript typed array. The
+player spreads SPIKE catch-up over frames with at most 40 ticks per frame
+and the same 250 ms backlog limit as other boards.
+
+To locate instruction hotspots independently, run
+`cargo run -p vpw-spike1 --example spike1_profile -- gbust_117h.zip`.
+It prints decimal guest PCs and sample counts for active slices after Start.

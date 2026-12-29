@@ -3,6 +3,65 @@ use crate::memory::AddressSpace;
 use arm32_cpu::Memory;
 
 impl User {
+    /// ARM addressing mode 3. Leave uncommon doubleword encodings to the reference CPU.
+    #[inline]
+    pub(super) fn extra_transfer(&mut self, op: u32, memory: &mut AddressSpace) -> bool {
+        let base = ((op >> 16) & 15) as usize;
+        let dest = ((op >> 12) & 15) as usize;
+        let pre = op & (1 << 24) != 0;
+        let load = op & (1 << 20) != 0;
+        let update = op & (1 << 21) != 0;
+        let writeback = !pre || update;
+        if dest == PC || (writeback && base == PC) {
+            return false;
+        }
+        let immediate = op & (1 << 22) != 0;
+        let offset = if immediate {
+            ((op >> 4) & 0xf0) | (op & 15)
+        } else {
+            if op & 0xf00 != 0 || op & 15 == 15 {
+                return false;
+            }
+            self.regs[(op & 15) as usize]
+        };
+        let start = self.operand(base);
+        let end = if op & (1 << 23) != 0 {
+            start.wrapping_add(offset)
+        } else {
+            start.wrapping_sub(offset)
+        };
+        let address = if pre { end } else { start };
+        match (load, (op >> 5) & 3) {
+            (true, 1) => self.regs[dest] = u32::from(memory.r16(address & !1)),
+            (true, 2) => self.regs[dest] = memory.r8(address) as i8 as u32,
+            (true, 3) => self.regs[dest] = memory.r16(address & !1) as i16 as u32,
+            (false, 1) => memory.w16(address & !1, self.regs[dest] as u16),
+            (false, kind @ (2 | 3)) => {
+                if !immediate
+                    || dest & 1 != 0
+                    || dest >= 14
+                    || address & 7 != 0
+                    || (!pre && update)
+                    || (writeback && (base == dest || base == dest + 1))
+                {
+                    return false;
+                }
+                if kind == 2 {
+                    self.regs[dest] = memory.load_word(address);
+                    self.regs[dest + 1] = memory.load_word(address + 4);
+                } else {
+                    memory.store_word(address, self.regs[dest]);
+                    memory.store_word(address + 4, self.regs[dest + 1]);
+                }
+            }
+            _ => return false,
+        }
+        if writeback && (!load || base != dest) {
+            self.regs[base] = end;
+        }
+        true
+    }
+
     #[inline]
     pub(super) fn transfer(&mut self, op: u32, memory: &mut AddressSpace) -> bool {
         let base = ((op >> 16) & 15) as usize;

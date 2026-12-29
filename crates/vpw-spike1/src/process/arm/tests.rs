@@ -1,6 +1,22 @@
 use super::*;
 use arm32_cpu::Memory;
 
+#[test]
+fn resident_stack_access_respects_page_and_stack_boundaries() {
+    use crate::memory::{PAGE, STACK_TOP};
+    let mut memory = AddressSpace::new(0x4000);
+    let boundary = STACK_TOP - PAGE;
+    memory.store_word(boundary, 0x1234_5678);
+    assert_eq!(memory.resident_word(boundary), Some(0x1234_5678));
+    memory.w16(boundary - 1, 0xabcd);
+    assert_eq!(memory.r16(boundary - 1), 0xabcd);
+    assert_eq!(memory.load_word(boundary), 0x1234_56ab);
+    assert_eq!(memory.fault, None);
+    memory.w16(STACK_TOP - 1, 0x5678);
+    assert_eq!(memory.r8(STACK_TOP - 1), 0x78);
+    assert_eq!(memory.fault, Some(STACK_TOP));
+}
+
 // Compare every user register and the data page against the dependency.
 // Reuse memory so writes from earlier operations also feed later loads.
 #[test]
@@ -13,7 +29,7 @@ fn common_encodings_match_single_stepping() {
         seed
     };
     let mut count = 0;
-    for i in 0..12_000 {
+    for i in 0..20_000 {
         let mut cpu = Cpu::new();
         for r in 0..15 {
             cpu.reg_set(Mode::User, r, next());
@@ -25,13 +41,22 @@ fn common_encodings_match_single_stepping() {
         let condition = if i % 2 == 0 { 14 } else { (i / 2) % 15 };
         let bits = next();
         let opcode = (condition << 28)
-            | match i % 11 {
+            | match i % 21 {
                 0 => 0x0a00_0000 | (bits & 0x01ff_ffff),
                 1 => 0x012f_ff11,
                 2 => 0x0800_0000 | (bits & 0x01b0_7ffe),
                 3 => 0x0400_2000 | (bits & 0x01f0_00ff),
                 4 => 0x0600_2001 | (bits & 0x01f0_0180),
                 5..=7 => 0x0200_0000 | (bits & 0x01ff_efff),
+                8 => 0x0002_4395 | (bits & 0x0030_0000), // MUL, MLA
+                9 => 0x0082_4395 | (bits & 0x0070_0000), // long multiply
+                10 => 0x01c0_20b0 | (bits & 0x0130_0f0f), // LDRH, STRH
+                11 => 0x01d0_20d0 | (bits & 0x0120_0f2f), // signed transfers
+                12 => 0x01c0_20d0 | (bits & 0x0020_0f28), // LDRD, STRD
+                13 => 0x0190_20b1 | (bits & 0x0020_0040), // register offset
+                14 => 0x016f_2f13,                       // CLZ
+                15 => 0x01a0_2413 | (bits & 0x60),       // register-shifted MOV
+                16 => 0x0185_2413 | (bits & 0x60),       // register-shifted ORR
                 _ => bits & 0x01ff_efef,
             };
         fast.w32(0x1000, opcode);
@@ -50,7 +75,7 @@ fn common_encodings_match_single_stepping() {
             );
         }
         assert_eq!(fast.fault, slow.fault);
-        if (2..=4).contains(&(i % 11)) {
+        if matches!(i % 21, 2..=4 | 10..=13) {
             for addr in (0x26f0..0x2920).step_by(4) {
                 assert_eq!(
                     fast.r32(addr),
@@ -60,7 +85,7 @@ fn common_encodings_match_single_stepping() {
             }
         }
     }
-    assert!(count > 9500);
+    assert!(count > 16_000);
 }
 
 #[test]

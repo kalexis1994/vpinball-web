@@ -333,13 +333,13 @@ export async function removeRom(set: string): Promise<void> {
   });
 }
 
-/** Bytes of a ROM zip, or null if the library does not have that set. */
-export async function readRom(set: string): Promise<Uint8Array | null> {
+/** Leave large ZIPs backed by IndexedDB until a worker needs a range. */
+export async function readRom(set: string): Promise<Blob | null> {
   try {
     const blob = await transact([STORE_ROMS], 'readonly', (tx) =>
       promisify(tx.objectStore(STORE_ROMS).get(set.toLowerCase()) as IDBRequest<Blob | undefined>),
     );
-    return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
+    return blob ?? null;
   } catch {
     return null;
   }

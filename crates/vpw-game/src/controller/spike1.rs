@@ -1,5 +1,4 @@
 //! Bridge between the table clock and the user-mode SPIKE 1 board.
-use std::io::Cursor;
 use vpw_spike1::{Firmware, Game, Process, Stop};
 
 pub(super) struct Board {
@@ -16,8 +15,8 @@ pub(super) struct Board {
 }
 
 impl Board {
-    pub fn open(game: Game, archive: Vec<u8>) -> Result<Self, String> {
-        let process = Firmware::open(game, Cursor::new(archive))?.into_process()?;
+    pub fn open(game: Game, archive: impl super::RomArchive + 'static) -> Result<Self, String> {
+        let process = Firmware::open(game, archive)?.into_process()?;
         if process.node_addresses().is_empty() {
             return Err("Missing SPIKE 1 board table".into());
         }

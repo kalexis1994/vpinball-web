@@ -8,6 +8,7 @@
 #![cfg(target_arch = "wasm32")]
 
 mod interface;
+mod rom_archive;
 pub mod table_api;
 mod touch_switches;
 
@@ -72,6 +73,8 @@ pub fn init() {
 /// performance, so we measure before optimising.
 #[derive(Default)]
 struct FrameStats {
+    board_ms_total: f64,
+    measured_frames: u32,
     frames: u32,
     physics_ticks: u64,
     window_start_ms: f64,
@@ -440,19 +443,35 @@ impl Player {
         let dt = ((now_ms - self.last_ms) / 1000.0).clamp(0.0, self.clock.max_catch_up_seconds());
         self.last_ms = now_ms;
 
-        let ticks = self.clock.advance(dt);
+        // A long burst of ARM audio work can otherwise hold up input, display
+        // and audio delivery for 250 ms at a time. Keep pending ticks in order.
+        const SPIKE_TICKS_PER_FRAME: u32 = 40;
+        let ticks = if self
+            .table
+            .as_ref()
+            .is_some_and(|table| table.machine().uses_spike1())
+        {
+            self.clock.advance_bounded(dt, SPIKE_TICKS_PER_FRAME)
+        } else {
+            self.clock.advance(dt)
+        };
         self.elapsed_ticks += u64::from(ticks);
 
         let (mut step_ms, mut sync_ms) = (0.0f32, 0.0f32);
         if let Some(table) = &mut self.table {
             // The physics runs at a fixed 1000 Hz, decoupled from the frame
             // rate, exactly as in the original (`PhysicsEngine::UpdatePhysics`).
-            // The worst case is a tab coming back from the background owing a
-            // quarter of a second: `dt` is clamped above, so that is 250 steps
-            // at once and `FixedStep` caps it at 100 anyway.
             let t0 = clock_ms();
+            let profile = table.telemetry_enabled();
+            if profile {
+                self.stats.measured_frames += 1;
+            }
             for _ in 0..ticks {
-                table.step();
+                if profile {
+                    self.stats.board_ms_total += table.step_with_board_clock(clock_ms);
+                } else {
+                    table.step();
+                }
                 self.touch_switches.tick(table);
             }
             // The physics has caught up, so the script may sync with the ROM:
@@ -1158,7 +1177,7 @@ thread_local! {
     /// Same arrangement as the libraries, for the same reason: on a ROM table
     /// the rules live in a firmware image that ships separately from the
     /// `.vpx`, and a browser has nowhere to look for it.
-    static ROMS: RefCell<HashMap<String, Rc<[u8]>>> = RefCell::new(HashMap::new());
+    static ROMS: RefCell<HashMap<String, rom_archive::Source>> = RefCell::new(HashMap::new());
     /// Saved settings, audits and high scores, by set name.
     static SAVES: RefCell<HashMap<String, Rc<[u8]>>> = RefCell::new(HashMap::new());
 }
@@ -1169,11 +1188,19 @@ thread_local! {
 /// Call it before `loadTable`. A ROM table without its ROM still loads and the
 /// ball still moves; it just never scores, because nothing is running the game.
 #[wasm_bindgen(js_name = addRom)]
-pub fn add_rom(set: String, zip: Vec<u8>) {
+pub fn add_rom(set: String, zip: js_sys::Uint8Array) {
     ROMS.with(|r| {
         r.borrow_mut()
-            .insert(set.to_ascii_lowercase(), Rc::from(zip))
+            .insert(set.to_ascii_lowercase(), rom_archive::Source::Bytes(zip))
     });
+}
+
+/// Worker-only path for large archives. IndexedDB keeps the backing file.
+#[wasm_bindgen(js_name = addRomBlob)]
+pub fn add_rom_blob(set: String, zip: web_sys::Blob) -> Result<(), JsValue> {
+    let source = rom_archive::Source::Blob(zip, web_sys::FileReaderSync::new()?);
+    ROMS.with(|r| r.borrow_mut().insert(set.to_ascii_lowercase(), source));
+    Ok(())
 }
 
 /// Restores a machine's battery-backed memory from a previous session.
@@ -1246,15 +1273,27 @@ impl Clock for PageClock {
 struct PageRoms(Option<vpw_table::EmbeddedRom>);
 
 impl RomSource for PageRoms {
+    fn open_archive(&self, set: &str) -> Option<Box<dyn vpw_game::controller::RomArchive>> {
+        if self.0.is_some() {
+            return None;
+        }
+        let reader = ROMS.with(|r| {
+            r.borrow()
+                .get(&set.to_ascii_lowercase())
+                .map(|s| s.reader())
+        })?;
+        Some(Box::new(reader))
+    }
+
     fn read(&self, set: &str) -> Option<Vec<u8>> {
         if let Some(rom) = &self.0 {
             return rom.read(set);
         }
-        ROMS.with(|r| {
-            r.borrow()
-                .get(&set.to_ascii_lowercase())
-                .map(|z| z.to_vec())
-        })
+        use std::io::Read;
+        let mut reader = self.open_archive(set)?;
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).ok()?;
+        Some(bytes)
     }
 
     fn cmos(&self, set: &str) -> Option<Vec<u8>> {
@@ -1341,6 +1380,12 @@ pub struct SceneStats {
 /// Frames per second, physics ticks per second, and the state of the game.
 #[wasm_bindgen]
 pub struct LoopStats {
+    #[wasm_bindgen(js_name = boardMsTotal, readonly)]
+    pub board_ms_total: f64,
+    #[wasm_bindgen(js_name = measuredFrames, readonly)]
+    pub measured_frames: u32,
+    #[wasm_bindgen(js_name = wasmMiB, readonly)]
+    pub wasm_mib: f64,
     #[wasm_bindgen(js_name = stepMs, readonly)]
     pub step_ms: f64,
     #[wasm_bindgen(js_name = syncMs, readonly)]
@@ -1497,6 +1542,9 @@ pub fn loop_stats() -> Option<LoopStats> {
             let gpu = player.renderer.gpu_times();
             let (width, height) = player.renderer.scene_size();
             LoopStats {
+                board_ms_total: s.board_ms_total,
+                measured_frames: s.measured_frames,
+                wasm_mib: core::arch::wasm32::memory_size(0) as f64 / 16.,
                 step_ms: s.step_ms_avg,
                 sync_ms: s.sync_ms_avg,
                 render_ms: s.render_ms_avg,
@@ -2319,6 +2367,10 @@ pub fn load_table(bytes: &[u8]) -> Result<SceneStats, JsValue> {
                 table.items().len(),
             );
         }
+        // A new table must never inherit pending ticks from the previous guest.
+        player.clock = FixedStep::default();
+        player.stats = FrameStats::default();
+        player.last_ms = clock_ms();
         player.table = Some(table);
 
         let s = player

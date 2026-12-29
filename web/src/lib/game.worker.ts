@@ -12,6 +12,7 @@
 import init, * as wasm from '../wasm/vpw_player.js';
 import wasmUrl from '../wasm/vpw_player_bg.wasm?url';
 import { cardImage, loopStats, sceneStats } from './hostShared';
+import { provideWorkerRom } from './workerRom';
 
 interface Request {
   id: number;
@@ -123,6 +124,8 @@ async function dispatch(op: string, args: unknown[]): Promise<unknown> {
       }
       return undefined;
     }
+    case 'addRomBlob':
+      return provideWorkerRom(args[0] as string, args[1] as Blob);
     case 'audio': {
       const a = args[0] as { port: MessagePort; rate: number };
       feed = a.port;

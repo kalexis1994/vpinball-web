@@ -56,6 +56,12 @@ pub trait RomSource {
     /// The bytes of `<set>.zip`, or `None` if it is not available.
     fn read(&self, set: &str) -> Option<Vec<u8>>;
 
+    /// Optional random access for large sets. The machine owns the reader
+    /// until shutdown, so a host can serve pages without copying the ZIP.
+    fn open_archive(&self, _set: &str) -> Option<Box<dyn RomArchive>> {
+        None
+    }
+
     /// The machine's saved settings, audits and high scores, if there are any.
     ///
     /// This lives next to the ROM because it belongs to the same thing — the
@@ -65,6 +71,9 @@ pub trait RomSource {
         None
     }
 }
+
+pub trait RomArchive: std::io::Read + std::io::Seek {}
+impl<T: std::io::Read + std::io::Seek> RomArchive for T {}
 
 /// The 1.4H Coin Play clone stops at U22 with standard boot diagnostics.
 /// Prefer the compatible arcade parent when supplied. Keep the actual set
@@ -626,6 +635,10 @@ impl Machine {
         self.running.get()
     }
 
+    pub fn uses_spike1(&self) -> bool {
+        matches!(*self.board.borrow(), Hardware::Spike1(_))
+    }
+
     /// Snapshot for corpus reports. Only the Rust SPIKE backend exposes raw bus traffic.
     pub fn spike1_bus_stats(&self) -> Option<vpw_spike1::BusStats> {
         match &*self.board.borrow() {
@@ -636,7 +649,7 @@ impl Machine {
 
     // Break retention of large firmware archives through script reference cycles.
     pub(crate) fn release_board(&self) {
-        let release = matches!(*self.board.borrow(), Hardware::Spike1(_));
+        let release = self.uses_spike1();
         #[cfg(all(windows, target_arch = "x86_64"))]
         let release = release || matches!(*self.board.borrow(), Hardware::Pinmame(_));
         if release {
@@ -684,9 +697,7 @@ impl Machine {
         let reference = false;
         let which = if let Some(game) = vpw_spike1::find(set) {
             if !reference {
-                let board = spike1::Board::open(game, archive.into_owned())?;
-                *self.board.borrow_mut() = Hardware::Spike1(Box::new(board));
-                return self.finish_loading(set);
+                return self.load_spike1(game, std::io::Cursor::new(archive.into_owned()));
             }
             vpw_spike1::Firmware::open(game, std::io::Cursor::new(zip))?;
             Which::Native(game.set)
@@ -807,6 +818,16 @@ impl Machine {
         }
 
         self.finish_loading(set)
+    }
+
+    fn load_spike1(
+        &self,
+        game: vpw_spike1::Game,
+        archive: impl RomArchive + 'static,
+    ) -> Result<(), String> {
+        let board = spike1::Board::open(game, archive)?;
+        *self.board.borrow_mut() = Hardware::Spike1(Box::new(board));
+        self.finish_loading(game.set)
     }
 
     fn finish_loading(&self, set: &str) -> Result<(), String> {
@@ -1573,6 +1594,11 @@ impl Controller {
         if set.is_empty() {
             return Err(VbError::new(5, "the game name was never set"));
         }
+        if let Some(game) = vpw_spike1::find(&set)
+            && let Some(archive) = self.roms.open_archive(game.set)
+        {
+            return self.report_start(game.set, self.machine.load_spike1(game, archive));
+        }
         let Some((set, zip)) = resolve_table_rom(&*self.roms, &set) else {
             let why = format!("no ROM available for '{set}'");
             log::warn!("{why}");
@@ -1582,11 +1608,16 @@ impl Controller {
             // cannot start, and that is the truth.
             return Err(VbError::new(5, why));
         };
-        match self.machine.load_archive(
+        let result = self.machine.load_archive(
             set,
             std::borrow::Cow::Owned(zip),
             self.roms.cmos(set).as_deref(),
-        ) {
+        );
+        self.report_start(set, result)
+    }
+
+    fn report_start(&self, set: &str, result: Result<(), String>) -> VbResult<Value> {
+        match result {
             Ok(()) => {
                 log::trace!("ROM '{set}' running");
                 *self.failure.borrow_mut() = None;

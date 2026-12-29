@@ -1,6 +1,73 @@
 use super::{CARRY, OVERFLOW, PC, SIGN, User, ZERO};
 
 impl User {
+    /// Register-controlled shifts use the low byte, including counts >= 32.
+    /// Leave flag updates and the pipelined PC to the reference decoder.
+    #[inline]
+    pub(super) fn register_shift(&mut self, op: u32) -> bool {
+        let dest = ((op >> 12) & 15) as usize;
+        let source = (op & 15) as usize;
+        let count = ((op >> 8) & 15) as usize;
+        let left = ((op >> 16) & 15) as usize;
+        if op & (1 << 20) != 0 || dest == PC || source == PC || count == PC || left == PC {
+            return false;
+        }
+        let value = self.regs[source];
+        let shift = self.regs[count] & 255;
+        let shifted = match (op >> 5) & 3 {
+            0 => value.checked_shl(shift).unwrap_or(0),
+            1 => value.checked_shr(shift).unwrap_or(0),
+            2 => ((value as i32) >> shift.min(31)) as u32,
+            _ => value.rotate_right(shift),
+        };
+        self.regs[dest] = match (op >> 21) & 15 {
+            12 => self.regs[left] | shifted,
+            13 if left == 0 => shifted,
+            _ => return false,
+        };
+        true
+    }
+
+    // DSP code uses both 32-bit multiply-accumulate and 64-bit products.
+    #[inline]
+    pub(super) fn multiply(&mut self, op: u32) -> bool {
+        let hi = ((op >> 16) & 15) as usize;
+        let lo = ((op >> 12) & 15) as usize;
+        let rs = ((op >> 8) & 15) as usize;
+        let rm = (op & 15) as usize;
+        if hi == PC || lo == PC || rs == PC || rm == PC {
+            return false;
+        }
+        let a = self.regs[rs];
+        let b = self.regs[rm];
+        let accumulate = op & (1 << 21) != 0;
+        let (upper, zero) = if op & (1 << 23) != 0 {
+            let mut product = if op & (1 << 22) != 0 {
+                (i64::from(a as i32) * i64::from(b as i32)) as u64
+            } else {
+                u64::from(a) * u64::from(b)
+            };
+            if accumulate {
+                let addend = (u64::from(self.regs[hi]) << 32) | u64::from(self.regs[lo]);
+                product = product.wrapping_add(addend);
+            }
+            self.regs[hi] = (product >> 32) as u32;
+            self.regs[lo] = product as u32;
+            ((product >> 32) as u32, product == 0)
+        } else {
+            let mut product = a.wrapping_mul(b);
+            if accumulate {
+                product = product.wrapping_add(self.regs[lo]);
+            }
+            self.regs[hi] = product;
+            (product, product == 0)
+        };
+        if op & (1 << 20) != 0 {
+            self.cpsr = (self.cpsr & !(SIGN | ZERO)) | (upper & SIGN) | (u32::from(zero) << 30);
+        }
+        true
+    }
+
     #[inline]
     pub(super) fn arithmetic(&mut self, op: u32) -> bool {
         let operation = (op >> 21) & 15;
@@ -66,6 +133,10 @@ impl User {
                 }
                 result
             }
+            5 if !flags => left.wrapping_add(right).wrapping_add((self.cpsr >> 29) & 1),
+            6 if !flags => left
+                .wrapping_sub(right)
+                .wrapping_sub((!self.cpsr >> 29) & 1),
             12 => left | right,
             13 => right,
             14 => left & !right,

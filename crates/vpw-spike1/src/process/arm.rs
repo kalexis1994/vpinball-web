@@ -76,6 +76,18 @@ impl User {
                 self.regs[PC] = target.wrapping_sub(4);
                 true
             }
+            0 if op & 0x90 == 0x90 && op & 0x60 != 0 => self.extra_transfer(op, memory),
+            0 if op & 0x0fc0_00f0 == 0x90 || op & 0x0f80_00f0 == 0x0080_0090 => self.multiply(op),
+            0 if op & 0x0fff_0ff0 == 0x016f_0f10 => {
+                let dest = ((op >> 12) & 15) as usize;
+                let source = (op & 15) as usize;
+                if dest == PC || source == PC {
+                    return false;
+                }
+                self.regs[dest] = self.regs[source].leading_zeros();
+                true
+            }
+            0 if op & 0x90 == 0x10 => self.register_shift(op),
             0 if op & 0x10 != 0 => false,
             0 | 1 => self.arithmetic(op),
             2 | 3 => self.transfer(op, memory),
@@ -94,6 +106,9 @@ impl User {
     }
 }
 
+// Keep the interpreter loop separate from the scheduler and syscall dispatcher
+// so a browser can tier up the hot code independently.
+#[cfg_attr(target_arch = "wasm32", inline(never))]
 pub(super) fn run(cpu: &mut Cpu, memory: &mut AddressSpace, budget: u32) -> Burst {
     let mut user = User {
         regs: std::array::from_fn(|i| cpu.reg_get(Mode::User, i as u8)),
