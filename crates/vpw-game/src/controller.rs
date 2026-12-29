@@ -794,6 +794,11 @@ impl Machine {
         match det.sound {
             Some(vpw_ws::games::DetectedSound::At91 { bios, u7, samples }) => {
                 machine.load_sound(bios, u7, samples);
+                if let (Some(vpw_ws::AnySound::At91(board)), Some(gain)) =
+                    (&mut machine.sound, vpw_ws::games::at91_playback_gain(set))
+                {
+                    board.set_playback_gain(gain);
+                }
             }
             Some(vpw_ws::games::DetectedSound::Bsmt { u7, samples }) => {
                 machine.load_sound_bsmt(u7, samples);

@@ -128,7 +128,7 @@ impl Activity {
     pub fn level_error(&self, set: &str) -> Option<&'static str> {
         // Only apply calibrated bounds to sets measured with factory settings.
         let minimum_rms = match set.to_ascii_lowercase().as_str() {
-            "monopoly" | "afm_113b" | "tom_13" => 768.,
+            "monopoly" | "afm_113b" | "tom_13" | "mm_109b" | "lotr" | "sprk_103" => 768.,
             "apollo13" | "jupk_600" => 256.,
             _ => return None,
         };
@@ -155,11 +155,13 @@ impl Activity {
 #[test]
 fn quiet_sustained_playback_fails_the_calibrated_gameplay_floor() {
     let mut monitor = Activity::default();
-    let quiet = [[0.015625; 2], [-0.015625; 2]].repeat(AUDIO_RATE as usize / 2);
+    let quiet = [[0.01953125; 2], [-0.01953125; 2]].repeat(AUDIO_RATE as usize / 2);
     monitor.observe(&quiet, quiet.len());
     assert!(monitor.has_sustained_signal());
-    assert_eq!(monitor.rms_pcm16(), [512.; 2]);
-    let sets = ["MONOPOLY", "afm_113b", "tom_13"];
+    assert_eq!(monitor.rms_pcm16(), [640.; 2]);
+    let sets = [
+        "MONOPOLY", "afm_113b", "tom_13", "mm_109b", "LOTR", "sprk_103",
+    ];
     for set in sets {
         assert!(monitor.level_error(set).is_some());
     }

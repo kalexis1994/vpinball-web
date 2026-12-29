@@ -91,9 +91,16 @@ pub fn bsmt_playback_gain(set: &str) -> f32 {
         48.0
     } else if set.eq_ignore_ascii_case("monopoly") {
         16.0
+    } else if set.eq_ignore_ascii_case("sprk_103") {
+        3.25
     } else {
         1.0
     }
+}
+
+/// The AT91 stereo output is left untouched on unmeasured revisions.
+pub fn at91_playback_gain(set: &str) -> Option<f32> {
+    set.eq_ignore_ascii_case("lotr").then_some(5.0)
 }
 
 pub fn all() -> impl Iterator<Item = Game> {
@@ -280,8 +287,17 @@ mod tests {
         assert_eq!(bsmt_playback_gain("APOLLO13"), 48.);
         assert_eq!(bsmt_playback_gain("MONOPOLY"), 16.);
         assert_eq!(bsmt_playback_gain("monop301"), 1.);
-        assert_eq!(bsmt_playback_gain("sprk_103"), 1.);
+        assert_eq!(bsmt_playback_gain("SPRK_103"), 3.25);
+        assert_eq!(bsmt_playback_gain("sprk_096"), 1.);
+        assert_eq!(bsmt_playback_gain("lotr"), 1.);
         assert_eq!(bsmt_playback_gain("unknown"), 1.);
+    }
+
+    #[test]
+    fn at91_compensation_is_specific_to_measured_rom_sets() {
+        assert_eq!(at91_playback_gain("LOTR"), Some(5.0));
+        assert_eq!(at91_playback_gain("lotr_le"), None);
+        assert_eq!(at91_playback_gain("sprk_103"), None);
     }
 
     #[test]

@@ -72,6 +72,15 @@ fn theatre_of_magic(set: &'static str, image: &'static str) -> Game {
 }
 
 impl Game {
+    /// Only compensate revisions measured at factory volume.
+    fn dcs_playback_gain(&self) -> Option<f32> {
+        match self.set {
+            "afm_113b" | "tom_13" => Some(8.0),
+            "mm_109b" => Some(7.0),
+            _ => None,
+        }
+    }
+
     // PinMAME's init_afm and init_mm expose the ROM's flipper enable
     // flag as virtual solenoid 31. Other sets retain the GI relay mapping.
     fn fast_flip_address(&self) -> Option<usize> {
@@ -109,12 +118,8 @@ impl Game {
             }
             Board::Security | Board::Wpc95 => {
                 let mut sound = crate::dcs::Dcs::from_images(self.set, images)?;
-                // The measured sets run near 240 PCM units RMS at factory
-                // volume. Limit calibration to these exact revisions.
-                if matches!(self.set, "afm_113b" | "tom_13")
-                    && let Some(board) = &mut sound
-                {
-                    board.set_playback_gain(8.0);
+                if let (Some(board), Some(gain)) = (&mut sound, self.dcs_playback_gain()) {
+                    board.set_playback_gain(gain);
                 }
                 self.boot_with_sound(image, saved, sound)
             }
@@ -166,4 +171,12 @@ impl Game {
         }
         Ok(machine)
     }
+}
+
+#[test]
+fn dcs_playback_gain_only_applies_to_measured_revisions() {
+    assert_eq!(find("MM_109B").unwrap().dcs_playback_gain(), Some(7.0));
+    assert_eq!(find("afm_113b").unwrap().dcs_playback_gain(), Some(8.0));
+    assert_eq!(find("tom_13").unwrap().dcs_playback_gain(), Some(8.0));
+    assert_eq!(find("tom_14hb").unwrap().dcs_playback_gain(), None);
 }

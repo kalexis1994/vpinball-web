@@ -20,6 +20,12 @@ impl Default for CabinetPlayback {
 }
 
 impl CabinetPlayback {
+    pub fn with_gain(gain: f32) -> Self {
+        let mut playback = Self::default();
+        playback.set_gain(gain);
+        playback
+    }
+
     pub fn reset(&mut self) {
         self.limiter.reset();
     }

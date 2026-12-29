@@ -156,9 +156,7 @@ impl Dcs {
     /// The raw board and its DAC counters remain at firmware levels. Only
     /// the player opts into cabinet amplification after interpolation.
     pub(crate) fn set_playback_gain(&mut self, gain: f32) {
-        let mut playback = vpw_audio::CabinetPlayback::default();
-        playback.set_gain(gain);
-        self.playback = Some(playback);
+        self.playback = Some(vpw_audio::CabinetPlayback::with_gain(gain));
     }
 
     /// Resample without restarting the fractional phase at frame boundaries.

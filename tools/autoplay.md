@@ -187,9 +187,9 @@ These checks detect silent output but cannot certify loudness or fidelity.
 
 The `ac_rms_pcm16` array reports each channel in signed 16-bit units after
 subtracting its mean. At factory settings the minimum gameplay AC RMS is
-256 for `apollo13` and `jupk_600`, and 768 for `monopoly`, `afm_113b` and
-`tom_13`. These sets fail if both channels fall below their threshold or
-either channel reaches full scale after Start.
+256 for `apollo13` and `jupk_600`, and 768 for `monopoly`, `afm_113b`,
+`tom_13`, `mm_109b`, `lotr` and `sprk_103`. These sets fail if both channels
+fall below their threshold or either channel reaches full scale after Start.
 `mixed_full_scale_frames` measures frames reaching 1.0 in either channel
 after adding table effects and applying the mixer gains. This count must
 stay at zero for every completed ROM game. The final mixer limits peaks
@@ -211,6 +211,24 @@ applies 16x to `monopoly` after stereo fold-down and 8x to `afm_113b` and
 `tom_13` after DCS resampling, using the same limiter. These gains target
 roughly 1800–2000 PCM units of gameplay AC RMS. Raw board measurements
 and other revisions retain their original levels.
+
+The same replay window gave the following results for the other measured
+revisions. RMS is in PCM16 units before player gain, with stereo folded
+to mono. Switch timing at 60 Hz can produce different calls and effects.
+
+| ROM | Package | PinMAME RMS | Rust RMS | Cabinet gain |
+|---|---|---:|---:|---:|
+| `mm_109b` | Medieval Madness VPW | 277 | 275 | 7x |
+| `lotr` | Lord of the Rings JPSalas | 401 | 395 | 5x |
+| `lotr` | Lord of the Rings Valinor | 457 | 400 | 5x |
+| `sprk_103` | South Park Bigus | 574 | 586 | 3.25x |
+| `sprk_103` | South Park Hybrid | 634 | 720 | 3.25x |
+
+The AT91 path combines channels before limiting at the firmware sample
+rate. The raw stereo API remains available for hardware comparisons.
+South Park Hybrid also exercises the limiter around 72.6 seconds on seed 1.
+Its sound program starts all eleven BSMT voices at full volume on the same
+sample. Check both gameplay RMS and peaks when changing these gains.
 
 Run `cargo test --release -p vpw-game --test rom_boards` with `VPW_ROMS`
 set to include the SAM coin and Start sequence without a VPX. A positive
