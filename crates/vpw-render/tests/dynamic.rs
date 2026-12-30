@@ -493,7 +493,7 @@ fn a_baked_surface_can_occlude_a_later_light_map_behind_it() {
     scene.lighting.ambient = [0.0; 3];
     scene.lighting.env_scale = 0.0;
     let uploaded = gpu.upload(&scene);
-    let mut render = |depth_mask| {
+    let mut render = |depth_mask, opacity| {
         let mut surface = light_layer("Glass", None);
         surface.mesh.additive = None;
         surface.mesh.depth_bias = 100.0;
@@ -507,19 +507,24 @@ fn a_baked_surface_can_occlude_a_later_light_map_behind_it() {
         let lamp = light_layer("Lamp", None);
         gpu.upload_dynamic(&scene, &[surface, lamp]);
         let parts = gpu.dynamic.as_mut().unwrap();
-        parts.set_part_appearance(&gpu.queue, 0, 0.5, 1.0);
+        parts.set_part_appearance(&gpu.queue, 0, opacity, 1.0);
         parts.set_part_tint(&gpu.queue, 0, [0.0, 1.0, 0.0]);
         parts.set_part_tint(&gpu.queue, 1, [1.0, 0.0, 0.0]);
         let frame = gpu.render(&uploaded, &top_down());
         let center = ((H / 2 * W) + W / 2) as usize * 4;
         [frame[center], frame[center + 1]]
     };
-    let masked = render(true);
-    let open = render(false);
+    let masked = render(true, 0.5);
+    let open = render(false, 0.5);
     assert!(
         masked[1] > masked[0] && open[0] > masked[0],
         "masked {masked:?}, open {open:?}"
     );
+    // Even at zero color coverage the depth-writing version must still
+    // occlude the lamp. Only the read-only pass may discard this fragment.
+    let invisible_mask = render(true, 0.0);
+    let invisible_glass = render(false, 0.0);
+    assert!(invisible_glass[0] > invisible_mask[0]);
 }
 
 #[test]
@@ -595,6 +600,27 @@ fn primitive_opacity_fades_the_mesh_and_restores_opaque_depth_writes() {
     assert!(changed(&hidden, &faded).len() > 200);
     assert!(changed(&faded, &opaque).len() > 200);
     assert_eq!(opaque, draw(1.0));
+}
+
+#[test]
+fn black_additive_tint_skips_the_layer_until_its_color_returns() {
+    let Some(mut held) = gpu() else { return };
+    let gpu = &mut *held;
+    let scene = floor_scene();
+    let uploaded = gpu.upload(&scene);
+    let camera = top_down();
+    gpu.upload_dynamic(&scene, &[]);
+    let floor = gpu.render(&uploaded, &camera);
+    gpu.upload_dynamic(&scene, &[light_layer("Map", None)]);
+    let mut paint = |tint| {
+        let parts = gpu.dynamic.as_mut().unwrap();
+        parts.set_part_tint(&gpu.queue, 0, tint);
+        gpu.render(&uploaded, &camera)
+    };
+    let bright = paint([1.0; 3]);
+    assert!(floor != bright);
+    assert!(floor == paint([0.0; 3]));
+    assert!(bright == paint([1.0; 3]));
 }
 
 #[test]

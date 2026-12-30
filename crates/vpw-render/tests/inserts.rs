@@ -258,6 +258,34 @@ fn split(pixels: &[u8]) -> i32 {
 }
 
 #[test]
+fn lamp_fades_and_temporary_bake_levels_restore_the_same_live_frame() {
+    let Some(mut held) = gpu() else { return };
+    let gpu = &mut *held;
+    let scene = scene("", false, "", 1.0);
+    let uploaded = gpu.upload(&scene);
+    gpu.upload_lights(&scene);
+    let camera = Camera::framing(
+        scene.playfield.min,
+        scene.playfield.max,
+        W as f32 / H as f32,
+    );
+    let bright = gpu.render(&uploaded, &camera);
+    gpu.lights.set_state(0, 1.0, 0.25);
+    let dim = gpu.render(&uploaded, &camera);
+    assert!(bright != dim);
+    assert!(dim == gpu.render(&uploaded, &camera));
+    for forced in [0.0, 0.9] {
+        gpu.lights
+            .prepare(&gpu.device, &gpu.queue, Some(&[forced]), false);
+        assert!(dim == gpu.render(&uploaded, &camera));
+    }
+    gpu.lights.set_state(0, 0.0, 1.0);
+    assert!(dim != gpu.render(&uploaded, &camera));
+    gpu.lights.set_state(0, 1.0, 1.0);
+    assert!(bright == gpu.render(&uploaded, &camera));
+}
+
+#[test]
 fn an_insert_with_a_picture_shows_the_picture_and_not_a_disc() {
     let Some(mut gpu) = gpu() else { return };
 

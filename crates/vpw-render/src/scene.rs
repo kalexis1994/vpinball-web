@@ -910,8 +910,7 @@ pub fn white_texture(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Textur
 /// Nothing about a surface applies: it is not rough, it does not reflect, it
 /// has no clearcoat. All the shader needs is the colour to multiply the texture
 /// by — already carrying the intensity, as the original does
-/// (`primitive.cpp:1170`) — and the flag that sends it down the unshaded
-/// branch.
+/// (`primitive.cpp:1170`). Keep the unshaded tag for older benchmark shaders.
 pub fn additive_material(color: [f32; 3], alpha: f32) -> GpuMaterial {
     let mut data = GpuMaterial::from_inputs(&Default::default(), true, -1.0);
     data.base_color = [color[0] * alpha, color[1] * alpha, color[2] * alpha, alpha];

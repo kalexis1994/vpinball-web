@@ -79,11 +79,20 @@ fn vs_light(
 /// attenuation times the lamp's intensity — the `atten*lightColor_intensity.w`
 /// that both of the original's light shaders build before they part ways over
 /// how to blend it.
-fn halo(world : vec3<f32>, center : vec4<f32>, color : vec4<f32>, color2 : vec4<f32>) -> vec4<f32> {
-    let len = length(center.xyz - world) * center.w;
+fn halo(len : f32, color : vec4<f32>, color2 : vec4<f32>) -> vec4<f32> {
     let atten = pow(1.0 - saturate(len), color2.a);
     let lcolor = mix(color2.rgb, color.rgb, sqrt(len));
     return vec4<f32>(lcolor, atten * color.a);
+}
+
+// The classic and transmission pipelines add a halo without writing depth.
+// Textured inserts also use halo(), but still draw artwork outside the disc.
+fn additive_halo(in : LightVsOut) -> vec4<f32> {
+    let len = length(in.l_center.xyz - in.world) * in.l_center.w;
+    if (len >= 1.0 && in.l_color2.a > 0.0) {
+        discard;
+    }
+    return halo(len, in.l_color, in.l_color2);
 }
 
 /// The bulb halo, which meets what is under it in two ways at once.
@@ -142,7 +151,7 @@ fn fs_bulb(in : LightVsOut) -> @location(0) vec4<f32> {
 /// that glows from underneath everywhere at once.
 @fragment
 fn fs_transmitted(in : LightVsOut) -> @location(0) vec4<f32> {
-    let lit = halo(in.world, in.l_center, in.l_color, in.l_color2);
+    let lit = additive_halo(in);
     // The same soft cap as `fs_bulb`, for the same reason: this buffer is
     // added onto every translucent plastic, and a two-hundred-strong flash
     // through it whites out the whole side of the table.
@@ -157,7 +166,7 @@ fn fs_transmitted(in : LightVsOut) -> @location(0) vec4<f32> {
 /// colour, and on a flat additive disc it is what the playfield already shows.
 @fragment
 fn fs_classic(in : LightVsOut) -> @location(0) vec4<f32> {
-    let lit = halo(in.world, in.l_center, in.l_color, in.l_color2);
+    let lit = additive_halo(in);
     let lcolor = lit.rgb;
     let contribution = lit.a;
 
@@ -313,7 +322,8 @@ fn fs_texel(in : LightVsOut) -> @location(0) vec4<f32> {
     color.a = color.a * material.base_color.a;
 
     if (in.l_color.a != 0.0) {
-        let lit = halo(in.world, in.l_center, in.l_color, in.l_color2);
+        let len = length(in.l_center.xyz - in.world) * in.l_center.w;
+        let lit = halo(len, in.l_color, in.l_color2);
         color = color + vec4<f32>(lit.rgb * lit.a, saturate(lit.a));
         color = overlay_hdr(pixel, color);
         color = screen_hdr(pixel, color);

@@ -24,6 +24,7 @@
 
 use std::collections::HashMap;
 use wgpu::util::DeviceExt;
+mod frame_upload;
 
 /// What the shader needs from each light.
 #[repr(C)]
@@ -265,6 +266,7 @@ pub struct Lights {
     /// indices fit in it before it must grow.
     frame_indices: Option<wgpu::Buffer>,
     frame_capacity: usize,
+    upload_cache: frame_upload::FrameUpload,
     /// What [`Lights::draw`] runs this frame.
     segments: Vec<Segment>,
     /// The transmitted-light pass's slice of the frame indices.
@@ -680,6 +682,7 @@ impl Lights {
             texel_binds: Vec::new(),
             frame_indices: None,
             frame_capacity: 0,
+            upload_cache: Default::default(),
             segments: Vec::new(),
             transmitted_range: (0, 0),
             transmitted_lamps: Vec::new(),
@@ -881,13 +884,16 @@ impl Lights {
         self.data_tex = Some(tex);
         self.frame_indices = None;
         self.frame_capacity = 0;
+        self.upload_cache = Default::default();
+        self.segments.clear();
+        self.transmitted_range = (0, 0);
+        self.transmitted_lamps.clear();
         self.dirty = true;
     }
 
-    /// Writes the frame's index list and, when a lamp changed, the data
-    /// texture. Once per frame, before any pass records: what used to be a
-    /// bind-and-draw per lamp becomes a texture upload and a few
-    /// `draw_indexed` ranges.
+    /// Refresh the changed span of the lamp texture before recording passes.
+    /// The index buffer and sorted segments survive intensity and tint changes
+    /// as long as the same lamps remain active.
     ///
     /// `levels` overrides what every lamp says it is showing — the flat bake
     /// photographs the table with levels of its own choosing, and the real
@@ -899,57 +905,13 @@ impl Lights {
         levels: Option<&[f32]>,
         room: bool,
     ) {
-        self.segments.clear();
-        self.transmitted_range = (0, 0);
-        self.transmitted_lamps.clear();
-        if self.lights.is_empty() {
+        if self.lights.is_empty()
+            || (!self.dirty && levels.is_none() && self.upload_cache.room == Some(room))
+        {
             return;
         }
 
-        if self.dirty || levels.is_some() {
-            let rows: Vec<GpuLight> = match levels {
-                Some(lv) => self
-                    .lights
-                    .iter()
-                    .enumerate()
-                    .map(|(i, l)| {
-                        let mut d = l.data;
-                        d.color[3] = lv.get(i).copied().unwrap_or(0.0);
-                        d
-                    })
-                    .collect(),
-                None => self.lights.iter().map(|l| l.data).collect(),
-            };
-            if let Some(tex) = &self.data_tex {
-                queue.write_texture(
-                    wgpu::TexelCopyTextureInfo {
-                        texture: tex,
-                        mip_level: 0,
-                        origin: wgpu::Origin3d::ZERO,
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    bytemuck::cast_slice(&rows),
-                    wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(64),
-                        rows_per_image: Some(rows.len() as u32),
-                    },
-                    wgpu::Extent3d {
-                        width: 4,
-                        height: rows.len() as u32,
-                        depth_or_array_layers: 1,
-                    },
-                );
-            }
-            // A forced view is a loan: the real levels go back up next frame.
-            self.dirty = levels.is_some();
-        }
-
         let level = |i: usize, l: &Light| {
-            // A lamp belonging to a room nobody is inside is off, which is the
-            // cheapest way to say "not drawn and not lighting anything": it
-            // falls out of every list below on the test each of them already
-            // makes.
             if l.scenery && !room {
                 return 0.0;
             }
@@ -958,7 +920,31 @@ impl Lights {
                 .unwrap_or_else(|| l.lamp.level())
         };
 
-        let mut ix: Vec<u32> = Vec::new();
+        let rows = self.lights.iter().enumerate().map(|(i, light)| {
+            let mut row = light.data;
+            if let Some(forced) = levels {
+                row.color[3] = forced.get(i).copied().unwrap_or(0.0);
+            }
+            (row, level(i, light) > 0.0)
+        });
+        let texture = self.data_tex.as_ref().expect("uploaded lamp texture");
+        let rebuild = self.upload_cache.sync(queue, texture, rows);
+        self.upload_cache.room = Some(room);
+        // A forced view is a loan. Restore the live levels next frame.
+        self.dirty = levels.is_some();
+        if !rebuild {
+            for (index, row) in &mut self.transmitted_lamps {
+                let light = &self.lights[*index];
+                *row = light.data;
+                row.color[3] = level(*index, light);
+            }
+            return;
+        }
+
+        self.segments.clear();
+        self.transmitted_lamps.clear();
+        let ix = &mut self.upload_cache.indices;
+        ix.clear();
         let push = |ix: &mut Vec<u32>, master: &[u32], l: &Light| {
             let (s, n) = l.range;
             ix.extend_from_slice(&master[s as usize..(s + n) as usize]);
@@ -968,7 +954,7 @@ impl Lights {
         let start = ix.len() as u32;
         for (i, l) in self.lights.iter().enumerate() {
             if !l.bulb && l.texel.is_none() && level(i, l) > 0.0 {
-                push(&mut ix, &self.master_indices, l);
+                push(ix, &self.master_indices, l);
             }
         }
         if ix.len() as u32 > start {
@@ -987,7 +973,7 @@ impl Lights {
                 // A lit insert draws dark too (`light.cpp:713-718`), when its
                 // picture says so.
                 if l.texel == Some(t) && (level(i, l) > 0.0 || l.drawn_when_off) {
-                    push(&mut ix, &self.master_indices, l);
+                    push(ix, &self.master_indices, l);
                 }
             }
             if ix.len() as u32 > start {
@@ -1006,7 +992,7 @@ impl Lights {
         for (i, l) in self.lights.iter().enumerate() {
             if l.bulb && level(i, l) > 0.0 {
                 let start = ix.len() as u32;
-                push(&mut ix, &self.master_indices, l);
+                push(ix, &self.master_indices, l);
                 if let Some(last) = self.segments.last_mut()
                     && last.depth == Some(l.sort_depth)
                 {
@@ -1031,7 +1017,7 @@ impl Lights {
                 let mut data = l.data;
                 data.color[3] = level(i, l);
                 self.transmitted_lamps.push((i, data));
-                push(&mut ix, &self.master_indices, l);
+                push(ix, &self.master_indices, l);
             }
         }
         self.transmitted_range = (start, ix.len() as u32 - start);
@@ -1049,8 +1035,14 @@ impl Lights {
             }));
         }
         if let Some(buffer) = &self.frame_indices {
-            queue.write_buffer(buffer, 0, bytemuck::cast_slice(&ix));
+            queue.write_buffer(buffer, 0, bytemuck::cast_slice(ix));
         }
+    }
+
+    /// Payload that a full index upload would send for the prepared frame.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn prepared_index_bytes(&self) -> usize {
+        std::mem::size_of_val(self.upload_cache.indices.as_slice())
     }
 
     /// Turns a lamp on, off, or part way, with no fade at all.

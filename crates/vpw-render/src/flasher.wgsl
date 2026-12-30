@@ -110,10 +110,10 @@ fn fs_flasher(in : VsOut) -> @location(0) vec4<f32> {
     // neither colour nor alpha, so the blend leaves the pixel alone whichever
     // blend it is.
     if (mode < 2.0 && p1.a <= f.tests.x) {
-        return vec4<f32>(0.0);
+        discard;
     }
     if (mode == 1.0 && p2.a <= f.tests.y) {
-        return vec4<f32>(0.0);
+        discard;
     }
 
     // Mode 2 wires the flat colour straight through.
@@ -141,6 +141,11 @@ fn fs_flasher(in : VsOut) -> @location(0) vec4<f32> {
         // `if`s matches zero.
     }
 
+    // Filters combine the two alphas. Only the final zero is neutral for
+    // painted, modulated and absorb blends. Black can still attenuate.
+    if (result.a == 0.0) {
+        discard;
+    }
     result = vec4<f32>(result.rgb * ball_visibility(f.shadow_light, in.world), result.a);
     if (f.tests.w == 0.0) {
         // Painted over: plain alpha blend. "Need to clamp here or we get some

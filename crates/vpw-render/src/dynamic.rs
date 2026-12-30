@@ -92,6 +92,14 @@ struct LightLayer {
     written: f32,
 }
 
+impl LightLayer {
+    fn contributes(&self) -> bool {
+        // SRC_ALPHA, ONE. A black additive tint has no effect even when
+        // its lamp is live. Keep the script state for the next tint change.
+        self.written != 0.0 && self.color != [0.0; 3]
+    }
+}
+
 /// One moving piece: a range of indices, a material and a matrix.
 struct Part {
     reflected: bool,
@@ -748,7 +756,7 @@ impl DynamicParts {
             // the script's visibility flag (primitive.cpp:1088).
             if !visible(i)
                 || !p.visible
-                || p.layer.as_ref().is_none_or(|layer| layer.written == 0.0)
+                || !p.layer.as_ref().is_some_and(LightLayer::contributes)
                 || p.index_count == 0
             {
                 continue;
@@ -771,7 +779,7 @@ impl DynamicParts {
                 return None;
             }
             match &part.layer {
-                Some(layer) if layer.written != 0.0 => Some((index, part.sort_key, true, false)),
+                Some(layer) if layer.contributes() => Some((index, part.sort_key, true, false)),
                 None if part.transparent => Some((
                     index,
                     part.sort_key,

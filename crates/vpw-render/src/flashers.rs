@@ -790,6 +790,9 @@ impl Flashers {
 
     pub(crate) fn layer_depths(&self) -> impl Iterator<Item = (usize, f32)> + '_ {
         self.visible_layers()
+            // Both display blends are neutral at zero opacity. Skip the
+            // thirteen taps without changing which display owns the HUD.
+            .filter(|(_, e)| e.shape.mode != RenderMode::Dmd || e.data.res[2] != 0.0)
             .map(|(i, e)| (i, e.shape.sort_depth(&e.state)))
     }
 

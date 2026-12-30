@@ -334,16 +334,41 @@ fn point_light(
     return out * frame.emission.rgb * aten + ambient * frame.ambient.rgb;
 }
 
-@fragment
-fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
+fn clip_reflection(world : vec3<f32>) {
     // The clip plane, which WebGPU has no fixed-function equivalent of: the
     // original sets one on the device (`RenderProbe.cpp:418`) and here the
     // fragment has to throw itself away.
     if (frame.clip.w != 0.0 || any(frame.clip.xyz != vec3<f32>(0.0))) {
-        if (dot(in.world, frame.clip.xyz) + frame.clip.w < 0.0) {
+        if (dot(world, frame.clip.xyz) + frame.clip.w < 0.0) {
             discard;
         }
     }
+}
+
+// Atlas lights use SRC_ALPHA, ONE and never write depth. Their empty
+// texels need neither a ball shadow nor an HDR destination blend.
+@fragment
+fn fs_additive(in : VsOut) -> @location(0) vec4<f32> {
+    clip_reflection(in.world);
+    let layer = material.base_color * textureSample(tex, samp, in.uv);
+    if (layer.a == 0.0 || all(layer.rgb == vec3<f32>(0.0))) {
+        discard;
+    }
+    return layer * ball_visibility(material.shadow_light, in.world);
+}
+
+@fragment
+fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
+    return shade_surface(in, false);
+}
+
+@fragment
+fn fs_blended(in : VsOut) -> @location(0) vec4<f32> {
+    return shade_surface(in, true);
+}
+
+fn shade_surface(in : VsOut, read_only_depth : bool) -> vec4<f32> {
+    clip_reflection(in.world);
 
     // The original's two routes: `ps_main` without texture
     // (`BasicShader.hlsl:320-323`) and `ps_main_texture` with one (`:371-374`).
@@ -364,22 +389,6 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
     // this slot is the playfield's baked-GI flag, not emission.)
     if (material.extra.w > 0.5 && material.extra.w < 1.5) {
         return vec4<f32>(texel.rgb * 2.0, texel.a);
-    }
-
-    // An additive layer: a copy of some geometry that carries a lamp's light
-    // and nothing else, to be added to what is already drawn. Unlit, because
-    // the lighting is what is painted into it; and multiplied by the colour,
-    // whose alpha is how bright that lamp is *right now* against how bright it
-    // is at full power. The original's `SHADER_TECHNIQUE_unshaded_with_texture`
-    // with `staticColor_Alpha` (`primitive.cpp:1166-1173`).
-    if (material.extra.w > 3.5 && material.extra.w < 4.5) {
-        // `staticColor_Alpha * tex2D(...)`, componentwise and including the
-        // alpha (`BasicShader.hlsl:432`). The alpha is not decoration here:
-        // the pass blends with `SRC_ALPHA, ONE`, so the texture's own alpha is
-        // the layer's **coverage** — where the atlas holds nothing for this
-        // lamp, nothing is added. Dropping it adds the whole atlas everywhere
-        // and the table comes out white.
-        return material.base_color * texel * ball_visibility(material.shadow_light, in.world);
     }
 
     // The head's artwork: also its own light — a sheet with tubes behind it —
@@ -439,6 +448,19 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
     let refl_sweep = length(fwidth(reflected_ray));
     let sweep_mip = log2(max(refl_sweep, 1e-6) * frame.env.y / 3.14159265);
 
+    // Derivatives must run before diverging on coverage. Edge opacity can
+    // make a zero-alpha texel visible. Depth-writing draws must also retain
+    // invisible occluders (including primitive depth masks).
+    let ndv = saturate(dot(n, v));
+    let translucent = alpha < 1.0;
+    if (translucent) {
+        alpha = geometric_opacity(ndv, alpha, material.clearcoat.a, material.extra.y);
+    }
+    let coverage = alpha * (1.0 - material.blend.y);
+    if (read_only_depth && coverage == 0.0) {
+        discard;
+    }
+
     let wrap = material.flags.z;
     let edge = material.flags.w;
 
@@ -487,7 +509,6 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
         }
     }
 
-    let ndv = saturate(dot(n, v));
     let diffuse_env = !is_metal && max_component(diffuse) > 0.0;
     let irradiance = env_irradiance_for_surface(n, diffuse_env, max_component(glossy), glossy_power);
     if (diffuse_env) {
@@ -641,10 +662,7 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
         }
     }
 
-    // Geometric opacity: the edge of a translucent part looks more solid, and
-    // a translucent one lets through whatever the lamps behind it are doing.
-    if (alpha < 1.0) {
-        alpha = geometric_opacity(ndv, alpha, material.clearcoat.a, material.extra.y);
+    if (translucent) {
         // `BasicShader.hlsl:337`. The square root is the original's, marked
         // there as magic; the alpha is in it because a surface that is barely
         // there transmits barely anything.
@@ -681,7 +699,5 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
     // the reason its own tone mapper carries the note that overflow is handled
     // by bloom.
 
-    // Primitive opacity is applied after the material's angle-dependent
-    // opacity, as in BasicShader's final staticColor_Alpha multiplication.
-    return vec4<f32>(color * material.tint.rgb, alpha * (1.0 - material.blend.y));
+    return vec4<f32>(color * material.tint.rgb, coverage);
 }

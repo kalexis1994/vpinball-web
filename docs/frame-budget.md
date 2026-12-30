@@ -224,6 +224,7 @@ material path and isolate batching from shader changes before rollout.
 
 The [follow-up shader trials](shader-trials.md) use timestamps on the same
 device and table to separate GPU execution from full-frame wall time.
+The [overdraw experiment](overdraw.md) uses the resulting build as its baseline.
 
 ## Reproduce a run
 

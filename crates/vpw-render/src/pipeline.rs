@@ -333,12 +333,22 @@ impl TablePipeline {
         });
 
         let vertex_attrs = [Some(GpuVertex::layout())];
+        // Native shader trials can load a pre-specialization material module.
+        // The player always uses the dedicated read-only depth entry points.
+        let legacy = cfg!(not(target_arch = "wasm32")) && !material.contains("fn fs_blended(");
         let make_with = |name: &str,
                          module: &wgpu::ShaderModule,
                          pipeline_layout: &wgpu::PipelineLayout,
                          blend: Option<wgpu::BlendState>,
                          depth_write: bool,
                          cull: Option<wgpu::Face>| {
+            let fragment = if depth_write || legacy {
+                "fs_main"
+            } else if blend == Some(wgpu::BlendState::ALPHA_BLENDING) {
+                "fs_blended"
+            } else {
+                "fs_additive"
+            };
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(name),
                 layout: Some(pipeline_layout),
@@ -350,7 +360,7 @@ impl TablePipeline {
                 },
                 fragment: Some(wgpu::FragmentState {
                     module,
-                    entry_point: Some("fs_main"),
+                    entry_point: Some(fragment),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: color_format,
                         blend,

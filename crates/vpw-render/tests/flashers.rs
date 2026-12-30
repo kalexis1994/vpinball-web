@@ -319,6 +319,38 @@ fn absorbing_glass_attenuates_the_background_and_follows_lamp_output() {
 }
 
 #[test]
+fn empty_flasher_texels_leave_all_three_blends_unchanged() {
+    use vpw_table::flasher::BlendMode;
+    let Some(mut held) = gpu() else { return };
+    let gpu = &mut *held;
+    let mut scene = with_flasher(&rectangle(-100.0, -100.0, 100.0, 100.0));
+    scene.images.push(vpw_table::geometry::Image {
+        name: "Empty".into(),
+        redrawn: false,
+        encoded: None,
+        rgba: Some(vec![255, 150, 50, 0]),
+        width: 1,
+        height: 1,
+        has_alpha: true,
+        alpha_test: -1.0,
+    });
+    let mut state = scene.flashers[0].state.clone();
+    state.image_a = "Empty".into();
+    let uploaded = gpu.upload(&scene);
+    gpu.upload_flashers(&scene);
+    let camera = top_down();
+    gpu.flashers
+        .set_state(&gpu.device, &gpu.queue, 0, &state, 0.0);
+    let plain = gpu.render(&uploaded, &camera);
+    for mode in [BlendMode::Painted, BlendMode::Add, BlendMode::Absorb] {
+        state.blend_mode = mode;
+        gpu.flashers
+            .set_state(&gpu.device, &gpu.queue, 0, &state, 1.0);
+        assert!(changed(&plain, &gpu.render(&uploaded, &camera)).is_empty());
+    }
+}
+
+#[test]
 fn script_can_select_a_picture_absent_from_initial_flasher_bindings() {
     let Some(mut held) = gpu() else { return };
     let gpu = &mut *held;

@@ -115,6 +115,10 @@ fn main() {
                 .set_ball_transform(&gpu.queue, 0, Some(position(n)));
             references.push((position(n), gpu.render(&uploaded, &camera)));
         }
+        eprintln!(
+            "Reusable light indices: {} bytes per unchanged frame",
+            gpu.lights.prepared_index_bytes()
+        );
         let mut variants = shader_trials::load(&gpu, std::path::Path::new(&directory));
         for (name, variant) in &mut variants {
             gpu.swap_variant(variant);
