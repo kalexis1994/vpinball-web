@@ -1,6 +1,5 @@
 import { audio, type Engine } from '../lib/audio';
 import { getHost, type PlayerHost } from '../lib/host';
-import { readMusic } from '../lib/library';
 
 type Track = { generation: number; path: string; volume: number };
 
@@ -14,9 +13,10 @@ export class TableMusic {
 
   private constructor(private tracks: Map<string, Blob>, private host: PlayerHost, private engine: Engine) {}
 
-  static async open(id: string) {
-    const tracks = await readMusic(id);
-    if (tracks?.size) return new TableMusic(tracks, await getHost(), await audio());
+  static async open(tracks?: Map<string, Blob>) {
+    if (!tracks?.size) return;
+    const files = new Map([...tracks].map(([name, file]) => [name.toLowerCase(), file]));
+    return new TableMusic(files, await getHost(), await audio());
   }
 
   async poll() {
@@ -24,7 +24,7 @@ export class TableMusic {
     if (this.closed || !track || track.generation === this.generation) return;
     this.stop();
     this.generation = track.generation;
-    const file = this.tracks.get(track.path.replace(/^(\.\/)?(music\/)?/, ''));
+    const file = this.tracks.get(track.path.toLowerCase().replace(/^(\.\/)?(music\/)?/, ''));
     if (!file) return;
     const player = new Audio();
     const url = URL.createObjectURL(file);

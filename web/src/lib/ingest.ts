@@ -24,9 +24,13 @@ import { playableRom } from './romCompatibility';
 import { collectFlexMedia, isFlexMedia } from './flexMedia';
 import { discoverPacks, type PinUpPack } from './pinUpPack';
 import type { ParsedTable, RomInfo, RomStatus, TableEntry } from './types';
+import type { StoredPack } from './library';
+import { collectMusic, collectOriginals } from './tableCompanions';
+import { packArchive } from './bundle/packArchive';
 
 /** A table found somewhere in what was dropped. */
 export interface FoundTable {
+  originals?: Map<string, Blob>;
   music?: () => Promise<Map<string, Blob>>;
   flexMedia?: Blob;
   /** Stable key across preview and import. */
@@ -107,6 +111,7 @@ export interface Progress {
 
 /** A candidate pulled out of the input, before anything is known about it. */
 interface Candidate {
+  originals?: Map<string, Blob>;
   music?: () => Promise<Map<string, Blob>>;
   origin: string;
   name: string;
@@ -172,14 +177,20 @@ export async function planImport(
       continue;
     }
 
+    const single = inner.filter(e => isTableFile(e.name)).length === 1;
     for (const entry of inner) {
       const origin = `${file.name} → ${entry.path}`;
+      const originals = new Map<string, Blob>();
       const candidate: Candidate = {
+        originals,
         origin,
         name: entry.name,
         music: () => collectMusic(file, entry, entries),
-        flexMedia: () => collectFlexMedia(file, entry, entries, (clip, done, total) =>
-          onProgress?.({ stage: 'reading', name: 'Converting ' + clip, done, total })),
+        flexMedia: async () => {
+          await collectOriginals(file, entry, entries, originals, single);
+          return collectFlexMedia(file, entry, entries, (clip, done, total) =>
+            onProgress?.({ stage: 'reading', name: 'Converting ' + clip, done, total }), originals);
+        },
         openFile: async () => new File([await readZipEntry(file, entry) as BlobPart], entry.name),
       };
       if (isGlass(entry.name)) glassFiles.push(candidate);
@@ -228,6 +239,7 @@ export async function planImport(
       origin: candidate.origin,
       fileName: candidate.name,
       music: candidate.music,
+      originals: candidate.originals,
       flexMedia,
       size: file.size,
       file,
@@ -366,23 +378,6 @@ export async function planImport(
   };
 }
 
-async function collectMusic(archive: File, table: ZipEntry, entries: ZipEntry[]) {
-  const tracks = new Map<string, Blob>();
-  const directory = table.path.slice(0, -table.name.length).toLowerCase() + 'music/';
-  let total = 0;
-  for (const entry of entries) {
-    const path = entry.path.toLowerCase();
-    if (!path.startsWith(directory) || !/\.(mp3|ogg|wav|m4a)$/i.test(path) || path.split('/').includes('..')) continue;
-    total += entry.size;
-    if (entry.size > 64 * 1024 ** 2 || total > 512 * 1024 ** 2 || tracks.size >= 512)
-      throw new Error('Table music exceeds import limits');
-    const bytes = await readZipEntry(archive, entry);
-    if (bytes.length !== entry.size) throw new Error('Invalid music entry size');
-    tracks.set(path.slice(directory.length), new Blob([bytes as BlobPart]));
-  }
-  return tracks;
-}
-
 export function packKey(entries: ZipEntry[]) {
   return discoverPacks(entries)[0]?.key;
 }
@@ -391,7 +386,8 @@ export function packKey(entries: ZipEntry[]) {
 export async function applyPlan(
   plan: Plan,
   add: {
-    table: (file: File, parsed: ParsedTable | null, glass?: File, flexMedia?: Blob, music?: Map<string, Blob>) => Promise<unknown>;
+    table: (file: File, parsed: ParsedTable | null, glass?: File, flexMedia?: Blob, music?: Map<string, Blob>,
+      originals?: Map<string, Blob>, pack?: StoredPack) => Promise<unknown>;
     backglass?: (id: string, file: File) => Promise<void>;
     rom: (file: File) => Promise<unknown>;
     pack?: (key: string, file: File, root: string, layout: string) => Promise<unknown>;
@@ -412,6 +408,8 @@ export async function applyPlan(
   for (const { key, file, root, layouts, selected } of plan.packs) {
     onProgress?.({ stage: 'reading', name: file.name, done: done++, total });
     try {
+      // A matching table owns the pack. Avoid a second multi-GB global copy.
+      if (plan.tables.some(t => t.parsed && !t.parsed.meta.bundleId && (t.parsed.meta.mediaKey ?? t.romSet) === key)) continue;
       if (!add.pack) throw new Error('PinUp storage unavailable');
       await add.pack(key, file, root, layouts[selected].directory);
     } catch (e) { failures.push(file.name + ': ' + message(e)); }
@@ -435,8 +433,16 @@ export async function applyPlan(
       continue;
     }
     try {
+      const key = table.parsed.meta.mediaKey ?? table.romSet;
+      const matches = plan.packs.filter(p => p.key === key);
+      if (matches.length > 1) throw new Error('Multiple PuP packs match this table');
+      const match = matches[0];
+      const pack = match && !table.parsed.meta.bundleId
+        ? { archive: match.file as Blob, root: match.root, layout: match.layouts[match.selected].directory }
+        : undefined;
+      if (pack) pack.archive = await packArchive(pack);
       await add.table(table.file, table.parsed, plan.backglasses.find(g => g.tableId === table.id)?.file,
-        table.flexMedia, await table.music?.());
+        table.flexMedia, await table.music?.(), table.originals, pack);
     } catch (e) {
       failures.push(`${table.origin}: ${message(e)}`);
     }

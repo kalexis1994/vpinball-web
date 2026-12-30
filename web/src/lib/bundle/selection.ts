@@ -1,13 +1,13 @@
 // Resolve the current library snapshot again just before saving. Never consult
 // development aliases, global scores, settings, thumbnails or cached bakes.
-import { loadLibrary, readLibraryBlob, readMusic, readRom, listPacks } from '../library';
+import { loadLibrary, readLibraryBlob, readRom, tableMedia, listPacks, parseTableFile } from '../library';
+import { mediaSources } from './media';
 import { inspectBundle } from './transfer';
 import type { ExportRequest } from './protocol';
 
 export async function selectBundle(id: string) {
-  const [tables, source, glass, media, music, packs] = await Promise.all([
+  const [tables, source, glass] = await Promise.all([
     loadLibrary(), readLibraryBlob(id), readLibraryBlob('directb2s:' + id),
-    readLibraryBlob('flexdmd:' + id), readMusic(id), listPacks(),
   ]);
   const table = tables.find(entry => entry.id === id);
   if (!table || !source) throw new Error('The selected table is no longer available.');
@@ -44,8 +44,25 @@ export async function selectBundle(id: string) {
     request.sources.push({ path, blob: glass });
     files.push([path, glass.size]);
   }
-  const pack = packs.some(key => key.toLowerCase() === rom.name?.toLowerCase());
-  if (media || music?.size || pack) problem = 'External media export is not supported yet.';
+  if (!table.bundleId && !problem) {
+    try {
+      // Earlier library records discarded the media key on script-only tables.
+      if (!('mediaKey' in table) && source instanceof File && (await listPacks()).length) {
+        table.mediaKey = (await parseTableFile(source)).meta.mediaKey;
+      }
+      const media = await tableMedia(table);
+      for (const item of await mediaSources(media)) {
+        request.sources.push(item);
+        const label = item.path === 'pinup.pupzip' ? 'PuP-Pack · ' + media.pack!.layout
+          : item.path === 'display.dmdpack' ? 'FlexDMD / UltraDMD'
+          : item.path === 'companions.bin' ? `${media.music?.size ?? 0} tracks · ${media.originals?.size ?? 0} external files`
+          : item.path;
+        files.push([label, item.blob.size]);
+      }
+    } catch (error) {
+      problem = 'External media · ' + (error instanceof Error ? error.message : String(error));
+    }
+  }
   request.originalBytes = files.reduce((sum, [, size]) => sum + size, 0);
   return { request, review: { filename, files, problem } };
 }

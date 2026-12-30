@@ -44,7 +44,7 @@ test('bundle identity separates editions and embedded firmware stays private', a
   expect(result).toEqual({ count: 2, same: true, revisions: [2, 3, 2], global: 1 });
 });
 
-test('table-linked unsupported media blocks complete export', async ({ page }) => {
+test('malformed display data blocks complete export', async ({ page }) => {
   const problem = await page.evaluate(async () => {
     const { selectBundle } = await import('/src/lib/bundle/selection.ts');
     const { addTable } = await import('/src/lib/library.ts');
@@ -54,6 +54,57 @@ test('table-linked unsupported media blocks complete export', async ({ page }) =
     return (await selectBundle(table.id)).review.problem;
   });
   expect(problem).toContain('External media');
+});
+
+test('external scripts and music survive re-export and stay scoped to the edition', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const storage = await import('/src/lib/library.ts');
+    const { selectBundle } = await import('/src/lib/bundle/selection.ts');
+    const { exportBundle } = await import('/src/lib/bundle/transfer.ts');
+    const { inspectImport } = await import('/src/lib/bundle/import.ts');
+    const { scriptLibraries } = await import('/src/lib/tableCompanions.ts');
+    const meta = { rom: { status: 'none', alternates: [] }, mediaKey: 'demo' };
+    const loose = await storage.addTable(new File(['fixture'], 'Media.vpx'), { meta, screenshot: null },
+      undefined, undefined, new Map([['Album/Track.mp3', new Blob(['sample'])]]),
+      new Map([['Scripts/Local.vbs', new Blob(['Const Sample = 1'])]]));
+    const { request } = await selectBundle(loose.id);
+    const parts = [];
+    const first = await exportBundle(request, new WritableStream({ write(chunk) { parts.push(chunk); } }));
+    await storage.removeTable(loose.id);
+    const file = new File(parts, 'Media.vpb');
+    const { identity, view } = await inspectImport(file);
+    const restored = await storage.addTable(file, { meta: { ...meta, bundleId: identity }, screenshot: null });
+    const media = await storage.tableMedia(restored);
+    const second = await exportBundle((await selectBundle(restored.id)).request, new WritableStream());
+    return {
+      scripts: JSON.parse(await scriptLibraries(media.originals)),
+      music: await media.music.get('album/track.mp3').text(),
+      projected: view.size < file.size,
+      unchanged: JSON.stringify(first.index) === JSON.stringify(second.index),
+    };
+  });
+  expect(result).toEqual({ scripts: { 'local.vbs': 'Const Sample = 1' }, music: 'sample', projected: true, unchanged: true });
+});
+
+test('unsafe paths, truncated media and playback-only conversions fail validation', async ({ page }) => {
+  const messages = await page.evaluate(async () => {
+    const { mediaSources, openMedia } = await import('/src/lib/bundle/media.ts');
+    const display = new Blob([new Uint8Array([25, 0, 1, 0, 0, 0]), 'Demo.UltraDMD/01.wmv.webm', 'X']);
+    const manifest = new Blob([JSON.stringify({
+      version: 1, display: false, files: [{ kind: 'music', path: 'clip.wav', size: 2 }],
+    })]);
+    const invalid = [
+      mediaSources({ music: new Map([['../bad.mp3', new Blob(['X'])]]) }),
+      openMedia(new Blob([manifest, 'X']), { files: [
+        { path: 'media.json', role: 'media', offset: 0, stored_size: manifest.size },
+        { path: 'companions.bin', role: 'media', offset: manifest.size, stored_size: 1 },
+      ] }),
+      mediaSources({ display }),
+    ];
+    return Promise.all(invalid.map(job => job.then(() => 'accepted', error => error.message)));
+  });
+  expect(messages).toEqual(['Invalid external media directory', 'Invalid external media directory',
+    'Original video missing. Reimport the source table ZIP before exporting.']);
 });
 
 test('without temporary storage only small downloads can use the memory fallback', async ({ page }) => {

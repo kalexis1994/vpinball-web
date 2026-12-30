@@ -22,6 +22,7 @@ pub enum FileRole {
     Backglass,
     Profile,
     Preview,
+    Media,
     Asset,
 }
 
@@ -31,6 +32,9 @@ impl FileRole {
         match lower.as_str() {
             "launcher.json" => return Ok(Self::Profile),
             "launcher.jpg" => return Ok(Self::Preview),
+            "media.json" | "pinup.pupzip" | "display.dmdpack" | "companions.bin" => {
+                return Ok(Self::Media);
+            }
             _ => {}
         }
         match Path::new(&lower).extension().and_then(|s| s.to_str()) {
@@ -83,6 +87,20 @@ pub struct BundleIndex {
 
 impl BundleIndex {
     pub(crate) fn validate_roles(&self) -> io::Result<()> {
+        let mut has_media = false;
+        let mut has_descriptor = false;
+        for file in &self.files {
+            if file.role == FileRole::Media {
+                has_media = true;
+                if file.codec != Codec::Stored {
+                    return Err(invalid("media must support direct range reads"));
+                }
+                has_descriptor |= file.path == "media.json";
+            }
+        }
+        if has_media && !has_descriptor {
+            return Err(invalid("missing media descriptor"));
+        }
         if self
             .files
             .iter()

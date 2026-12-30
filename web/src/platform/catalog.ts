@@ -73,7 +73,7 @@ export class Catalog {
         if (pack.layouts[selected]) pack.selected = selected;
       });
       const failures = await applyPlan(plan, {
-        table: (file, parsed, glass, media, music) => storage.addTable(file, parsed ?? undefined, glass, media, music),
+        table: (file, parsed, ...companions) => storage.addTable(file, parsed ?? undefined, ...companions),
         backglass: storage.storeBackglass,
         rom: storage.addRom,
         pack: storage.storePack,

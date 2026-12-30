@@ -76,6 +76,11 @@ impl TableInfo {
         self.inner.script_len
     }
 
+    #[wasm_bindgen(getter, js_name = mediaKey)]
+    pub fn media_key(&self) -> Option<String> {
+        self.inner.media_key.clone()
+    }
+
     /// `"none"` | `"required"` | `"unknown"`.
     ///
     /// `"unknown"` means the table uses VPinMAME but builds the ROM name at

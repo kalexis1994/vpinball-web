@@ -1,6 +1,7 @@
 // Platform services required by a running table. All UI geometry lives in vpw-ui.
 import * as player from '../lib/player';
-import { readBackglass, readBundleRom, readFlexMedia, readTableFile } from '../lib/library';
+import { scriptLibraries } from '../lib/tableCompanions';
+import { readBackglass, readBundleRom, tableMedia, readTableFile } from '../lib/library';
 import { startAudio, stopAudio } from '../lib/audio';
 import { settings } from '../lib/settings';
 import type { TableEntry } from '../lib/types';
@@ -45,11 +46,13 @@ export class Session {
       return new Uint8Array(await response.arrayBuffer());
     };
     try {
+      const media = table ? await tableMedia(table) : {};
       await player.loadTable(table ? 'db:' + table.id : 'url:' + url, bytes, firmware,
         table ? () => readBackglass(table.id) : undefined,
-        table ? () => readFlexMedia(table.id) : undefined,
+        media.display ? async () => new Uint8Array(await media.display!.arrayBuffer()) : undefined,
         table?.bundleId && table.rom.embedded && table.rom.name
-          ? await readBundleRom(table.id, table.rom.name) : undefined);
+          ? await readBundleRom(table.id, table.rom.name) : undefined,
+        await scriptLibraries(media.originals));
       await player.setTelemetry(true);
       const s = settings();
       void player.setEnvironment(s.environment);
@@ -58,12 +61,12 @@ export class Session {
       void player.setMix(s.volumeMachine, s.volumeTable);
       this.disconnect = player.connectInput(player.playerCanvas());
       this.running = true;
-      this.pinUp = await PinUpDecoder.open().catch(error => {
+      this.pinUp = await PinUpDecoder.open(media.pack, !!table?.bundleId).catch(error => {
         console.warn('PinUp pack unavailable', error);
         return undefined;
       });
       this.flexVideo = await FlexVideoDecoder.open();
-      this.music = table ? await TableMusic.open(table.id).catch(error => {
+      this.music = table ? await TableMusic.open(media.music).catch(error => {
         console.warn('Table music unavailable', error);
         return undefined;
       }) : undefined;

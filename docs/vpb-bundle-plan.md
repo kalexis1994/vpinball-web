@@ -1,6 +1,6 @@
 # Visual Pinball Bundle implementation plan
 
-**Status** — Stages 0 and 1 complete. Stages 2 and 3 implemented in desktop
+**Status** — Stages 0 and 1 complete. Stages 2 through 4 implemented in desktop
 Chrome. Physical Samsung S24 Ultra validation remains open.
 
 **Goal** — From **Settings → Content**, choose **Export as Bundle** on a table,
@@ -162,9 +162,8 @@ The [browser corpus](../web/tests/bundle-roundtrip.spec.ts) starts from loose
 VPX files, ZIPs and optional DirectB2S files. Export accepts VPX and VPB.
 It keeps the original bundle in IndexedDB and supplies the player with a
 separate firmware range. Re-export verifies the original payloads and uses
-any replacement DirectB2S attached to the same edition. The current media
-guard checks linked FlexDMD files, music and matching ROM-keyed PinUp packs.
-Packs selected by script under other names still need stage 4 associations.
+any replacement DirectB2S attached to the same edition. Stage 4 extends
+the same process to table-local media.
 
 For a local run, build both WASM modules and the release `vpw-package` CLI.
 Set `VPW_BUNDLE_CASES` to an absolute JSON file path. Each array entry has
@@ -196,18 +195,57 @@ operating system's native save dialog still require manual testing.
 
 ### 4. Include multimedia and external companions
 
-- [ ] Add explicit table-to-pack associations. Preserve PuP root, selected
+- [x] Add explicit table-to-pack associations. Preserve PuP root, selected
   layout, alternate layouts, folder hierarchy, FlexDMD, UltraDMD, music
   and supported script companions. Keep already compressed files intact
   when recompression provides little benefit.
-- [ ] Distinguish originals from converted playback files. Older imports
+- [x] Distinguish originals from converted playback files. Older imports
   may only contain a WebM conversion. Report that limitation and offer to
   reattach source media before promising a byte-exact archive.
-- [ ] Test TNA, Nirvana, One Punch Man and Game of Thrones LE offline.
+- [x] Test TNA, Nirvana, One Punch Man and Game of Thrones LE offline.
   Check live scores, video, audio, pause, camera changes and Game Over.
 
 **Exit** — No resource lookup depends on the source machine, another
 library entry, a global PuP selection or a network URL.
+
+The [media directory](vpb-format.md#table-media) associates the selected
+pack and project files with a single edition. When importing loose tables,
+match an unambiguous literal `cGameName` or the ROM set to a pack root.
+Import matching archives together to lock in the layout. Inspect the
+export review for missing items. Dynamically computed pack names and
+arbitrary paths outside supported directories cannot be inferred. Older
+imports missing source files must be imported again from the original ZIP.
+
+To reproduce the [offline test](../web/tests/bundle-media.spec.ts), build the
+release CLI, both WASM modules and the production site as in stage 3. Use
+Chrome with `VPW_BROWSER_CHANNEL=chrome`, `VPW_TEST_PREVIEW=1`,
+`VPW_MEDIA_TEST=1` and the same `VPW_BASE` used at build time. Set absolute ZIP
+paths in `VPW_TNA_ZIP`, `VPW_TNA_PACK`, `VPW_NIRVANA_ZIP`, `VPW_NIRVANA_PACK`,
+`VPW_OPM_ZIP` and `VPW_GOT_ZIP`. Set `VPW_KEEP_EXPORT=1` for the independent
+comparison, which needs about 3 GB for the exported files under
+`target/media-check/` in addition to Chrome's temporary storage.
+
+```sh
+npm --prefix web test -- bundle-media.spec.ts --workers=2
+python tools/verify_bundle_media.py
+```
+
+The source comparison covers 1,497 files across the four table ZIPs,
+excluding macOS metadata, plus both standalone PuP ZIPs. One Punch Man
+retains 43 additional WebM conversions. The browser test closes the
+original profile, imports only the VPB and goes offline before reloading.
+All four tested editions use scripts without external firmware.
+
+Desktop Chrome completed three balls per game, with pause, resume,
+camera changes, score updates and non-silent mixed audio. There were
+no media decoder errors. Scores vary with browser timing.
+
+| Edition | Observed score | Additional checks |
+| --- | ---: | --- |
+| TNA | 4,360 | DirectB2S, PuP captions and drain clip |
+| Nirvana | 204,950 | Second layout with separate topper, UltraDMD window and music |
+| One Punch Man | 2,784,910 | UltraDMD video frames and original clips |
+| Game of Thrones LE | 119,770 | FlexDMD score and Game Over label |
 
 ### 5. Implement the panel template and portable profiles
 

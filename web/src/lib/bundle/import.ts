@@ -4,7 +4,7 @@ import { inspectBundle, extractEntry, type TransferResult } from './transfer';
 // and backglass ranges but never buffers a multi-GB stored firmware ZIP.
 function playerView(blob: Blob, info: TransferResult): Blob {
   if (!info.footer) return blob;
-  const parts = info.index.files.filter(f => f.role !== 'firmware')
+  const parts = info.index.files.filter(f => f.role !== 'firmware' && f.role !== 'media')
     .map(f => blob.slice(f.offset, f.offset + f.stored_size));
   return new Blob([blob.slice(0, 8), ...parts, info.footer]);
 }
@@ -33,6 +33,10 @@ export async function inspectImport(file: File) {
     }));
   }
   const digest = new Uint8Array(await file.slice(-32).arrayBuffer());
+  if (files.some(f => f.role === 'media')) {
+    const { openMedia } = await import('./media');
+    await openMedia(file, info.index);
+  }
   return {
     identity: Array.from(digest, n => n.toString(16).padStart(2, '0')).join(''),
     view: playerView(file, info),

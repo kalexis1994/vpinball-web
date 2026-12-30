@@ -920,6 +920,15 @@ thread_local! {
     /// puts them in this registry before a table is loaded.
     static LIBRARIES: RefCell<HashMap<String, Rc<str>>> =
         RefCell::new(HashMap::new());
+    static TABLE_LIBRARIES: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+}
+
+/// Replace the table-local script namespace on every launch, including empty ones.
+#[wasm_bindgen(js_name = setTableLibraries)]
+pub fn set_table_libraries(files: &str) -> Result<(), JsError> {
+    let libraries = serde_json::from_str::<HashMap<String, String>>(files)?;
+    TABLE_LIBRARIES.with(|table| table.replace(libraries));
+    Ok(())
 }
 
 /// Hands the player one of the scripts a table may ask for.
@@ -1212,11 +1221,10 @@ struct PageLibraries;
 
 impl ScriptLibrary for PageLibraries {
     fn read(&self, name: &str) -> Option<String> {
-        LIBRARIES.with(|l| {
-            l.borrow()
-                .get(&name.to_ascii_lowercase())
-                .map(|s| s.to_string())
-        })
+        let key = name.to_ascii_lowercase();
+        LIBRARIES
+            .with(|l| l.borrow().get(&key).map(|s| s.to_string()))
+            .or_else(|| TABLE_LIBRARIES.with(|l| l.borrow().get(&key).cloned()))
     }
 }
 

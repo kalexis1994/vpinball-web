@@ -58,7 +58,7 @@ impl<R: Read> BundleEncoder<R> {
                 path: entry.name,
                 role,
                 codec: match role {
-                    FileRole::Firmware | FileRole::Preview => Codec::Stored,
+                    FileRole::Firmware | FileRole::Preview | FileRole::Media => Codec::Stored,
                     _ => Codec::Zstd,
                 },
                 offset: 0,

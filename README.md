@@ -63,8 +63,16 @@ Review the VPX, active ROM ZIP and optional DirectB2S file, then choose
 **Save Bundle** or **Download**. For downloads, wait for the browser to
 finish before choosing **Done**. Import the resulting `.vpb` on another
 device using the same Content screen. Embedded ROMs stay with their table.
-Scores, settings and generated previews stay local. External multimedia
-packs are [planned separately](docs/vpb-bundle-plan.md#4-include-multimedia-and-external-companions).
+Scores, settings and generated previews stay local.
+
+To include [external media](docs/vpb-format.md#table-media), import the table
+ZIP with its PuP-Pack and choose a screen layout before adding the table.
+Keep FlexDMD or UltraDMD projects, Music and Scripts beside the VPX inside
+the table ZIP. Check the media list in the export dialog. A script that
+computes its pack name dynamically may require manual preparation.
+If an older import kept only converted video, reimport the original ZIP
+before exporting. Once the app is installed and cached, an imported bundle
+can play offline. Large packs require enough local storage for the download.
 
 For a scripted FullDMD table such as Total Nuclear Annihilation VPW 2.3,
 add the table ZIP and the separate PinUp media ZIP in **Settings → Content**.

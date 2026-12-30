@@ -58,6 +58,8 @@ pub struct TableSummary {
     pub sound_count: usize,
     /// Length of the VBScript in bytes. Useful as a complexity signal.
     pub script_len: usize,
+    /// The script's media project can exist even on a ROM-free table.
+    pub media_key: Option<String>,
 }
 
 #[derive(Debug)]
@@ -95,6 +97,7 @@ pub fn summarize(bytes: &[u8]) -> Result<TableSummary, ReadError> {
         image_count: vpx.images.len(),
         sound_count: vpx.sounds.len(),
         script_len: script.len(),
+        media_key: rom::media_key(script),
     })
 }
 

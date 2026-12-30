@@ -84,11 +84,11 @@ Each file has the following fields.
 The first entry is a required, nonempty `table` ending in `.vpx`. Only
 `firmware` may use `.zip`. Optional roles are `backglass` for one
 `.directb2s`, `profile` for `launcher.json`, `preview` for `launcher.jpg`
-and `asset` for other files. Extension and launcher matches ignore ASCII
-case. Nested VPB and VPW files are rejected. This version preserves file
-contents and names. Directory hierarchies, timestamps and permissions are
-outside v1. Future multimedia layouts require a compatible reader or a new
-version.
+`media` for the reserved payloads below and `asset` for other files.
+Extension and launcher matches ignore ASCII case. Nested VPB and VPW
+files are rejected. The outer index is flat. Folders are represented
+inside media payloads. Filesystem timestamps and permissions are optional
+metadata of the original archives.
 
 The last payload ends exactly at the index. Stored lengths must match the
 original lengths. A Zstandard frame must have a nonzero stored size, a window
@@ -98,6 +98,46 @@ Reject duplicate lowercase names, separators, Windows reserved names and
 characters, control characters and trailing periods or spaces. Extraction
 creates a new directory with exclusively created files and attempts to remove
 partial output on failure.
+
+## Table media
+
+The optional `media` role uses stored, individually hashed ranges. Readers
+predating this role reject bundles containing it. The native CLI verifies
+and extracts the outer payloads. The browser additionally validates their
+contents and supplies table-local media to the player. The VPX parser sees
+a projected index excluding firmware and media, keeping large archives
+outside the player WASM heap.
+
+| Reserved name | Contents |
+| --- | --- |
+| `media.json` | Required when media is present. UTF-8 JSON up to 1 MiB |
+| `pinup.pupzip` | One PuP tree including all layouts. Dedicated ZIPs retain their exact bytes. For mixed ZIPs, copy the matching compressed records and rebuild the central directory |
+| `display.dmdpack` | Up to 128 MiB of FlexDMD and UltraDMD playback data. Each record has a little-endian u16 UTF-8 path length, u32 data length, path and payload. Paths include the project folder |
+| `companions.bin` | Concatenated file bytes in descriptor order. Present only for nonempty file lists |
+
+Example descriptor for a pack with one track and a script library.
+
+```json
+{
+  "version": 1,
+  "pinup": { "root": "example", "layout": "example" },
+  "display": false,
+  "files": [
+    { "kind": "music", "path": "album/track.mp3", "size": 123456 },
+    { "kind": "original", "path": "Scripts/local.vbs", "size": 120 }
+  ]
+}
+```
+
+Omit `pinup` when absent. Both PuP paths refer to directories in the ZIP.
+The selected layout must exist. Setup utilities inside archives are inert.
+The display flag must match the playback payload. Original legacy videos
+remain under their project paths alongside any generated WebM playback
+copies. Other originals include project support files, artwork from a
+single-table ZIP and local VBS libraries. Built-in libraries take precedence.
+Music paths are relative to the table's Music directory. All paths are
+relative with forward slashes and unique ignoring case within each group.
+Reject traversal, size mismatches and missing originals for converted video.
 
 ## Rust entry points
 

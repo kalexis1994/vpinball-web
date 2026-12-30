@@ -55,8 +55,14 @@ impl BundleJob {
         let index = package
             .bundle_index()
             .ok_or_else(|| error("Expected a VPB bundle"))?;
-        let footer = if entry.is_none() && package.manifest().rom_index().is_some() {
-            Some(index.without_firmware_footer().map_err(error)?)
+        let footer = if entry.is_none()
+            && index.files.iter().any(|f| {
+                matches!(
+                    f.role,
+                    vpw_package::FileRole::Firmware | vpw_package::FileRole::Media
+                )
+            }) {
+            Some(index.player_footer().map_err(error)?)
         } else {
             None
         };

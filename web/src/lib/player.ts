@@ -303,6 +303,7 @@ export function loadTable(
   fetchBackglass?: () => Promise<Uint8Array | undefined>,
   fetchFlexMedia?: () => Promise<Uint8Array | undefined>,
   scopedZip?: Blob,
+  scripts = '{}',
 ): Promise<LoadStats> {
   const cacheKey = `${key}|${rom?.name ?? ''}`;
   if (loaded?.key === cacheKey) return loaded.stats;
@@ -311,6 +312,7 @@ export function loadTable(
   const stats = (async () => {
     const h = await host();
     await provideRom(h, rom, scopedZip);
+    await h.call('setTableLibraries', [scripts]);
     const t0 = performance.now();
     const bytes = await fetchBytes();
     const fetchMs = performance.now() - t0;
@@ -330,7 +332,7 @@ export function loadTable(
     return { ...s, bytes: size, fetchMs };
   })();
 
-  loaded = { key: cacheKey, stats, bake: signal => ensureGiBake(signal, key, fetchBytes, rom, scopedZip) };
+  loaded = { key: cacheKey, stats, bake: signal => ensureGiBake(signal, key, fetchBytes, rom, scopedZip, scripts) };
   // If it fails, forget it so it can be retried.
   stats.catch(() => {
     if (loaded?.stats === stats) forgetLoadedTable();
@@ -408,6 +410,7 @@ async function ensureGiBake(
   fetchBytes: () => Promise<Uint8Array>,
   rom?: RomInfo,
   scopedZip?: Blob,
+  scripts = '{}',
 ): Promise<void> {
   const h = await host();
   signal.throwIfAborted();
@@ -460,6 +463,7 @@ async function ensureGiBake(
     };
     const request: BakeRequest = {
       key,
+      scripts,
       bytes: bytes.buffer as ArrayBuffer,
       rom: rom?.name && zip ? { name: rom.name, zip } : undefined,
     };

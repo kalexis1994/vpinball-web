@@ -54,6 +54,17 @@ const PINMAME_MARKERS: [&str; 5] = [
     ".gamename",
 ];
 
+/// PinUp scripts commonly pass cGameName to B2SInit even without a ROM.
+/// An ambiguous declaration must not select another edition's media.
+pub fn media_key(script: &str) -> Option<String> {
+    let code = strip_comments(script);
+    let mut names = code
+        .lines()
+        .filter_map(|line| assigned_string(line, "cgamename"));
+    let first = names.next()?.to_ascii_lowercase();
+    (!first.is_empty() && names.all(|name| first.eq_ignore_ascii_case(&name))).then_some(first)
+}
+
 /// Analyses a table's VBScript and determines which ROM it needs.
 pub fn detect(script: &str) -> RomRequirement {
     let code = strip_comments(script);
@@ -200,6 +211,15 @@ fn assigned_string(line: &str, ident: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn media_key_does_not_require_a_rom_or_guess_between_editions() {
+        let script = "' cGameName = \"old\"\nConst cGameName = \"Demo\"\ncGameName = \"demo\"";
+        assert_eq!(media_key(script).as_deref(), Some("demo"));
+        assert_eq!(detect(script), RomRequirement::NotNeeded);
+        assert_eq!(media_key(&format!("{script}\ncGameName = \"other\"")), None);
+        assert_eq!(media_key("cGameName = Table.Name"), None);
+    }
 
     #[test]
     fn core_helpers_are_not_proof_of_a_running_controller() {

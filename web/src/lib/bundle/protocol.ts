@@ -17,7 +17,7 @@ export interface BundleIndex {
   firmware: { status: 'undeclared' } | { status: 'missing' | 'embedded'; set: string };
   files: {
     path: string;
-    role: 'table' | 'firmware' | 'backglass' | 'preview' | 'profile' | 'asset';
+    role: 'table' | 'firmware' | 'backglass' | 'preview' | 'profile' | 'media' | 'asset';
     codec: 'stored' | 'zstd';
     offset: number;
     stored_size: number;

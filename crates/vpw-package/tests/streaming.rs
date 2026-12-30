@@ -10,6 +10,8 @@ fn player_projection_skips_firmware_and_keeps_subsequent_assets_readable() {
             ("game.vpx".into(), 5, &b"table"[..]),
             ("game.zip".into(), 4, b"PK\x03\x04"),
             ("game.directb2s".into(), 5, b"glass"),
+            ("media.json".into(), 2, b"{}"),
+            ("pinup.pupzip".into(), 4, b"pack"),
         ],
         Some("game".into()),
     )
@@ -25,12 +27,14 @@ fn player_projection_skips_firmware_and_keeps_subsequent_assets_readable() {
             &bytes[file.offset as usize..(file.offset + file.stored_size) as usize],
         );
     }
-    view.extend(index.without_firmware_footer().unwrap());
+    view.extend(index.player_footer().unwrap());
     let mut package = Package::open(Cursor::new(view)).unwrap();
     assert!(package.manifest().rom_index().is_none());
     assert_eq!(package.read_entry(0).unwrap(), b"table");
     assert_eq!(package.read_entry(1).unwrap(), b"glass");
-    assert_eq!(index.files.len(), 3);
+    assert_eq!(index.files.len(), 5);
+    assert_eq!(index.files[4].codec, vpw_package::Codec::Stored);
+    assert_eq!(package.manifest().files.len(), 2);
 }
 
 #[test]

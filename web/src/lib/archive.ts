@@ -28,6 +28,8 @@ export interface ZipEntry {
   compressedSize: number;
   /** Where the local header sits, which is where reading starts. */
   offset: number;
+  /** Original directory record, retained when isolating a PuP tree in a mixed archive. */
+  record?: Uint8Array<ArrayBuffer>;
 }
 
 /** Signature of the end-of-central-directory record. */
@@ -68,7 +70,7 @@ export async function listZip(blob: Blob): Promise<ZipEntry[]> {
   const count = tail.getUint16(eocd + 10, true);
   const dirSize = tail.getUint32(eocd + 12, true);
   const dirStart = tail.getUint32(eocd + 16, true);
-  if (dirStart + dirSize > blob.size) throw new NotAZip('the directory is out of bounds');
+  if (dirStart + dirSize > blob.size || dirSize > 32 << 20) throw new NotAZip('the directory is out of bounds');
 
   const dir = new DataView(await blob.slice(dirStart, dirStart + dirSize).arrayBuffer());
   const decoder = new TextDecoder();
@@ -95,6 +97,7 @@ export async function listZip(blob: Blob): Promise<ZipEntry[]> {
         method,
         compressedSize,
         offset,
+        record: new Uint8Array(dir.buffer, at, 46 + nameLen + extraLen + commentLen),
       });
     }
     at += 46 + nameLen + extraLen + commentLen;

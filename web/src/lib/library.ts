@@ -188,7 +188,7 @@ function parseInWorker(bytes: ArrayBuffer, scopedSet?: string): Promise<ParsedTa
  * verified index digest before it can replace an existing edition.
  */
 export async function addTable(file: File, known?: ParsedTable, glass?: File, flexMedia?: Blob,
-  music?: Map<string, Blob>): Promise<TableEntry> {
+  music?: Map<string, Blob>, originals?: Map<string, Blob>, pack?: StoredPack): Promise<TableEntry> {
   // The `File` is stored as is; the ArrayBuffer is only for the parsing and is
   // transferred to the worker, so the 100+ MB are not duplicated on the heap.
   //
@@ -237,6 +237,8 @@ function newId(): string {
     if (glass) tx.objectStore(STORE_FILES).put(glass, 'directb2s:' + id);
     if (flexMedia) tx.objectStore(STORE_FILES).put(flexMedia, 'flexdmd:' + id);
     if (music?.size) tx.objectStore(STORE_FILES).put(music, 'music:' + id);
+    if (originals) tx.objectStore(STORE_FILES).put(originals, 'originals:' + id);
+    if (pack && !entry.bundleId) tx.objectStore(STORE_FILES).put(pack, 'pinup:' + id);
     tx.objectStore(STORE_THUMBS).delete(legacyPreviewKey(id));
     if (parsed.preview) {
       const photo = new Blob([parsed.preview as BlobPart], { type: 'image/jpeg' });
@@ -256,6 +258,8 @@ export async function removeTable(id: string): Promise<TableEntry[]> {
     tx.objectStore(STORE_FILES).delete('directb2s:' + id);
     tx.objectStore(STORE_FILES).delete('flexdmd:' + id);
     tx.objectStore(STORE_FILES).delete('music:' + id);
+    tx.objectStore(STORE_FILES).delete('originals:' + id);
+    tx.objectStore(STORE_FILES).delete('pinup:' + id);
     tx.objectStore(STORE_THUMBS).delete(legacyPreviewKey(id));
     tx.objectStore(STORE_THUMBS).delete(id);
     tx.objectStore(STORE_THUMBS).delete(previewKey(id));
@@ -278,7 +282,7 @@ export function listPacks() {
     promisify(tx.objectStore(STORE_PACKS).getAllKeys() as IDBRequest<string[]>));
 }
 
-type StoredPack = { archive: Blob; root: string; layout: string };
+export type StoredPack = { archive: Blob; root: string; layout: string };
 
 export async function readPackSelection(key: string): Promise<StoredPack | undefined> {
   const stored = await transact([STORE_PACKS], 'readonly', tx =>
@@ -312,6 +316,25 @@ export function readBackglass(id: string) {
 export function readMusic(id: string) {
   return transact([STORE_FILES], 'readonly', tx =>
     promisify(tx.objectStore(STORE_FILES).get('music:' + id) as IDBRequest<Map<string, Blob> | undefined>));
+}
+
+export async function tableMedia(table: TableEntry): Promise<import('./bundle/media').TableMedia> {
+  if (table.bundleId) {
+    const source = await readLibraryBlob(table.id);
+    if (!source) throw new Error('Missing table bundle');
+    const { inspectBundle } = await import('./bundle/transfer');
+    const { openMedia } = await import('./bundle/media');
+    return openMedia(source, (await inspectBundle(source)).index);
+  }
+  const { id } = table;
+  const local = <T>(prefix: string) => transact([STORE_FILES], 'readonly', tx =>
+    promisify(tx.objectStore(STORE_FILES).get(prefix + id) as IDBRequest<T | undefined>));
+  const [display, music, originals, linked] = await Promise.all([
+    readLibraryBlob('flexdmd:' + id), readMusic(id), local<Map<string, Blob>>('originals:'), local<StoredPack>('pinup:'),
+  ]);
+  const key = table.mediaKey ?? table.rom.name?.toLowerCase();
+  const pack = linked ?? (key ? await readPackSelection(key) : undefined);
+  return { display, music, originals, pack };
 }
 
 export function readFlexMedia(id: string) {

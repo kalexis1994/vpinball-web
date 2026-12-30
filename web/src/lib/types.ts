@@ -15,6 +15,7 @@ export interface RomInfo {
 export interface TableEntry {
   /** Validated VPB index digest. Different editions can have identical names and sizes. */
   bundleId?: string;
+  mediaKey?: string;
   id: string;
   fileName: string;
   fileSize: number;

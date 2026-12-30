@@ -1,7 +1,7 @@
 // Browser codecs decode local blobs only. FullDMD layout and triggers belong to the engine.
 import { listZip, readZipEntry, type ZipEntry } from '../lib/archive';
 import { getHost, type PlayerHost } from '../lib/host';
-import { readPackSelection } from '../lib/library';
+import { readPackSelection, type StoredPack } from '../lib/library';
 import { configFiles, packFiles } from '../lib/pinUpPack';
 import { audio, type Engine } from '../lib/audio';
 import { PinUpImages } from './pinUpImages';
@@ -30,11 +30,11 @@ export class PinUpDecoder {
     this.images = new PinUpImages(host, archive, files);
   }
 
-  static async open() {
+  static async open(linked?: StoredPack, scoped = false) {
     const host = await getHost();
     const key = await host.call<string>('pinUpPack');
     if (!key) return;
-    const pack = await readPackSelection(key);
+    const pack = linked ?? (scoped ? undefined : await readPackSelection(key));
     if (!pack) return;
     const { archive, root, layout } = pack;
     const files = packFiles(await listZip(archive), root, layout);
