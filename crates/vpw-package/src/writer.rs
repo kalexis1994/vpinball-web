@@ -4,7 +4,7 @@ use std::fs::{self, File};
 use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
-fn source_entry(path: &Path) -> io::Result<Entry> {
+pub(crate) fn source_entry(path: &Path) -> io::Result<Entry> {
     let name = path
         .file_name()
         .and_then(|s| s.to_str())
@@ -35,7 +35,7 @@ pub fn pack(
     })
 }
 
-pub(crate) fn source_manifest(
+fn source_manifest(
     table: &Path,
     assets: &[PathBuf],
     rom_set: Option<String>,

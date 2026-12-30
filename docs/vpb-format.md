@@ -107,8 +107,8 @@ partial output on failure.
   `bundle_index` exposes VPB metadata. `manifest` exposes the common view.
 - `copy_entry`, `verify` and `unpack` stream payloads. Treat output as
   provisional until verification returns success. `read_entry` and the current
-  player may allocate the whole requested entry. Browser export and memory
-  budgets belong to [stage 2](vpb-bundle-plan.md).
+  player may allocate the whole requested entry. Use `BundleEncoder` and
+  `Package::into_entry` for incremental [browser transfers](vpb-browser-memory.md).
 
 ## Reproduce the native checks
 

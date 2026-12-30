@@ -334,7 +334,9 @@ cargo run --release -p vpw-table --example backglass -- out.png table.vpx
 ## Build
 
 Requires the wasm target and a `wasm-bindgen-cli` of the same version as the
-workspace's `wasm-bindgen` dependency.
+workspace's `wasm-bindgen` dependency. The separate VPB worker also needs
+`clang` with the wasm32 backend and `llvm-ar` on PATH to build Zstandard.
+See the [browser bundle checks](docs/vpb-browser-memory.md).
 
 ```bash
 rustup target add wasm32-unknown-unknown

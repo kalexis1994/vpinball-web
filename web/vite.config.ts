@@ -186,7 +186,8 @@ function pwa(): Plugin {
       // The shell: everything the page needs before it can show anything. The
       // table images and the ROMs are not here and never will be — they are the
       // player's own files and they live in IndexedDB.
-      assets = Object.keys(bundle).filter((name) => !name.endsWith('.map') && !name.includes('ffmpeg-core'));
+      assets = Object.keys(bundle).filter(name => !name.endsWith('.map') && !name.includes('ffmpeg-core')
+        && !/^assets\/(bundle-|transfer\.worker-|vpw_bundle_web_bg-)/.test(name));
 
       this.emitFile({
         type: 'asset',
@@ -362,5 +363,12 @@ export default defineConfig({
   server: { port: 8091, host: true },
   // The .wasm comfortably exceeds Vite's inline limit; let it be served as a
   // separate file so the browser can cache it.
-  build: { assetsInlineLimit: 0 },
+  build: {
+    assetsInlineLimit: 0,
+    rollupOptions: {
+      // Keep the standalone transfer module testable independently of the Content UI.
+      input: { index: resolve(__dirname, 'index.html'), bundle: resolve(__dirname, 'src/lib/bundle/index.ts') },
+      preserveEntrySignatures: 'exports-only',
+    },
+  },
 });

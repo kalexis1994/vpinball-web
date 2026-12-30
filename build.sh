@@ -11,6 +11,10 @@ esac
 
 cargo build -p vpw-player --target wasm32-unknown-unknown $CARGO_FLAGS
 
+# Build separately so the player's dependency graph excludes the Zstandard encoder.
+cargo build -p vpw-bundle-web --target wasm32-unknown-unknown $CARGO_FLAGS
+wasm-bindgen --target web --out-dir web/src/wasm "$OUT_DIR/vpw_bundle_web.wasm"
+
 wasm-bindgen \
   --target web \
   --out-dir web/src/wasm \

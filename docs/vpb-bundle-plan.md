@@ -1,7 +1,7 @@
 # Visual Pinball Bundle implementation plan
 
-**Status** — Stages 0 and 1 complete. Native packaging and extraction are
-available. Browser memory measurements and streaming are next.
+**Status** — Stages 0 and 1 complete. Stage 2 is implemented and tested
+in desktop Chrome. Physical Samsung S24 Ultra validation remains open.
 
 **Goal** — From **Settings → Content**, choose **Export as Bundle** on a table,
 save one `.vpb` locally, then import it into an empty library and play offline.
@@ -121,20 +121,20 @@ The local report is `target/vpb-stage1.jsonl`.
 
 ### 2. Bound memory on import and export
 
-- [ ] Share Rust format logic between native and WASM. Prototype streaming
+- [x] Share Rust format logic between native and WASM. Prototype streaming
   Zstandard and a stored mode for compressed media. Verify encoder support
   on WASM before choosing a dependency. Load export code on demand.
-- [ ] Read IndexedDB Blobs in slices. Use a dedicated worker, incremental
-  hashing and backpressure. Start with 1 MiB chunks and two in flight.
+- [x] Read IndexedDB Blobs in slices. Use a dedicated worker, incremental
+  hashing and backpressure. Use 1 MiB input chunks and one outstanding write.
   Bound codec windows separately. Read the index and requested ranges on
   import. Avoid whole-bundle copies in JS or WASM.
-- [ ] Stream to a writable file where supported. Evaluate a quota-checked
+- [x] Stream to a writable file where supported. Evaluate a quota-checked
   temporary file and download fallback. Handle cancellation, disk limits
   and unsupported large exports before starting. Clean up temporary data.
-- [ ] Measure peak JS heap, WASM linear memory, in-flight bytes, temporary
-  storage, elapsed time and final size. Compare a small fixture, TNA
-  (~388 MB PuP ZIP) and Nirvana (~1.77 GB PuP ZIP) on desktop Chrome and
-  a physical Samsung S24 Ultra. Use synthetic large payloads before stage 4.
+- [x] Measure peak JS heap, WASM linear memory, in-flight bytes, temporary
+  storage, elapsed time and final size. See the [desktop measurements](vpb-browser-memory.md)
+  for the small fixture, synthetic TNA and Nirvana sizes and real Primus.
+- [ ] Repeat the checks on a physical Samsung S24 Ultra and review its budget.
 
 **Exit** — Additional export memory stays bounded as media size grows.
 Publish measurements and a device budget. Confirm cancellation and a

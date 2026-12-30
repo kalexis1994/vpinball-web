@@ -129,7 +129,7 @@ impl Manifest {
     }
 }
 
-#[cfg(feature = "pack")]
+#[cfg(feature = "encode")]
 pub(crate) fn write_index(index: &impl Serialize, output: &mut impl io::Write) -> io::Result<()> {
     let bytes = serde_json::to_vec(index)?;
     if bytes.len() > MAX_MANIFEST_BYTES as usize {

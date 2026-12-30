@@ -82,20 +82,30 @@ pub struct BundleIndex {
 }
 
 impl BundleIndex {
+    pub(crate) fn validate_roles(&self) -> io::Result<()> {
+        if self
+            .files
+            .iter()
+            .filter(|file| file.role == FileRole::Backglass)
+            .count()
+            > 1
+        {
+            return Err(invalid("ambiguous DirectB2S companion"));
+        }
+        Ok(())
+    }
+
     pub(crate) fn validate(&self, index_offset: u64) -> io::Result<Manifest> {
+        self.validate_roles()?;
         let rom_set = match &self.firmware {
             Firmware::Undeclared {} => None,
             Firmware::Embedded { set } | Firmware::Missing { set } => Some(set.clone()),
         };
         let mut offset = HEADER.len() as u64;
         let mut files = Vec::new();
-        let mut has_backglass = false;
         for file in &self.files {
             if file.offset != offset || file.role != FileRole::for_name(&file.path)? {
                 return Err(invalid("bundle entry offset or role mismatch"));
-            }
-            if file.role == FileRole::Backglass && std::mem::replace(&mut has_backglass, true) {
-                return Err(invalid("ambiguous DirectB2S companion"));
             }
             if (file.codec == Codec::Stored && file.stored_size != file.original_size)
                 || (file.codec == Codec::Zstd && file.stored_size == 0)

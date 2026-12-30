@@ -1,12 +1,18 @@
 //! Streaming, lossless VPW packages and VPB bundles with optional embedded firmware.
 
 mod bundle;
+#[cfg(feature = "encode")]
+mod bundle_encoder;
+mod entry_decoder;
+mod format;
 pub use bundle::{BundleFile, BundleIndex, Codec, FileRole, Firmware};
+#[cfg(feature = "encode")]
+pub use bundle_encoder::{BundleEncoder, CHUNK_BYTES};
+pub use entry_decoder::EntryDecoder;
 #[cfg(feature = "pack")]
 mod bundle_writer;
 #[cfg(feature = "pack")]
 pub use bundle_writer::{pack_bundle, write_bundle};
-mod format;
 #[cfg(feature = "pack")]
 mod writer;
 
@@ -15,12 +21,13 @@ pub use writer::{append_assets, pack};
 
 pub use format::{Entry, Manifest};
 use format::{HEADER, invalid};
-use ruzstd::decoding::StreamingDecoder;
+#[cfg(feature = "pack")]
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
-use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
+#[cfg(feature = "pack")]
 fn copy_exact(mut input: impl Read, mut output: impl Write, expected: u64) -> io::Result<String> {
     let mut hasher = Sha256::new();
     let mut buffer = [0; 65536];
@@ -96,6 +103,24 @@ impl<R: Read + Seek> Package<R> {
 
     /// Stream one entry. Discard the output if verification fails.
     pub fn copy_entry(&mut self, index: usize, output: impl Write) -> io::Result<()> {
+        self.seek_entry(index)?;
+        self.decode_entry(index, output)
+    }
+
+    /// Own a single range so asynchronous consumers can pause between reads.
+    pub fn into_entry(mut self, index: usize) -> io::Result<EntryDecoder<R>> {
+        self.seek_entry(index)?;
+        let codec = self.codec(index);
+        EntryDecoder::new(self.reader, &self.manifest.files[index], codec)
+    }
+
+    fn codec(&self, index: usize) -> Codec {
+        self.bundle
+            .as_ref()
+            .map_or(Codec::Zstd, |bundle| bundle.files[index].codec)
+    }
+
+    fn seek_entry(&mut self, index: usize) -> io::Result<()> {
         let files = &self.manifest.files;
         if index >= files.len() {
             return Err(invalid("entry index out of bounds"));
@@ -110,22 +135,20 @@ impl<R: Read + Seek> Package<R> {
                 })
         };
         self.reader.seek(SeekFrom::Start(offset))?;
-        self.decode_entry(index, output)
+        Ok(())
     }
 
     fn decode_entry(&mut self, index: usize, mut output: impl Write) -> io::Result<()> {
-        let entry = &self.manifest.files[index];
-        if let Some(bundle) = &self.bundle
-            && bundle.files[index].codec == Codec::Stored
-        {
-            let mut input = (&mut self.reader).take(entry.compressed_size);
-            let digest = copy_exact(&mut input, &mut output, entry.original_size)?;
-            if digest != entry.sha256 {
-                return Err(invalid(&format!("checksum mismatch for {}", entry.name)));
+        let codec = self.codec(index);
+        let mut reader = EntryDecoder::new(&mut self.reader, &self.manifest.files[index], codec)?;
+        let mut buffer = [0; 65536];
+        loop {
+            let count = reader.read(&mut buffer)?;
+            if count == 0 {
+                return output.flush();
             }
-            return output.flush();
+            output.write_all(&buffer[..count])?;
         }
-        decode_frame(&mut self.reader, entry, output)
     }
 
     pub fn verify(&mut self) -> io::Result<()> {
@@ -161,25 +184,4 @@ impl<R: Read + Seek> Package<R> {
         }
         Ok(())
     }
-}
-
-// Keep the exact same frame validation on native and wasm32.
-fn decode_frame(reader: impl Read, entry: &Entry, mut output: impl Write) -> io::Result<()> {
-    let frame = BufReader::new(reader.take(entry.compressed_size));
-    let mut decoder = StreamingDecoder::new_with_max_window_size(frame, 16 << 20)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-    let checksum = copy_exact(&mut decoder, &mut output, entry.original_size)?;
-    let (frame, state) = decoder.into_parts();
-    if frame.get_ref().limit() != 0 || !frame.buffer().is_empty() {
-        return Err(invalid("unexpected bytes after compressed frame"));
-    }
-    if let Some(expected) = state.get_checksum_from_data()
-        && state.get_calculated_checksum() != Some(expected)
-    {
-        return Err(invalid("Zstandard checksum mismatch"));
-    }
-    if checksum != entry.sha256 {
-        return Err(invalid(&format!("checksum mismatch for {}", entry.name)));
-    }
-    output.flush()
 }

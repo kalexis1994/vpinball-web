@@ -305,17 +305,19 @@ export function readFlexMedia(id: string) {
   return readCompanion('flexdmd:' + id);
 }
 
-async function readCompanion(key: string): Promise<Uint8Array | undefined> {
-  const blob = await transact([STORE_FILES], 'readonly', tx =>
+export function readLibraryBlob(key: string): Promise<Blob | undefined> {
+  return transact([STORE_FILES], 'readonly', tx =>
     promisify(tx.objectStore(STORE_FILES).get(key) as IDBRequest<Blob | undefined>));
+}
+
+async function readCompanion(key: string): Promise<Uint8Array | undefined> {
+  const blob = await readLibraryBlob(key);
   return blob && new Uint8Array(await blob.arrayBuffer());
 }
 
 /** Bytes of the `.vpx`, for when the player can load it. */
 export async function readTableFile(id: string): Promise<Uint8Array> {
-  const blob = await transact([STORE_FILES], 'readonly', (tx) =>
-    promisify(tx.objectStore(STORE_FILES).get(id) as IDBRequest<Blob | undefined>),
-  );
+  const blob = await readLibraryBlob(id);
   if (!blob) throw new Error(`table ${id} is not in the library`);
   return new Uint8Array(await blob.arrayBuffer());
 }

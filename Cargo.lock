@@ -2065,6 +2065,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "vpw-bundle-web"
+version = "0.1.0"
+dependencies = [
+ "js-sys",
+ "serde_json",
+ "vpw-package",
+ "wasm-bindgen",
+ "web-sys",
+]
+
+[[package]]
 name = "vpw-bus"
 version = "0.1.0"
 

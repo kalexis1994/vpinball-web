@@ -1,4 +1,28 @@
 import { expect, test } from '@playwright/test';
+import { readdirSync } from 'node:fs';
+
+test('the standalone VPB worker loads only when requested under the site base', async ({ page }) => {
+  const module = readdirSync('dist/assets').find(name => /^bundle-.*\.js$/.test(name));
+  expect(module).toBeTruthy();
+  const requests: string[] = [];
+  page.on('request', request => {
+    if (request.url().includes('vpw_bundle_web_bg-')) requests.push(request.url());
+  });
+  await page.goto('./');
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  expect(requests).toHaveLength(0);
+  const path = await page.evaluate(async name => {
+    const api = await import(new URL('assets/' + name, location.href).href);
+    const parts: BlobPart[] = [];
+    await api.exportBundle({
+      kind: 'export', sources: [{ path: 'small.vpx', blob: new Blob(['fixture']) }],
+    }, new WritableStream({ write(chunk) { parts.push(chunk); } }));
+    const restored = await api.inspectBundle(new Blob(parts));
+    return restored.index.files[0].path;
+  }, module);
+  expect(path).toBe('small.vpx');
+  expect(requests.length).toBeGreaterThan(0);
+});
 
 test('first offline install keeps the current screen open', async ({ page }) => {
   // Let the user enter Content before allowing the first worker to claim the tab.

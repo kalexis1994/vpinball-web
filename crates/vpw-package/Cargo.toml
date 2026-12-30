@@ -7,7 +7,8 @@ repository.workspace = true
 
 [features]
 default = ["pack"]
-pack = ["dep:zstd"]
+pack = ["encode"]
+encode = ["dep:zstd"]
 
 [[bin]]
 name = "vpw-package"
