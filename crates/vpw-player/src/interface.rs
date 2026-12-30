@@ -81,6 +81,17 @@ impl Player {
     }
 }
 
+/// Semantic controls are available before their animated frame is presented.
+/// Capture tools need the final paint, including a completed key release.
+#[wasm_bindgen(js_name=interfaceSettled)]
+pub fn interface_settled() -> bool {
+    with_player(|player| {
+        let ui = &player.interface;
+        player.paused && ui.page.is_some() && !ui.dirty && !ui.rebuild && !ui.animating()
+    })
+    .unwrap_or(false)
+}
+
 #[wasm_bindgen(js_name=interfacePointer)]
 pub fn interface_pointer(kind: &str, pointer: i32, x: f32, y: f32) {
     use vpw_ui::interface::CabinetAction::*;

@@ -40,15 +40,22 @@ test.describe('touch input', () => {
     await page.getByRole('button', { name: 'Settings', exact: true }).tap();
     const pad = page.getByRole('button', { name: 'Gamepad', exact: true });
     await expect(pad).toHaveAttribute('aria-pressed', 'false');
+    // The semantic button appears before the worker's first animation frame.
+    // Wait for Rust to present each final state even on software adapters.
+    const waitForPaint = () => expect.poll(() => page.evaluate(async () => {
+      const host = await (await import('/src/lib/host.ts')).getHost();
+      return host.call('interfaceSettled', []);
+    }), { timeout: 15000 }).toBe(true);
+    await waitForPaint();
     const rect = (await pad.boundingBox())!;
     const contact = { pointerType: 'touch', pointerId: 17, button: 0, bubbles: true,
       clientX: rect.x + rect.width / 2, clientY: rect.y + rect.height / 2 };
-    // Compare the rendered keycap after the entrance animation has settled.
-    await page.waitForTimeout(400);
     const idle = await pad.screenshot();
     await pad.dispatchEvent('pointerdown', contact);
+    await waitForPaint();
     await expect.poll(async () => (await pad.screenshot()).equals(idle)).toBe(false);
     await pad.dispatchEvent('pointercancel', contact);
+    await waitForPaint();
     await expect.poll(async () => (await pad.screenshot()).equals(idle)).toBe(true);
     await expect(pad).toHaveAttribute('aria-pressed', 'false');
   });
