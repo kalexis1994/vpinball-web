@@ -157,6 +157,8 @@ pub struct Model {
     pub integrated_score: bool,
     /// Normalized aperture for a scripted display in a generated backglass.
     pub score_window: Option<[f32; 4]>,
+    /// Normalized DMD opening in the composed PuP backglass and optional topper.
+    pub pup_score_window: Option<[f32; 4]>,
     pub notice: String,
     pub monitor: crate::telemetry::MonitorMode,
     pub fullscreen: Option<bool>,

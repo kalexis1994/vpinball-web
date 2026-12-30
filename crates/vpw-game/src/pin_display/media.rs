@@ -1,5 +1,6 @@
 //! Resolve PinUp triggers on the FullDMD channel. The platform only decodes local files.
 mod panels;
+mod score_overlay;
 use std::collections::{BTreeMap, HashMap};
 
 #[derive(Clone, Default)]
@@ -14,6 +15,8 @@ struct Clip {
 
 #[derive(Default)]
 pub struct Media {
+    score_layout: score_overlay::Layout,
+    aperture: Option<[f32; 4]>,
     pub panels: BTreeMap<u32, panels::Panel>,
     pub pack: String,
     pub background_mode: bool,
@@ -231,6 +234,7 @@ impl Media {
     }
 
     fn replace(&mut self, clip: Option<Clip>) {
+        self.aperture = None;
         self.current = clip;
         self.ready = false;
         self.generation = self.generation.wrapping_add(1);

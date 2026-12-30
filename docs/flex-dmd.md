@@ -118,9 +118,29 @@ lets you change the choice. The library stores one archive with the selected
 configuration path. The importer reads complete groups of `screens.pup`,
 `playlists.pup` and `triggers.pup`, including numbered option directories.
 It never executes setup scripts. The Rust player places backglass and
-topper layers in the side column and keeps scripted UltraDMD separate.
+topper layers in the side column and draws the scripted DMD last.
 This is a single-viewport presentation with up to eight auxiliary layers.
 PuP videos use the browser's native codecs.
+
+The placement rules follow Visual Pinball's `plugins/pup/PUPManager.cpp`
+and `PUPCustomPos.cpp` for the default display on the backglass.
+
+1. An optional `displays.pup` in the selected option takes precedence over
+   the pack root. The first matching backglass entry in the array or
+   `Displays` collection supplies top-left `X`, `Y`, `W` and `H`. The web
+   player uses a virtual 1920 × 1080 output for these pixel coordinates.
+2. Without a display list, an active screen 1 can specify a percentage
+   `CustomPos` on screen 2. A disabled or separate DMD remains detached.
+3. For older installers that specify DMD placement in the option name
+   alone, the engine checks the alpha channel of full-size still artwork
+   at upload time. This additional heuristic excludes the video window
+   and openings occupied by other screens. Unrecognized layouts and
+   layouts without a suitable opening retain the standalone score.
+
+Nirvana options 1, 2 and 5 embed the score. Options 3 and 4 keep it
+separate, as does One Punch Man. On narrow screens the normal score
+dock takes over. The DMD retains its 4:1 aspect ratio with black bars.
+This routing applies to the side panel. It does not change the 3D cabinet.
 
 Local files inside a sibling `Music/` folder (MP3, OGG, WAV, M4A) follow
 `PlayMusic` and `EndMusic`. Only a natural end on the current track fires
@@ -131,23 +151,27 @@ The folder limit is 512 tracks, 64 MiB per track and 512 MiB total.
 $env:VPW_OPM_ZIP = "$HOME/Downloads/One Punch Man Pinball.zip"
 $env:VPW_NIRVANA_ZIP = "$HOME/Downloads/NIRVANA-TABLE.zip"
 $env:VPW_NIRVANA_PACK = "$HOME/Downloads/NIRVANAPUP.zip"
-$env:VPW_NIRVANA_LAYOUT = '2'
+$env:VPW_NIRVANA_LAYOUT = '1,2,3,4,5'
 $env:VPW_BROWSER_CHANNEL = 'chrome'
-npm --prefix web test -- ultra-tables.spec
+npm --prefix web test -- ultra-tables.spec --workers=3
 ```
 
 The browser tests wait for attract mode before inserting credits, sample
 live balls and scores during all three turns, and check the final script
 state. With the pack supplied, they also cycle through five layouts,
-check overlay restoration after pause and verify that a gameplay video
-advances while a ball is live. Evidence is written to `target/scripted-tables`.
+check overlay restoration after pause, verify placement against the artwork
+and confirm that a gameplay video advances while a ball is live. Each
+requested layout runs a complete game. The default is option 2.
+Evidence is written to `target/scripted-tables`.
 
 ### UltraDMD video
 
 For video testing, generate the original blank VPX fixture with Rust. The
 test uses Chrome MediaRecorder and Python's standard zipfile module to create
 short local clips with alternating colors. It checks the composited DMD,
-pause and resume, cancellation and the two-player scoreboard.
+pause and resume, cancellation and the two-player scoreboard. The WebM
+fixture also loads a PuP option with a mixed-case `Displays.pup` that
+overrides an empty root list. The MP4 fixture runs without a pack.
 
 ```powershell
 cargo test -p vpw-game --test ultra_display -- --include-ignored

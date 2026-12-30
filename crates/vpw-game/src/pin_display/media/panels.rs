@@ -9,7 +9,7 @@ pub struct Panel {
     pub foreground: bool,
 }
 
-fn placement(screen: u32, position: &str) -> Option<(u32, [f32; 4])> {
+pub(super) fn placement(screen: u32, position: &str) -> Option<(u32, [f32; 4])> {
     if position.trim().is_empty() {
         return matches!(screen, 0 | 2).then_some((screen, [0., 0., 1., 1.]));
     }

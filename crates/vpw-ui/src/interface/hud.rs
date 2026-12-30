@@ -109,6 +109,7 @@ pub(super) fn live(p: &mut Page, m: &Model) {
     let key = 54. * s;
     let flipper_y = bottom - key - 13.;
     let plunger_y = flipper_y - 2.1 * key;
+    let mut aperture = None;
     if room.is_none() && separate && dock != "hidden" {
         let height = (width / aspect).min(size.y * 0.13);
 
@@ -132,7 +133,8 @@ pub(super) fn live(p: &mut Page, m: &Model) {
         let mut integrated = false;
         if let Some(aspect) = m.backglass_aspect.filter(|ratio| *ratio > 0.) {
             let use_glass = score_on_glass(m.integrated_score, m.stats["fullDmd"] == true);
-            let extra = if m.score_window.is_some() || use_glass {
+            let window = m.pup_score_window.or(m.score_window);
+            let extra = if window.is_some() || use_glass {
                 0.
             } else {
                 score_height + 8.
@@ -147,13 +149,16 @@ pub(super) fn live(p: &mut Page, m: &Model) {
                     Rect::new(cx - art_width * 0.5, y, art_width, height),
                 );
                 integrated = use_glass;
-                if let Some([left, top, width, fraction]) = m.score_window {
+                if let Some([left, top, width, fraction]) = window {
                     p.score = Some([
                         cx + (left - 0.5) * art_width,
                         y + top * height,
                         width * art_width,
                         fraction * height,
                     ]);
+                    if m.pup_score_window.is_some() {
+                        aperture = p.score;
+                    }
                 }
                 y += height + 8.;
             }
@@ -164,6 +169,11 @@ pub(super) fn live(p: &mut Page, m: &Model) {
     } else if !separate && (m.stats["backbox"] != true || m.stats["fullDmd"] == true) {
         let w = (width * 0.29).min(324.);
         p.score = Some([if left { 12. } else { width - w - 12. }, 12., w, w / aspect]);
+    }
+    if let Some([x, y, w, h]) = aperture {
+        let height = h.min(w / aspect);
+        let width = height * aspect;
+        p.score = Some([x + (w - width) * 0.5, y + (h - height) * 0.5, width, height]);
     }
     if let Some([x, y, w, h]) = p.score {
         // Segment artwork has transparent gaps for physical backglass windows.
@@ -238,6 +248,19 @@ pub(super) fn live(p: &mut Page, m: &Model) {
             Rect::new(width / 2. - 74., top + 12., 148., 36.),
             false,
         );
+    }
+    // Matte the unused part of the aperture above the moving PuP video.
+    if let (Some([x, y, w, h]), Some([sx, sy, sw, sh])) = (aperture, p.score) {
+        p.frame.overlay_start = Some(p.frame.quads.len());
+        if sy > y {
+            p.frame.fill(Rect::new(x, y, w, sy - y), 0., [0, 0, 0, 255]);
+            p.frame
+                .fill(Rect::new(x, sy + sh, w, sy - y), 0., [0, 0, 0, 255]);
+        } else if sx > x {
+            p.frame.fill(Rect::new(x, y, sx - x, h), 0., [0, 0, 0, 255]);
+            p.frame
+                .fill(Rect::new(sx + sw, y, sx - x, h), 0., [0, 0, 0, 255]);
+        }
     }
 }
 

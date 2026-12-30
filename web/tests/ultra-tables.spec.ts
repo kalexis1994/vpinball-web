@@ -6,8 +6,14 @@ const output = resolve('../target/scripted-tables');
 test.use({ viewport: { width: 1280, height: 720 }, launchOptions: { args: ['--enable-gpu'] } });
 test.describe.configure({ mode: 'parallel' });
 
-for (const [name, zip] of [['opm', process.env.VPW_OPM_ZIP], ['nirvana', process.env.VPW_NIRVANA_ZIP]] as const) {
-  test('UltraDMD full game ' + name, async ({ page }) => {
+const layouts = (process.env.VPW_NIRVANA_LAYOUT ?? '2').split(',').map(Number);
+const games = [
+  { name: 'opm', zip: process.env.VPW_OPM_ZIP, layout: 0 },
+  ...layouts.map(layout => ({ name: 'nirvana', zip: process.env.VPW_NIRVANA_ZIP, layout })),
+];
+for (const { name, zip, layout } of games) {
+  const scenario = layout && layouts.length > 1 ? name + '-' + layout : name;
+  test('UltraDMD full game ' + scenario, async ({ page }) => {
     test.skip(!zip, 'Provide a local table ZIP with its UltraDMD folder.');
     test.setTimeout(540_000);
     mkdirSync(output, { recursive: true });
@@ -23,12 +29,11 @@ for (const [name, zip] of [['opm', process.env.VPW_OPM_ZIP], ['nirvana', process
       if (m.type() === 'error' || /panicked|Init failed|script failed|VBScript error|device lost|validation error|(FlexDMD|PinUp) .*unavailable/i.test(m.text()))
         capture(m.text());
     });
-    const screenshot = (stage: string) => page.screenshot({ path: resolve(output, name + '-' + stage + '.png') });
+    const screenshot = (stage: string) => page.screenshot({ path: resolve(output, scenario + '-' + stage + '.png') });
     await page.goto('/');
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: 'Content' }).click();
     const pack = name === 'nirvana' && process.env.VPW_NIRVANA_PACK;
-    const layout = Number(process.env.VPW_NIRVANA_LAYOUT ?? '2');
     await page.locator('input[type=file]').setInputFiles(pack ? [resolve(zip!), resolve(pack)] : resolve(zip!));
     const review = page.getByRole('dialog');
     if (pack) {
@@ -47,7 +52,7 @@ for (const [name, zip] of [['opm', process.env.VPW_OPM_ZIP], ['nirvana', process
     await page.getByRole('button', { name: 'Play', exact: true }).click();
     await expect(page.getByRole('button', { name: /^Pause/i })).toBeVisible({ timeout: 60_000 });
     await page.evaluate(async () => (await import('/src/lib/player.ts')).setTelemetry(true));
-    const sample = () => page.evaluate(async name => {
+    const sample = () => page.evaluate(async ({ name, expectGlass }) => {
       const host = await (await import('/src/lib/host.ts')).getHost();
       const read = (key: string, index?: number) => host.call<number>('scriptNumber', [key, index]);
       const player = await read('CurrentPlayer');
@@ -55,20 +60,27 @@ for (const [name, zip] of [['opm', process.env.VPW_OPM_ZIP], ['nirvana', process
         read('bGameInPlay'), read('BallsRemaining', player),
         read(name === 'opm' ? 'BallsOnPlayfield' : 'BallsInGame'), read('Score', player),
       ]);
-      const { flex, flexFrames, panels } = JSON.parse(await host.call<string>('scriptDisplayStats'));
+      const stats = async () => JSON.parse(await host.call<string>('scriptDisplayStats'));
+      let { flex, flexFrames, panels, composition } = await stats();
+      // HUD events rebuild the page between draws. Wait for the composited
+      // layers while preserving the script and DMD snapshot from this tick.
+      for (let i = 0; expectGlass && !composition.glass && i < 12; i++) {
+        await new Promise(resolve => setTimeout(resolve, 40));
+        composition = (await stats()).composition;
+      }
       const pixels = await host.call<Uint8Array>('displayImage', [128, 32, true]);
       let bright = 0;
       for (let i = 0; i < pixels.length; i += 4)
         if (Math.max(pixels[i], pixels[i+1], pixels[i+2]) > 80) bright++;
       const loop = await (await import('/src/lib/player.ts')).loopStats();
-      return { player, active, remaining, live, score, flex, flexFrames, panels, bright, balls: loop?.balls, notice: loop?.notice };
-    }, name);
+      return { player, active, remaining, live, score, flex, flexFrames, panels, composition, bright, balls: loop?.balls, notice: loop?.notice };
+    }, { name, expectGlass: !!pack || name === 'opm' });
     const history = [];
     const balls = new Set<number>();
     // Nirvana ignores coins while DelayTimer is running. Wait for attract mode.
     await expect.poll(async () => (await sample()).bright, { timeout: 40_000 }).toBeGreaterThan(20);
     if (name === 'opm') await page.waitForTimeout(2500);
-    console.log(name, 'initial', await sample());
+    console.log(scenario, 'initial', await sample());
     await screenshot('initial');
     if (pack) {
       const stillFrames = async () => (await sample()).panels.find((p: { id: number }) => p.id === 14)?.frames;
@@ -86,9 +98,9 @@ for (const [name, zip] of [['opm', process.env.VPW_OPM_ZIP], ['nirvana', process
     for (let turn = 0; turn < 320; turn++) {
       const state = await sample();
       history.push(state);
-      writeFileSync(resolve(output, name + '-game.json'), JSON.stringify(history));
+      writeFileSync(resolve(output, scenario + '-game.json'), JSON.stringify(history));
       if (state.active && state.remaining > 0 && !balls.has(state.remaining)) {
-        console.log(name, state);
+        console.log(scenario, state);
         balls.add(state.remaining);
         await screenshot('remaining-' + state.remaining);
       }
@@ -101,7 +113,7 @@ for (const [name, zip] of [['opm', process.env.VPW_OPM_ZIP], ['nirvana', process
       await page.waitForTimeout(600);
     }
     await screenshot('end');
-    console.log(name, 'final', history.at(-1));
+    console.log(scenario, 'final', history.at(-1));
     expect([...errors]).toEqual([]);
     expect([...balls]).toEqual([3, 2, 1]);
     for (const remaining of balls) {
@@ -114,6 +126,29 @@ for (const [name, zip] of [['opm', process.env.VPW_OPM_ZIP], ['nirvana', process
     expect(history.every(s => s.flex.running && !s.flex.missingFonts)).toBe(true);
     expect(history.at(-1).flex.clips).toBeGreaterThan(0);
     expect(history.at(-1).flexFrames).toBeGreaterThan(10);
+    if (pack || name === 'opm') {
+      const integrated = !!pack && [1, 2, 5].includes(layout);
+      const playing = history.filter(s => s.active && s.live && s.flex.scene === 'scoreboard' && s.bright > 20);
+      expect(playing.length).toBeGreaterThan(0);
+      for (const { composition } of playing) {
+        expect(composition.scoreCount).toBe(1);
+        expect(!!composition.window).toBe(integrated);
+        const [x, y, w, h] = composition.score;
+        expect(w / h).toBeCloseTo(4);
+        expect(composition.glass).toHaveLength(4);
+        expect(composition.scoreLast).toBe(true);
+        const [gx, gy, gw, gh] = composition.glass;
+        if (integrated) {
+          // Measured from the opening in the original 1920 x 1080 artwork.
+          expect((x - gx) / gw).toBeCloseTo(595 / 1920, 2);
+          expect(w / gw).toBeCloseTo(715 / 1920, 2);
+          expect((y + h / 2 - gy) / gh).toBeCloseTo(948 / 1080, 2);
+        } else {
+          expect(composition.window).toBeNull();
+          expect(y).toBeGreaterThanOrEqual(gy + gh - 0.01);
+        }
+      }
+    }
     if (pack) {
       const panels = history.at(-1).panels as { id: number; parent: number; frames: number }[];
       expect(panels.find(p => p.id === 2)?.frames).toBeGreaterThan(10);

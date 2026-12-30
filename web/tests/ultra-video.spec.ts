@@ -45,7 +45,22 @@ async function exerciseVideo(page: import('@playwright/test').Page, extension: s
   }, mime);
   mkdirSync(resolve(output, 'Example.UltraDMD'), { recursive: true });
   writeFileSync(resolve(output, 'Example.UltraDMD/sample.' + extension), Buffer.from(data));
-  execFileSync('python', ['-m', 'zipfile', '-c', 'Example.zip', 'Example.vpx', 'Example.UltraDMD'], { cwd: output });
+  const contents = ['Example.vpx', 'Example.UltraDMD'];
+  if (extension === 'webm') {
+    // Exercise explicit placement independently of any downloaded pack or artwork.
+    const option = resolve(output, 'Example/Options/Custom');
+    mkdirSync(option, { recursive: true });
+    mkdirSync(resolve(output, 'Example/Background'), { recursive: true });
+    writeFileSync(resolve(output, 'Example/Background/sample.webm'), Buffer.from(data));
+    writeFileSync(resolve(output, 'Example/displays.pup'), '[]');
+    writeFileSync(resolve(option, 'Displays.pup'), JSON.stringify({
+      Displays: [{ Target: 'Backglass', X: 480, Y: 540, W: 960, H: 270 }],
+    }));
+    writeFileSync(resolve(option, 'screens.pup'), '2,Backglass,Background,sample.webm,1,ForceBack,,');
+    for (const name of ['triggers.pup', 'playlists.pup']) writeFileSync(resolve(option, name), 'Header');
+    contents.push('Example');
+  }
+  execFileSync('python', ['-m', 'zipfile', '-c', 'Example.zip', ...contents], { cwd: output });
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'Content' }).click();
   await page.locator('input[type=file]').setInputFiles(resolve(output, 'Example.zip'));
@@ -57,12 +72,12 @@ async function exerciseVideo(page: import('@playwright/test').Page, extension: s
   await expect(page.getByRole('button', { name: /^Pause/i })).toBeVisible({ timeout: 45_000 });
   const sample = () => page.evaluate(async () => {
     const host = await (await import('/src/lib/host.ts')).getHost();
-    const { flex } = JSON.parse(await host.call<string>('scriptDisplayStats'));
+    const { flex, composition } = JSON.parse(await host.call<string>('scriptDisplayStats'));
     const rgba = await host.call<Uint8Array>('displayImage', [128, 32, true]);
     const requests = JSON.parse(await host.call<string>('flexVideoRequests'));
     let textPixels = 0;
     for (let i = 0; i < rgba.length; i += 4) if (rgba[i] > 150) textPixels++;
-    return { ...flex, green: rgba[1], blue: rgba[2], textPixels, requests };
+    return { ...flex, green: rgba[1], blue: rgba[2], textPixels, requests, composition };
   });
   let green = false, blue = false;
   await expect.poll(async () => {
@@ -82,6 +97,13 @@ async function exerciseVideo(page: import('@playwright/test').Page, extension: s
   await expect.poll(async () => (await sample()).videoFrames).toBeGreaterThan(paused.videoFrames);
   await page.keyboard.press('z', { delay: 150 });
   await expect.poll(sample).toMatchObject({ scene: 'scoreboard', labels: ['1,234,567', '987', 'BALL 1', 'FREE PLAY'], requests: [] });
+  if (extension === 'webm') {
+    await expect.poll(async () => (await sample()).composition).toMatchObject({
+      window: [0.25, 0.5, 0.5, 0.25], scoreCount: 1, scoreLast: true, glass: expect.any(Array),
+    });
+  } else {
+    expect((await sample()).composition.window).toBeNull();
+  }
   expect(errors).toEqual([]);
   await page.screenshot({ path: resolve(output, 'ultra-scoreboard.png') });
 }

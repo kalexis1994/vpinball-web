@@ -6,6 +6,18 @@ use wasm_bindgen::prelude::*;
 
 impl Player {
     pub(super) fn refresh_score(&mut self, now: f64) {
+        if self.flex_score.is_some()
+            && let Some(table) = &self.table
+        {
+            let window = table.pin_display().media.borrow().score_window();
+            if self.interface.state.model.pup_score_window != window {
+                self.interface.state.model.pup_score_window = window;
+                if self.interface.page.as_ref().is_some_and(|page| page.live) {
+                    self.interface.page = Some(self.interface.state.page());
+                }
+                self.next_score = 0.;
+            }
+        }
         if !self
             .interface
             .page

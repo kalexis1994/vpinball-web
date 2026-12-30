@@ -74,16 +74,22 @@ pub fn pack() -> String {
 }
 
 #[wasm_bindgen(js_name=pinUpConfigure)]
-pub fn configure(csv: &str, playlists: &str, screens: &str) {
+pub fn configure(csv: &str, playlists: &str, screens: &str, displays: &str, option: &str) {
     with_player(|p| {
         if let Some(t) = &p.table {
             let mut media = t.pin_display().media.borrow_mut();
             media.configure_volume(playlists, screens);
             media.configure(csv);
+            media.configure_score(displays, screens, option);
             if media.panels.contains_key(&2) {
-                let topper = media.panels.values().any(|p| p.parent == 0);
+                let topper = media.separate_topper();
+                // The pack replaces the generated artwork, including its score opening.
+                p.interface.state.model.score_window = None;
                 p.interface.state.model.backglass_aspect =
                     Some(if topper { 16. / 13.5 } else { 16. / 9. });
+                if p.interface.page.as_ref().is_some_and(|page| page.live) {
+                    p.interface.page = Some(p.interface.state.page());
+                }
             }
         }
     });
@@ -129,7 +135,7 @@ pub fn finished(generation: u32, screen: u32) {
 }
 
 #[wasm_bindgen(js_name=pinUpFrame)]
-pub fn frame(generation: u32, pixels: &[u8], screen: u32) {
+pub fn frame(generation: u32, pixels: &[u8], screen: u32, still: bool) {
     if pixels.len() != 480 * 270 * 4 {
         return;
     }
@@ -152,6 +158,9 @@ pub fn frame(generation: u32, pixels: &[u8], screen: u32) {
         p.renderer.ui_image(&key, 480, 270, pixels);
         media.frames += 1;
         media.ready = true;
+        if still && p.flex_score.is_some() {
+            root.inspect_overlay(screen, pixels);
+        }
     });
 }
 
@@ -163,8 +172,19 @@ pub fn stats() -> String {
         let display = t.pin_display();
         let media = display.media.borrow();
         let screen = display.screen(1);
+        let images = p.interface.page.as_ref().map(|page| &page.frame.images);
+        let bounds = |key: &str| {
+            let rect = images?.iter().find(|i| i.key == key)?.bounds;
+            Some([rect.origin.x, rect.origin.y, rect.size.x, rect.size.y])
+        };
         Some(
             serde_json::json!({"updates":updates,"completed":done,"frames":media.frames,
+                "composition":{
+                    "glass":bounds("@pup-panel/2"), "score":bounds("@score"),
+                    "window":p.interface.state.model.pup_score_window,
+                    "scoreCount":images.map(|list|list.iter().filter(|i|i.key=="@score").count()),
+                    "scoreLast":images.and_then(|list|list.last()).is_some_and(|i|i.key=="@score")
+                },
                 "panels":media.panels.iter().map(|(id,p)|serde_json::json!({
                     "id":id,"parent":p.parent,"rect":p.rect,"frames":p.channel.frames,
                     "clip":p.channel.descriptor()["path"]
@@ -205,10 +225,7 @@ pub fn compose_panels(frame: &mut Frame, display: &PinDisplay) {
         return;
     };
     let bounds = glass.bounds;
-    let separate = media
-        .panels
-        .values()
-        .any(|p| p.parent == 0 && p.channel.ready);
+    let separate = media.separate_topper();
     // Fit a separate topper and backglass into the available side column.
     let height = (bounds.size.x * 9. / 16.).min(bounds.size.y / if separate { 1.5 } else { 1. });
     let width = height * 16. / 9.;
@@ -236,6 +253,11 @@ pub fn compose_panels(frame: &mut Frame, display: &PinDisplay) {
                 Rect::new(x + left * w, y + top * h, sx * w, sy * h),
             );
         }
+    }
+    // Match PUPManager::RenderDisplays after video and artwork composition.
+    if let Some(index) = frame.images.iter().position(|image| image.key == "@score") {
+        let score = frame.images.remove(index);
+        frame.images.push(score);
     }
 }
 

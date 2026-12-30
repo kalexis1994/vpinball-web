@@ -43,7 +43,11 @@ export class PinUpDecoder {
       if (!file || file.size > 2_000_000) throw new Error('Invalid PinUp configuration ' + name);
       return new TextDecoder().decode(await readZipEntry(archive, file));
     }));
-    await host.call('pinUpConfigure', config);
+    const option = layout.slice(root.length + 1);
+    const displays = files.get(option + '/displays.pup') ?? files.get('displays.pup');
+    const overlays = displays && displays.size <= 2_000_000
+      ? new TextDecoder().decode(await readZipEntry(archive, displays)) : '';
+    await host.call('pinUpConfigure', [...config, overlays, option]);
     const decoder = new PinUpDecoder(host, archive, files);
     const screens: number[] = JSON.parse(await host.call<string>('pinUpScreens'));
     decoder.channels = screens.map(screen => new PinUpDecoder(host, archive, files, screen));
@@ -167,7 +171,7 @@ export class PinUpDecoder {
 
   private upload(clip: Clip) {
     const { buffer } = this.context.getImageData(0, 0, 480, 270).data;
-    return this.host.call('pinUpFrame', [clip.generation, new Uint8Array(buffer), this.screen], [buffer]);
+    return this.host.call('pinUpFrame', [clip.generation, new Uint8Array(buffer), this.screen, this.still], [buffer]);
   }
 
   private reset() {

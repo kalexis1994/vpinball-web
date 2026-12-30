@@ -2482,6 +2482,7 @@ pub fn load_table(
         let mechanical = table.backglass_signals().is_some_and(|s| s.reel_steps.is_some());
         player.backglass = glass.or_else(|| vpw_render::direct_b2s::Backglass::bind(&mut scene, None, mechanical));
         player.interface.state.model.integrated_score = player.backglass.as_ref().is_some_and(|g| g.has_score());
+        player.interface.state.model.pup_score_window = None;
         player.interface.state.model.score_window = (player.scripted_score.is_some() || player.flex_score.is_some())
             .then(|| scripted_score::generated_window(&scene)).flatten();
         player.interface.state.model.backglass_aspect = player.renderer.load_game(scene, table.parts());

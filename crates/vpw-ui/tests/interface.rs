@@ -235,6 +235,36 @@ fn monitor_cycles_through_three_readouts_and_preserves_the_selection() {
 }
 
 #[test]
+fn pup_score_fits_the_opening_and_returns_to_the_dock_in_portrait() {
+    let mut ui = start();
+    ui.state.model.settings["scoreSide"] = json!("left");
+    ui.state.model.backglass_aspect = Some(16. / 9.);
+    ui.state.model.pup_score_window = Some([0.25, 0.5, 0.5, 0.3]);
+    send(&mut ui, "game", Value::Null);
+    ui.state.model.stats = json!({"playfield":[0.3,0.,0.4,1.]});
+    send(&mut ui, "resize", json!({"width":1200,"height":640}));
+    let page = ui.page.as_ref().unwrap();
+    let glass = page
+        .frame
+        .images
+        .iter()
+        .find(|i| i.key == vpw_ui::interface::BACKGLASS_IMAGE)
+        .unwrap()
+        .bounds;
+    let [x, y, w, h] = page.score.unwrap();
+    assert!((w - 4. * h).abs() < 0.001);
+    assert!((x - glass.origin.x - glass.size.x * 0.25).abs() < 0.001);
+    assert!((y + h * 0.5 - glass.origin.y - glass.size.y * 0.65).abs() < 0.001);
+    let matte = &page.frame.quads[page.frame.overlay_start.unwrap()..];
+    assert_eq!(matte.len(), 2);
+    assert!(matte.iter().all(|q| q.rgba == [0, 0, 0, 255]));
+    send(&mut ui, "resize", json!({"width":360,"height":800}));
+    let page = ui.page.as_ref().unwrap();
+    assert_eq!(page.score, Some([0., 0., 360., 90.]));
+    assert!(page.frame.overlay_start.is_none());
+}
+
+#[test]
 fn both_playfield_views_keep_the_floating_backglass_and_score_in_the_selected_gutter() {
     for camera in ["perspective", "overhead"] {
         for side in ["left", "right"] {
