@@ -10,6 +10,7 @@
 mod cabinet_proofs;
 mod flex_score;
 mod flex_video;
+mod frame_capture;
 mod interface;
 mod pin_display;
 mod rom_archive;
@@ -78,6 +79,7 @@ pub fn init() {
 /// performance, so we measure before optimising.
 #[derive(Default)]
 struct FrameStats {
+    capture: Option<frame_capture::Capture>,
     board_ms_total: f64,
     measured_frames: u32,
     frames: u32,
@@ -466,6 +468,9 @@ impl Player {
         self.elapsed_ticks += u64::from(ticks);
 
         let (mut step_ms, mut sync_ms) = (0.0f32, 0.0f32);
+        let mut physics_ms = 0.;
+        let mut board_ms = 0.;
+        let capturing = self.stats.capture.is_some();
         if let Some(table) = &mut self.table {
             // The physics runs at a fixed 1000 Hz, decoupled from the frame
             // rate, exactly as in the original (`PhysicsEngine::UpdatePhysics`).
@@ -475,12 +480,19 @@ impl Player {
                 self.stats.measured_frames += 1;
             }
             for _ in 0..ticks {
-                if profile {
-                    self.stats.board_ms_total += table.step_with_board_clock(clock_ms);
+                if capturing {
+                    let (physics, board) = table.step_with_phase_clock(clock_ms);
+                    physics_ms += physics;
+                    board_ms += board;
+                } else if profile {
+                    board_ms += table.step_with_board_clock(clock_ms);
                 } else {
                     table.step();
                 }
                 self.touch_switches.tick(table);
+            }
+            if profile {
+                self.stats.board_ms_total += board_ms;
             }
             // The physics has caught up, so the script may sync with the ROM:
             // `FireTimers(-2)` sits at exactly this point of the original's
@@ -562,7 +574,9 @@ impl Player {
             .as_ref()
             .filter(|p| p.live)
             .map(|p| &p.frame);
-        match self.renderer.render_frame(overlay) {
+        let rendered = self.renderer.render_frame(overlay);
+        let presented = matches!(rendered, Ok(true));
+        match rendered {
             Ok(true)
                 if self.interface.state.model.monitor != vpw_ui::telemetry::MonitorMode::Off =>
             {
@@ -572,6 +586,29 @@ impl Player {
             _ => {}
         }
         let render_ms = (clock_ms() - t3) as f32;
+        if let Some(capture) = &mut self.stats.capture
+            && let Some(table) = &self.table
+        {
+            capture.push(frame_capture::Sample {
+                now_ms,
+                presented,
+                ticks,
+                step_ms,
+                physics_ms,
+                board_ms,
+                sync_ms,
+                render_ms,
+                gpu: self.renderer.take_gpu_sample(),
+                moving_y: table
+                    .engine
+                    .borrow()
+                    .balls
+                    .iter()
+                    .filter(|b| !b.locked && b.vel.length_squared() > 4.)
+                    .map(|b| b.pos.y)
+                    .max_by(f32::total_cmp),
+            });
+        }
 
         // A frame that took too long goes into the rolling record, with where
         // its time went. Only the slow ones: every frame would be a hundred

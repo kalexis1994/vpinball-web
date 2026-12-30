@@ -1089,6 +1089,11 @@ impl TableRenderer {
         self.pipeline.timer.as_ref()?.latest()
     }
 
+    /// Consume each completed query once without clearing the HUD's last reading.
+    pub fn take_gpu_sample(&mut self) -> Option<crate::GpuTimes> {
+        self.pipeline.timer.as_mut()?.take_sample()
+    }
+
     pub fn take_reflection_stats(&mut self) -> crate::ReflectionStats {
         std::mem::take(&mut self.reflection_cache.stats)
     }

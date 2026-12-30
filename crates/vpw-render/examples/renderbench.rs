@@ -1,6 +1,8 @@
 //! Times the frame, and nothing else.
 //!
-//!     cargo run --release -p vpw-render --example renderbench -- table.vpx [frames] [--compare-reflection]
+//!     cargo run --release -p vpw-render --example renderbench -- table.vpb [frames] [--compare-reflection]
+//!
+//! Set VPW_REFERENCE_DIR to capture fixed ball positions before the timed run.
 //!
 //! A rendering change has to answer to a number, and fps in a browser
 //! saturates at the display's refresh. This submits a batch of frames with no
@@ -12,14 +14,14 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let table = args
         .next()
-        .expect("usage: renderbench table.vpx [frames] [--compare-reflection]");
+        .expect("usage: renderbench table.vpx|table.vpb [frames] [--compare-reflection]");
     let frames: u32 = args.next().and_then(|v| v.parse().ok()).unwrap_or(300);
 
     assert!(frames > 0, "provide at least one frame");
     let compare = args.next().as_deref() == Some("--compare-reflection");
-    let bytes = std::fs::read(&table).unwrap();
-    let vpx = vpin::vpx::from_bytes(&bytes).unwrap();
-    let mut scene = vpw_table::geometry::extract(&vpx);
+    let path = std::path::Path::new(&table);
+    let reference_dir = std::env::var_os("VPW_REFERENCE_DIR");
+    let (vpx, mut scene, profile) = vpw_table::read_path_with_profile(path, None).unwrap();
     if let Ok(path) = std::env::var("VPW_LIGHTS") {
         let text = std::fs::read_to_string(path).unwrap();
         for line in text.lines() {
@@ -52,10 +54,11 @@ fn main() {
     let uploaded = gpu.upload(&scene);
     gpu.upload_lights(&scene);
     gpu.upload_flashers(&scene);
-    let parts = if compare {
-        let engine = vpw_physics::engine::Engine::new(
-            vpw_table::physics::build(&vpx),
+    let parts = if compare || reference_dir.is_some() {
+        let engine = vpw_physics::engine::Engine::with_profile(
+            vpw_table::physics::build_for_game(&vpx, &scene).shapes,
             vpw_math::Vec3::new(0., 0., -1.),
+            profile,
         );
         vpw_table::animation::animated_parts(&vpx, &engine)
             .into_iter()
@@ -75,22 +78,36 @@ fn main() {
     let b = scene.playfield;
     let camera = vpw_render::Camera::framing(b.min, b.max, w as f32 / h as f32);
 
+    let position = |n: u32| {
+        let width = b.max.x - b.min.x;
+        let x = b.min.x + width * (0.5 + 0.35 * (n as f32 * 0.12).sin());
+        let y = b.min.y + (b.max.y - b.min.y) * 0.65;
+        vpw_table::ball::transform(
+            vpw_math::Vec3::new(x, y, 25.),
+            25.,
+            vpw_math::Quat::IDENTITY,
+            false,
+        )
+    };
+    if let Some(dir) = reference_dir {
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let name = path.file_stem().unwrap().to_string_lossy();
+        for n in [0, 12, 38] {
+            gpu.dynamic
+                .as_mut()
+                .unwrap()
+                .set_ball_transform(&gpu.queue, 0, Some(position(n)));
+            let pixels = gpu.render(&uploaded, &camera);
+            let file = dir.join(format!("{name}.{n}.png"));
+            image::save_buffer(file, &pixels, w, h, image::ColorType::Rgba8).unwrap();
+        }
+    }
     if compare {
         assert!(
             scene.lighting.reflection_strength > 0.0,
             "this table has its reflection disabled"
         );
-        let position = |n: u32| {
-            let width = b.max.x - b.min.x;
-            let x = b.min.x + width * (0.5 + 0.35 * (n as f32 * 0.12).sin());
-            let y = b.min.y + (b.max.y - b.min.y) * 0.65;
-            vpw_table::ball::transform(
-                vpw_math::Vec3::new(x, y, 25.),
-                25.,
-                vpw_math::Quat::IDENTITY,
-                false,
-            )
-        };
         let mut reference = Vec::new();
         for cache in [false, true] {
             gpu.set_reflection_cache_enabled(cache);

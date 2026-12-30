@@ -934,9 +934,24 @@ impl Game {
     /// Return wall milliseconds spent running the machine and mixing its audio.
     /// Hosts can supply a monotonic clock only when profiling is enabled.
     pub fn step_with_board_clock(&mut self, now_ms: impl Fn() -> f64) -> f64 {
+        self.step_measured(now_ms, || 0.).1
+    }
+
+    /// Returns (physics, board and mixer) in milliseconds for a profiled tick.
+    pub fn step_with_phase_clock(&mut self, now_ms: impl Fn() -> f64) -> (f64, f64) {
+        self.step_measured(&now_ms, &now_ms)
+    }
+
+    fn step_measured(
+        &mut self,
+        now_ms: impl Fn() -> f64,
+        physics_clock: impl Fn() -> f64,
+    ) -> (f64, f64) {
         #[cfg(not(target_arch = "wasm32"))]
         let mut mark = std::time::Instant::now();
+        let before_physics = physics_clock();
         self.engine.borrow_mut().step();
+        let physics_ms = physics_clock() - before_physics;
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.profile.physics_ns += mark.elapsed().as_nanos() as u64;
@@ -984,7 +999,7 @@ impl Game {
             self.profile.ticks += 1;
         }
         self.record();
-        board_ms
+        (physics_ms, board_ms)
     }
 
     /// How far the shooter rod is drawn back, from 0 to 1, if there is one.

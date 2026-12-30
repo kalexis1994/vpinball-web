@@ -250,6 +250,36 @@ fn table_lighting_and_primitive_images_follow_the_script() {
 }
 
 #[test]
+fn renderer_indices_survive_unnamed_meshes_and_duplicate_names() {
+    use vpin::vpx::gameitem::{GameItemEnum, primitive::Primitive};
+    let mut table = vpin::vpx::VPX::default();
+    for name in ["", "Bat", "", "Bat", "Lamp", ""] {
+        table.gameitems.push(GameItemEnum::Primitive(Primitive {
+            name: name.into(),
+            ..Default::default()
+        }));
+    }
+    let mut scene = vpw_table::geometry::extract(&table);
+    let game = Game::load(&table, &mut scene, Resources::new(Rc::new(NoLibraries))).unwrap();
+    let items = game.items();
+    assert_eq!(items.len(), 3);
+    assert_eq!(
+        items.iter().map(|item| item.index).collect::<Vec<_>>(),
+        [1, 3, 4]
+    );
+    for index in 0..=table.gameitems.len() {
+        let expected = items.iter().find(|item| item.index == index);
+        assert!(match (expected, items.by_index(index)) {
+            (Some(old), Some(new)) => Rc::ptr_eq(old, new),
+            (None, None) => true,
+            _ => false,
+        });
+    }
+    assert!(items.by_index(usize::MAX).is_none());
+    assert_eq!(items.get("bat").unwrap().index, 3);
+}
+
+#[test]
 fn primitive_placement_aliases_share_the_same_live_transform() {
     use vpin::vpx::gameitem::{GameItemEnum, primitive::Primitive};
     let mut table = vpin::vpx::VPX::default();

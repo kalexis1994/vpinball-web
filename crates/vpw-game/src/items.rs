@@ -1739,8 +1739,10 @@ pub struct Items {
     pub(super) ball_refs: Rc<crate::BallRefs>,
     lamps: Vec<Rc<Item>>,
     by_name: HashMap<Box<str>, Rc<Item>>,
-    /// In game-item order, so an index can go back to a name.
-    all: Vec<Rc<Item>>,
+    /// Meshes and light maps refer to original file indices. Leave a vacant
+    /// slot for each unnamed item so frame sync can use direct indexing.
+    by_file_index: Vec<Option<Rc<Item>>>,
+    named_count: usize,
     /// The items with a timer switched on, and whether that list is stale.
     ///
     /// The loop asks for this a thousand times a second and a table has a
@@ -1801,7 +1803,8 @@ impl Items {
         ));
 
         let mut by_name = HashMap::new();
-        let mut all = Vec::new();
+        let mut by_file_index = vec![None; vpx.gameitems.len()];
+        let mut named_count = 0;
         for (index, item) in vpx.gameitems.iter().enumerate() {
             let kind = Kind::of(item);
             let name: Rc<str> = Rc::from(item_name(item));
@@ -1905,13 +1908,20 @@ impl Items {
                 entry.set_collidable(false);
             }
             by_name.insert(name.to_ascii_lowercase().into_boxed_str(), entry.clone());
-            all.push(entry);
+            by_file_index[index] = Some(entry);
+            named_count += 1;
         }
         Self {
-            lamps: all.iter().filter(|i| i.lamp.is_some()).cloned().collect(),
+            lamps: by_file_index
+                .iter()
+                .flatten()
+                .filter(|i| i.lamp.is_some())
+                .cloned()
+                .collect(),
             ball_refs,
             by_name,
-            all,
+            by_file_index,
+            named_count,
             armed: RefCell::new(Vec::new()),
             // Nothing has been collected yet, so the empty list is stale.
             dirty,
@@ -1928,7 +1938,7 @@ impl Items {
         if self.dirty.replace(false) {
             let mut armed = self.armed.borrow_mut();
             armed.clear();
-            armed.extend(self.all.iter().filter(|i| i.timer.enabled.get()).cloned());
+            armed.extend(self.iter().filter(|i| i.timer.enabled.get()).cloned());
         }
         self.armed.borrow()
     }
@@ -1965,29 +1975,29 @@ impl Items {
 
     /// The part at a given place in `vpx.gameitems`.
     pub fn by_index(&self, index: usize) -> Option<&Rc<Item>> {
-        self.all.iter().find(|i| i.index == index)
+        self.by_file_index.get(index)?.as_ref()
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &Rc<Item>> {
-        self.all.iter()
+        self.by_file_index.iter().flatten()
     }
 
     pub fn len(&self) -> usize {
-        self.all.len()
+        self.named_count
     }
 
     pub fn is_empty(&self) -> bool {
-        self.all.is_empty()
+        self.named_count == 0
     }
 
     /// The item that owns a given collision shape.
     pub fn by_shape(&self, shape: usize) -> Option<&Rc<Item>> {
-        self.all.iter().find(|i| i.shapes.contains(&shape))
+        self.iter().find(|i| i.shapes.contains(&shape))
     }
 
     /// The item that is a given trigger.
     pub fn by_trigger(&self, trigger: usize) -> Option<&Rc<Item>> {
-        self.all.iter().find(|i| i.trigger == Some(trigger))
+        self.iter().find(|i| i.trigger == Some(trigger))
     }
 }
 

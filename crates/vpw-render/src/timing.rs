@@ -19,6 +19,7 @@ pub(crate) struct Timer {
     read: wgpu::Buffer,
     result: Arc<Mutex<Option<Result<GpuTimes, ()>>>>,
     latest: Option<GpuTimes>,
+    unread: bool,
     pending: bool,
     recording: bool,
     skip: u8,
@@ -48,6 +49,7 @@ impl Timer {
             read: buffer(U::COPY_DST | U::MAP_READ),
             result: Default::default(),
             latest: None,
+            unread: false,
             pending: false,
             recording: false,
             skip: 0,
@@ -58,12 +60,21 @@ impl Timer {
         self.latest
     }
 
+    pub fn take_sample(&mut self) -> Option<GpuTimes> {
+        if std::mem::take(&mut self.unread) {
+            self.latest
+        } else {
+            None
+        }
+    }
+
     pub fn begin(&mut self) {
         if self.pending {
             let Some(result) = self.result.lock().unwrap().take() else {
                 return;
             };
             self.latest = result.ok();
+            self.unread = self.latest.is_some();
             self.pending = false;
         }
         if self.skip > 0 {
