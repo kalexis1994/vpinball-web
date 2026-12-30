@@ -1,13 +1,15 @@
 // Browser codecs decode local blobs only. FullDMD layout and triggers belong to the engine.
 import { listZip, readZipEntry, type ZipEntry } from '../lib/archive';
 import { getHost, type PlayerHost } from '../lib/host';
-import { readPack } from '../lib/library';
+import { readPackSelection } from '../lib/library';
+import { configFiles, packFiles } from '../lib/pinUpPack';
 import { audio, type Engine } from '../lib/audio';
 import { PinUpImages } from './pinUpImages';
 
 type Clip = { generation: number; path: string; loop: boolean; volume: number; lengthMs: number };
 
 export class PinUpDecoder {
+  private channels: PinUpDecoder[] = [];
   private channel?: ReturnType<Engine['connectMedia']>;
   private images: PinUpImages;
   private video = document.createElement('video');
@@ -20,8 +22,10 @@ export class PinUpDecoder {
   private lastTime = -1;
   private url?: string;
   private uploading = false;
+  private still = false;
 
-  private constructor(private host: PlayerHost, private archive: Blob, private files: Map<string, ZipEntry>) {
+  private constructor(private host: PlayerHost, private archive: Blob, private files: Map<string, ZipEntry>,
+    private screen = 1) {
     this.video.playsInline = true;
     this.images = new PinUpImages(host, archive, files);
   }
@@ -30,37 +34,31 @@ export class PinUpDecoder {
     const host = await getHost();
     const key = await host.call<string>('pinUpPack');
     if (!key) return;
-    const archive = await readPack(key);
-    if (!archive) return;
-    const files = new Map<string, ZipEntry>();
-    for (const entry of await listZip(archive)) {
-      const path = entry.path.toLowerCase();
-      if (path.startsWith(key + '/')) files.set(path.slice(key.length + 1), entry);
-    }
-    const config = await Promise.all(['triggers.pup', 'playlists.pup', 'screens.pup'].map(async name => {
+    const pack = await readPackSelection(key);
+    if (!pack) return;
+    const { archive, root, layout } = pack;
+    const files = packFiles(await listZip(archive), root, layout);
+    const config = await Promise.all(configFiles.map(async name => {
       const file = files.get(name);
       if (!file || file.size > 2_000_000) throw new Error('Invalid PinUp configuration ' + name);
       return new TextDecoder().decode(await readZipEntry(archive, file));
     }));
     await host.call('pinUpConfigure', config);
     const decoder = new PinUpDecoder(host, archive, files);
-    try {
-      decoder.channel = (await audio()).connectMedia(decoder.video);
-    } catch (error) {
-      // Keep the picture available when a device has no audio output.
-      decoder.video.muted = true;
-      console.warn('PinUp audio unavailable', error);
-    }
+    const screens: number[] = JSON.parse(await host.call<string>('pinUpScreens'));
+    decoder.channels = screens.map(screen => new PinUpDecoder(host, archive, files, screen));
     return decoder;
   }
 
   audioGesture() {
+    this.channels.forEach(c => c.audioGesture());
     if (!this.live || !this.url || !this.channel || this.closed) return;
     if (this.video.muted) this.video.muted = false;
     if (this.video.paused && !this.video.ended) void this.play();
   }
 
   visibility(live: boolean) {
+    this.channels.forEach(c => c.visibility(live));
     if (live === this.live || this.closed) return;
     this.live = live;
     if (!live) {
@@ -69,6 +67,8 @@ export class PinUpDecoder {
     }
     else {
       if (this.url) void this.play();
+      // Pause menus release HUD images. A still has no next video callback.
+      if (this.still && this.clip) void this.upload(this.clip);
       if (this.timer === undefined) void this.poll();
     }
   }
@@ -90,7 +90,8 @@ export class PinUpDecoder {
     try {
       if (!this.live || this.closed) return;
       const [video, images] = await Promise.all([
-        this.host.call<string>('pinUpClip'), this.host.call<string>('pinUpImages'),
+        this.host.call<string>('pinUpClip', [this.screen]),
+        this.screen === 1 ? this.host.call<string>('pinUpImages') : '[]',
       ]);
       if (this.closed || !this.live) return;
       this.images.update(JSON.parse(images));
@@ -99,16 +100,17 @@ export class PinUpDecoder {
         this.reset();
         if (next) await this.load(next);
       }
-      if (!this.clip || !this.live) return;
+      if (!this.clip || !this.live || !this.url) return;
       if (next) this.channel?.setVolume(next.volume);
-      if (this.video.ended || this.video.error ||
+      if (this.video.error) throw new Error('Unsupported PinUp video ' + this.clip.path);
+      if (this.video.ended ||
           (this.clip.lengthMs > 0 && this.video.currentTime * 1000 >= this.clip.lengthMs)) {
-        await this.host.call('pinUpFinished', [this.clip.generation]);
+        await this.host.call('pinUpFinished', [this.clip.generation, this.screen]);
         this.reset();
       }
     } catch (error) {
       console.warn('PinUp playback unavailable', error);
-      if (this.clip && !this.closed) await this.host.call('pinUpFinished', [this.clip.generation]);
+      if (this.clip && !this.closed) await this.host.call('pinUpFinished', [this.clip.generation, this.screen]);
       this.reset();
     } finally {
       this.timer = this.live && !this.closed ? window.setTimeout(() => void this.poll(), 65) : undefined;
@@ -118,13 +120,30 @@ export class PinUpDecoder {
   private async load(clip: Clip) {
     this.clip = clip;
     const path = clip.path.replaceAll('\\', '/');
-    const entry = path.endsWith('/') ? [...this.files.values()].find(e =>
-      e.path.toLowerCase().includes('/' + path) && /\.mp4$/i.test(e.name)) : this.files.get(path);
-    if (!entry || !/\.mp4$/i.test(entry.name) || entry.size > 256 * 1024 * 1024)
+    const entry = path.endsWith('/') ? [...this.files.entries()].find(([name]) =>
+      name.startsWith(path) && /\.(mp4|m4v|mov|webm|ogv)$/i.test(name))?.[1] : this.files.get(path);
+    if (!entry || !/\.(mp4|m4v|mov|webm|ogv|png|jpe?g)$/i.test(entry.name) || entry.size > 256 * 1024 * 1024)
       throw new Error('Missing or unsupported PinUp video ' + path);
     const bytes = await readZipEntry(this.archive, entry);
     if (this.closed) return;
-    this.url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'video/mp4' }));
+    const blob = new Blob([bytes as BlobPart]);
+    if (/\.(png|jpe?g)$/i.test(entry.name)) {
+      const image = await createImageBitmap(blob);
+      this.context.clearRect(0, 0, 480, 270);
+      this.context.drawImage(image, 0, 0, 480, 270);
+      image.close();
+      this.still = true;
+      if (!this.closed && this.live) await this.upload(clip);
+      return;
+    }
+    if (!this.channel) {
+      try {
+        const engine = await audio();
+        if (this.closed) return;
+        this.channel = engine.connectMedia(this.video);
+      } catch (error) { console.warn('PinUp audio unavailable', error); }
+    }
+    this.url = URL.createObjectURL(blob);
     this.video.loop = clip.loop;
     this.channel?.setVolume(clip.volume);
     this.video.muted = !this.channel;
@@ -140,14 +159,19 @@ export class PinUpDecoder {
       if (!this.live || this.uploading || Math.abs(frame.mediaTime - this.lastTime) < 1 / 30 - 0.001) return;
       this.lastTime = frame.mediaTime;
       this.context.drawImage(this.video, 0, 0, 480, 270);
-      const { buffer } = this.context.getImageData(0, 0, 480, 270).data;
       this.uploading = true;
-      void this.host.call('pinUpFrame', [clip.generation, new Uint8Array(buffer)], [buffer])
+      void this.upload(clip)
         .finally(() => { this.uploading = false; });
     });
   }
 
+  private upload(clip: Clip) {
+    const { buffer } = this.context.getImageData(0, 0, 480, 270).data;
+    return this.host.call('pinUpFrame', [clip.generation, new Uint8Array(buffer), this.screen], [buffer]);
+  }
+
   private reset() {
+    this.still = false;
     this.clip = undefined;
     this.lastTime = -1;
     if (!this.url) return;
@@ -159,6 +183,7 @@ export class PinUpDecoder {
   }
 
   close() {
+    this.channels.forEach(c => c.close());
     this.closed = true;
     this.channel?.close();
     this.images.update([]);

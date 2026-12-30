@@ -7,8 +7,10 @@ import type { TableEntry } from '../lib/types';
 import type { Dispatch } from './surface';
 import { PinUpDecoder } from './pinUpDecoder';
 import { FlexVideoDecoder } from './flexVideoDecoder';
+import { TableMusic } from './tableMusic';
 
 export class Session {
+  private music?: TableMusic;
   private pinUp?: PinUpDecoder;
   private flexVideo?: FlexVideoDecoder;
   private disconnect?: () => void;
@@ -59,11 +61,17 @@ export class Session {
         return undefined;
       });
       this.flexVideo = await FlexVideoDecoder.open();
+      this.music = table ? await TableMusic.open(table.id).catch(error => {
+        console.warn('Table music unavailable', error);
+        return undefined;
+      }) : undefined;
       await this.dispatch('game');
+      this.music?.visibility(this.visible);
       this.flexVideo?.visibility(this.visible);
       this.pinUp?.visibility(this.visible);
       this.timer = window.setInterval(() => void this.poll(), 250);
     } catch (error) {
+      this.music?.close();
       this.pinUp?.close();
       this.flexVideo?.close();
       await player.stopTable();
@@ -76,7 +84,7 @@ export class Session {
     this.polling = true;
     try {
       const [loop, backbox, playfield] = await Promise.all([
-        player.loopStats(), player.backboxRect(), player.playfieldRect(),
+        player.loopStats(), player.backboxRect(), player.playfieldRect(), this.music?.poll(),
       ]);
       if (loop && this.visible) await this.dispatch('stats', {
         ...loop, backbox: !!backbox, backboxRect: backbox, playfield, needsRom: this.needsRom,
@@ -87,6 +95,7 @@ export class Session {
   visibility(live: boolean) {
     if (this.visible === live) return;
     this.visible = live;
+    this.music?.visibility(live);
     this.pinUp?.visibility(live);
     this.flexVideo?.visibility(live);
     if (!live && this.running) {
@@ -98,11 +107,14 @@ export class Session {
   audioGesture() {
     if (this.running) {
       this.pinUp?.audioGesture();
+      this.music?.resume();
       void startAudio();
     }
   }
 
   async quit() {
+    this.music?.close();
+    this.music = undefined;
     this.flexVideo?.close();
     this.flexVideo = undefined;
     this.pinUp?.close();

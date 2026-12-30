@@ -53,7 +53,7 @@ export async function start(root: HTMLElement) {
           await session.quit();
           await catalog.refresh();
           break;
-        default: await catalog.execute(command, String(value));
+        default: await catalog.execute(command, value);
       }
     } catch (error) { await send('error', String(error)); }
   };

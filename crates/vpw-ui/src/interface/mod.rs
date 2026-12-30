@@ -222,10 +222,36 @@ impl Interface {
                     return json!(["drop-rom", set]);
                 }
             }
+            "layout" if self.screen == Review => {
+                if let Some(pack) = self
+                    .model
+                    .review
+                    .as_mut()
+                    .and_then(|plan| plan.packs.get_mut(index?))
+                    .filter(|pack| !pack.layouts.is_empty())
+                {
+                    pack.selected = (pack.selected + 1) % pack.layouts.len();
+                }
+            }
             "apply" if self.screen == Review => {
                 self.model.progress = "Saving files".into();
                 self.show(Loading);
-                return json!(["apply"]);
+                let selections = self
+                    .model
+                    .review
+                    .as_ref()
+                    .map(|plan| {
+                        plan.packs
+                            .iter()
+                            .map(|pack| pack.selected)
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                return if selections.is_empty() {
+                    json!(["apply"])
+                } else {
+                    json!(["apply", selections])
+                };
             }
             "dismiss" => {
                 if !self.model.errors.is_empty() {

@@ -1,5 +1,6 @@
 //! Resolve PinUp triggers on the FullDMD channel. The platform only decodes local files.
-use std::collections::HashMap;
+mod panels;
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Clone, Default)]
 struct Clip {
@@ -13,6 +14,7 @@ struct Clip {
 
 #[derive(Default)]
 pub struct Media {
+    pub panels: BTreeMap<u32, panels::Panel>,
     pub pack: String,
     pub background_mode: bool,
     hide_next: bool,
@@ -45,6 +47,13 @@ fn columns(row: &str) -> Vec<String> {
 }
 
 impl Media {
+    pub fn channel(&mut self, id: u32) -> Option<&mut Media> {
+        if id == 1 {
+            Some(self)
+        } else {
+            self.panels.get_mut(&id).map(|p| &mut p.channel)
+        }
+    }
     /// PUPScreen::ResolveVolume and EffectiveVolume. The screen multiplier
     /// applies after the per-item clamp, so 150% on a 50% screen gives 75%.
     fn effective_volume(&self, clip: &Clip) -> i32 {
@@ -59,6 +68,7 @@ impl Media {
     }
 
     pub fn configure_volume(&mut self, playlists: &str, screens: &str) {
+        self.panels = panels::parse(screens);
         self.playlist_volumes = playlists
             .lines()
             .filter_map(|row| {
@@ -68,6 +78,12 @@ impl Media {
                 Some((key, volume))
             })
             .collect();
+        for panel in self.panels.values_mut() {
+            panel
+                .channel
+                .playlist_volumes
+                .clone_from(&self.playlist_volumes);
+        }
         self.screen_volume = screens.lines().find_map(|row| {
             let fields = columns(row.trim());
             if fields.first()?.trim() != "1" {
@@ -85,12 +101,25 @@ impl Media {
 
     pub fn configure(&mut self, csv: &str) {
         self.triggers.clear();
+        for panel in self.panels.values_mut() {
+            panel.channel.triggers.clear();
+        }
         for row in csv.lines().filter(|l| !l.trim().is_empty()) {
             let fields = columns(row.trim());
-            if fields.len() < 13 || fields[1] != "1" || fields[4] != "1" {
+            if fields.len() < 13 || fields[1] != "1" {
                 continue;
             }
-            self.triggers
+            let Ok(id) = fields[4].parse::<u32>() else {
+                continue;
+            };
+            let triggers = if id == 1 {
+                &mut self.triggers
+            } else if let Some(panel) = self.panels.get_mut(&id) {
+                &mut panel.channel.triggers
+            } else {
+                continue;
+            };
+            triggers
                 .entry(fields[3].to_ascii_lowercase())
                 .or_default()
                 .push(Clip {
@@ -106,6 +135,9 @@ impl Media {
                 });
         }
         self.configured = true;
+        for panel in self.panels.values_mut() {
+            panel.channel.trigger("D0");
+        }
         for key in std::mem::take(&mut self.pending) {
             self.trigger(&key);
         }
@@ -115,6 +147,9 @@ impl Media {
         if !self.configured && self.pending.len() < 128 {
             self.pending.push(key.into());
             return;
+        }
+        for panel in self.panels.values_mut() {
+            panel.channel.trigger(key);
         }
         if let Some(clips) = self.triggers.get(&key.to_ascii_lowercase()).cloned() {
             for clip in clips {

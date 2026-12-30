@@ -72,6 +72,19 @@ pub struct FlexDmd {
     missing_fonts: Cell<u32>,
 }
 impl FlexDmd {
+    pub fn project_key(&self) -> Option<String> {
+        let media = self.media.borrow();
+        let folder = media
+            .folder
+            .trim_end_matches(['/', '\\'])
+            .rsplit(['/', '\\'])
+            .next()?
+            .to_ascii_lowercase();
+        folder
+            .strip_suffix(".ultradmd")
+            .or_else(|| folder.strip_suffix(".flexdmd"))
+            .map(str::to_owned)
+    }
     pub fn new() -> Rc<Self> {
         let stage = Actor::new("Stage".into(), Kind::Group);
         stage.set_size(128, 32);

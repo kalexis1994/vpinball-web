@@ -48,7 +48,8 @@ two-line scenes, marquee text, scrolling credits, registered media, fades,
 scroll transitions, modification and cancellation by ID. A negative hold
 time keeps a scene active until cancellation. Times are measured in simulated
 milliseconds. Like the VPX plugin, zoom transition codes have no effect.
-Windows registry settings and physical DMD output are outside this player.
+UltraDMD registry preferences are table-local. The player does not access
+the host registry or a physical DMD.
 
 The ZIP importer accepts MP4, M4V, WebM, MOV and OGV. Playback depends on
 browser codec support. As in the original video actor, only picture frames
@@ -100,27 +101,46 @@ at once. TNA routes video through PinUp and uses UltraDMD for text and scores.
 
 ### One Punch Man and Nirvana
 
-One Punch Man uses the `Diablo.UltraDMD` folder and references Windows
-Media video. Prepare a separate import ZIP with Python and FFmpeg (libvpx).
-The helper transcodes the picture track of each DMD WMV to a WebM companion
-such as `start.wmv.webm`. Rust resolves the original filename from VBScript.
-The VPX itself stays byte-identical. Existing output files are never replaced.
-Pass `--ffmpeg` with the executable path if needed.
+Import the original ZIPs. One Punch Man contains the table, a
+`Diablo.UltraDMD` project and a nested PuP pack. For WMV, ASF, AVI, MPG and
+MPEG files in a DMD project, the importer loads the single-threaded
+`@ffmpeg/core` WASM module on demand. The first conversion needs access to
+that asset. A disposable worker converts picture tracks sequentially to
+WebM. Converted clips are stored with the table in IndexedDB and played
+using the original script names. The source ZIP and VPX remain unchanged.
+If a companion such as `start.wmv.webm` is already present, it takes
+precedence. The optional `tools/prepare_dmd_videos.py` utility still works
+for offline preparation. Codec support depends on the container contents.
 
-Nirvana uses PNG images from `NIRVANA.UltraDMD`. Use the original table ZIP
-for this regression. The separate PuP pack is outside the UltraDMD test.
+For Nirvana select the table and PuP ZIPs together. Use **Next layout**
+on the import review screen before **Add all**. Reimporting just the pack
+lets you change the choice. The library stores one archive with the selected
+configuration path. The importer reads complete groups of `screens.pup`,
+`playlists.pup` and `triggers.pup`, including numbered option directories.
+It never executes setup scripts. The Rust player places backglass and
+topper layers in the side column and keeps scripted UltraDMD separate.
+This is a single-viewport presentation with up to eight auxiliary layers.
+PuP videos use the browser's native codecs.
+
+Local files inside a sibling `Music/` folder (MP3, OGG, WAV, M4A) follow
+`PlayMusic` and `EndMusic`. Only a natural end on the current track fires
+`MusicDone`. Nirvana relies on this callback to select gameplay videos.
+The folder limit is 512 tracks, 64 MiB per track and 512 MiB total.
 
 ```powershell
-python tools/prepare_dmd_videos.py "$HOME/Downloads/One Punch Man Pinball.zip" target/one-punch-browser.zip
-$env:VPW_OPM_ZIP = (Resolve-Path target/one-punch-browser.zip).Path
+$env:VPW_OPM_ZIP = "$HOME/Downloads/One Punch Man Pinball.zip"
 $env:VPW_NIRVANA_ZIP = "$HOME/Downloads/NIRVANA-TABLE.zip"
+$env:VPW_NIRVANA_PACK = "$HOME/Downloads/NIRVANAPUP.zip"
+$env:VPW_NIRVANA_LAYOUT = '2'
 $env:VPW_BROWSER_CHANNEL = 'chrome'
 npm --prefix web test -- ultra-tables.spec
 ```
 
 The browser tests wait for attract mode before inserting credits, sample
 live balls and scores during all three turns, and check the final script
-state. Evidence is written to `target/scripted-tables`.
+state. With the pack supplied, they also cycle through five layouts,
+check overlay restoration after pause and verify that a gameplay video
+advances while a ball is live. Evidence is written to `target/scripted-tables`.
 
 ### UltraDMD video
 

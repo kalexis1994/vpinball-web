@@ -32,7 +32,9 @@ export class Catalog {
       this.pending = plan;
       await this.dispatch('review', {
         backglasses: plan.backglasses.map(({ file, tableName }) => ({ name: file.name, size: file.size, origin: tableName })),
-        packs: plan.packs.map(({ key, file }) => ({ name: key, size: file.size, origin: file.name })),
+        packs: plan.packs.map(({ key, file, layouts }) => ({
+          name: key, size: file.size, origin: file.name, layouts: layouts.map(l => l.name),
+        })),
         tables: plan.tables.map(t => ({
           name: t.parsed?.meta.tableName || t.fileName, size: t.size, origin: t.origin,
           replaces: Boolean(t.replaces), error: t.error, rom: t.matchedRom ?? t.parsed?.meta.rom,
@@ -52,13 +54,18 @@ export class Catalog {
     } finally { this.busy = false; }
   }
 
-  async execute(action: string, id: string) {
+  async execute(action: string, value: unknown) {
     if (action === 'cancel') { this.pending = null; return; }
     if (action === 'apply' && this.pending) {
       const plan = this.pending;
       this.pending = null;
+      const selections = Array.isArray(value) ? value : [];
+      plan.packs.forEach((pack, index) => {
+        const selected = Number(selections[index]);
+        if (pack.layouts[selected]) pack.selected = selected;
+      });
       const failures = await applyPlan(plan, {
-        table: (file, parsed, glass, media) => storage.addTable(file, parsed ?? undefined, glass, media),
+        table: (file, parsed, glass, media, music) => storage.addTable(file, parsed ?? undefined, glass, media, music),
         backglass: storage.storeBackglass,
         rom: storage.addRom,
         pack: storage.storePack,
@@ -68,6 +75,7 @@ export class Catalog {
       await this.dispatch('stored', failures);
     }
     if (action === 'drop-table' || action === 'drop-rom' || action === 'drop-pack') {
+      const id = String(value);
       if (action === 'drop-table') await storage.removeTable(id);
       else if (action === 'drop-pack') await storage.storePack(id);
       else await storage.removeRom(id);

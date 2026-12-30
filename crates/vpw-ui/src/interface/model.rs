@@ -129,6 +129,8 @@ pub struct Review {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 pub struct Incoming {
+    pub layouts: Vec<String>,
+    pub selected: usize,
     pub name: String,
     pub size: u64,
     pub origin: String,

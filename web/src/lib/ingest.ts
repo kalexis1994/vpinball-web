@@ -22,10 +22,12 @@ import { listZip, NotAZip, readZipEntry, isTableFile, isZip, type ZipEntry } fro
 import { loadLibrary, listRoms, parseTable } from './library';
 import { playableRom } from './romCompatibility';
 import { collectFlexMedia, isFlexMedia } from './flexMedia';
+import { discoverPacks, type PinUpPack } from './pinUpPack';
 import type { ParsedTable, RomInfo, RomStatus, TableEntry } from './types';
 
 /** A table found somewhere in what was dropped. */
 export interface FoundTable {
+  music?: () => Promise<Map<string, Blob>>;
   flexMedia?: Blob;
   /** Stable key across preview and import. */
   id: string;
@@ -77,7 +79,7 @@ export interface AlternateMatch {
 
 export interface Plan {
   backglasses: { file: File; tableName: string; tableId: string }[];
-  packs: { key: string; file: File }[];
+  packs: (PinUpPack & { file: File })[];
   tables: FoundTable[];
   roms: FoundRom[];
   /** Library tables that stop being orphans if this is accepted. */
@@ -105,6 +107,7 @@ export interface Progress {
 
 /** A candidate pulled out of the input, before anything is known about it. */
 interface Candidate {
+  music?: () => Promise<Map<string, Blob>>;
   origin: string;
   name: string;
   openFile: () => Promise<File>;
@@ -160,13 +163,11 @@ export async function planImport(
     // `.bin` — and never a table or another zip. So anything holding either of
     // those is an archive to be opened, and anything else is firmware named
     // after the file it arrived in.
-    const key = packKey(entries);
-    if (key) {
-      packs.push({ key, file });
-      continue;
-    }
+    const foundPacks = discoverPacks(entries);
+    for (const pack of foundPacks) packs.push({ ...pack, file });
     const inner = entries.filter((e) => !isFlexMedia(e.path) && (isTableFile(e.name) || isZip(e.name) || isGlass(e.name)));
     if (inner.length === 0) {
+      if (foundPacks.length) continue;
       romFiles.push(fromFile(file));
       continue;
     }
@@ -176,7 +177,9 @@ export async function planImport(
       const candidate: Candidate = {
         origin,
         name: entry.name,
-        flexMedia: () => collectFlexMedia(file, entry, entries),
+        music: () => collectMusic(file, entry, entries),
+        flexMedia: () => collectFlexMedia(file, entry, entries, (clip, done, total) =>
+          onProgress?.({ stage: 'reading', name: 'Converting ' + clip, done, total })),
         openFile: async () => new File([await readZipEntry(file, entry) as BlobPart], entry.name),
       };
       if (isGlass(entry.name)) glassFiles.push(candidate);
@@ -224,6 +227,7 @@ export async function planImport(
       id: `t${i}`,
       origin: candidate.origin,
       fileName: candidate.name,
+      music: candidate.music,
       flexMedia,
       size: file.size,
       file,
@@ -362,22 +366,35 @@ export async function planImport(
   };
 }
 
-export function packKey(entries: ZipEntry[]) {
-  const paths = new Set(entries.map(e => e.path.toLowerCase()));
-  for (const path of paths) {
-    const key = /^([^/]+)\/triggers\.pup$/.exec(path)?.[1];
-    if (key && paths.has(key + '/screens.pup') && paths.has(key + '/playlists.pup')) return key;
+async function collectMusic(archive: File, table: ZipEntry, entries: ZipEntry[]) {
+  const tracks = new Map<string, Blob>();
+  const directory = table.path.slice(0, -table.name.length).toLowerCase() + 'music/';
+  let total = 0;
+  for (const entry of entries) {
+    const path = entry.path.toLowerCase();
+    if (!path.startsWith(directory) || !/\.(mp3|ogg|wav|m4a)$/i.test(path) || path.split('/').includes('..')) continue;
+    total += entry.size;
+    if (entry.size > 64 * 1024 ** 2 || total > 512 * 1024 ** 2 || tracks.size >= 512)
+      throw new Error('Table music exceeds import limits');
+    const bytes = await readZipEntry(archive, entry);
+    if (bytes.length !== entry.size) throw new Error('Invalid music entry size');
+    tracks.set(path.slice(directory.length), new Blob([bytes as BlobPart]));
   }
+  return tracks;
+}
+
+export function packKey(entries: ZipEntry[]) {
+  return discoverPacks(entries)[0]?.key;
 }
 
 /** Carries out a plan the user has accepted. */
 export async function applyPlan(
   plan: Plan,
   add: {
-    table: (file: File, parsed: ParsedTable | null, glass?: File, flexMedia?: Blob) => Promise<unknown>;
+    table: (file: File, parsed: ParsedTable | null, glass?: File, flexMedia?: Blob, music?: Map<string, Blob>) => Promise<unknown>;
     backglass?: (id: string, file: File) => Promise<void>;
     rom: (file: File) => Promise<unknown>;
-    pack?: (key: string, file: File) => Promise<unknown>;
+    pack?: (key: string, file: File, root: string, layout: string) => Promise<unknown>;
   },
   onProgress?: (p: Progress) => void,
 ): Promise<string[]> {
@@ -392,11 +409,11 @@ export async function applyPlan(
       await add.backglass(tableId, file);
     } catch (e) { failures.push(file.name + ': ' + message(e)); }
   }
-  for (const { key, file } of plan.packs) {
+  for (const { key, file, root, layouts, selected } of plan.packs) {
     onProgress?.({ stage: 'reading', name: file.name, done: done++, total });
     try {
       if (!add.pack) throw new Error('PinUp storage unavailable');
-      await add.pack(key, file);
+      await add.pack(key, file, root, layouts[selected].directory);
     } catch (e) { failures.push(file.name + ': ' + message(e)); }
   }
 
@@ -418,7 +435,8 @@ export async function applyPlan(
       continue;
     }
     try {
-      await add.table(table.file, table.parsed, plan.backglasses.find(g => g.tableId === table.id)?.file, table.flexMedia);
+      await add.table(table.file, table.parsed, plan.backglasses.find(g => g.tableId === table.id)?.file,
+        table.flexMedia, await table.music?.());
     } catch (e) {
       failures.push(`${table.origin}: ${message(e)}`);
     }

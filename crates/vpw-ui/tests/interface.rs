@@ -50,6 +50,29 @@ fn bound_keys_do_not_duplicate_and_escape_cancels_capture() {
 }
 
 #[test]
+fn import_selects_independent_pack_layouts_and_wraps() {
+    let mut ui = start();
+    send(&mut ui, "activate", json!(["settings"]));
+    send(&mut ui, "activate", json!(["content"]));
+    send(
+        &mut ui,
+        "review",
+        json!({"packs":[
+            {"name":"concert","layouts":["Combined","Separate"]},
+            {"name":"other","layouts":["Default"]}
+        ]}),
+    );
+    center(&ui, "layout:0");
+    for _ in 0..3 {
+        send(&mut ui, "activate", json!(["layout:0"]));
+    }
+    assert_eq!(
+        send(&mut ui, "activate", json!(["apply"]))["effect"],
+        json!(["apply", [1, 0]])
+    );
+}
+
+#[test]
 fn import_is_explicit_and_stale_actions_are_ignored() {
     let mut ui = start();
     assert!(

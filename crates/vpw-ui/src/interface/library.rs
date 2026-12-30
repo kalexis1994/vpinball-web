@@ -100,14 +100,6 @@ fn review(m: &Model) -> Vec<Row> {
             true,
         );
     }
-    for pack in &plan.packs {
-        add(
-            pack.name.clone(),
-            format!("{} · {}", bytes(pack.size), pack.origin),
-            "PinUp media".into(),
-            true,
-        );
-    }
     for item in plan.tables.iter().chain(&plan.roms) {
         let (status, ok) = if let Some(error) = &item.error {
             (error.clone(), false)
@@ -136,6 +128,28 @@ fn review(m: &Model) -> Vec<Row> {
     }
     for error in &plan.errors {
         add("Import error".into(), String::new(), error.clone(), false);
+    }
+    for (index, pack) in plan.packs.iter().enumerate().rev() {
+        let selectable = pack.layouts.len() > 1;
+        rows.insert(
+            0,
+            Row {
+                title: pack.name.clone(),
+                detail: format!("PinUp · {} · {}", bytes(pack.size), pack.origin),
+                status: pack
+                    .layouts
+                    .get(pack.selected)
+                    .cloned()
+                    .unwrap_or_else(|| "PinUp media".into()),
+                action: if selectable {
+                    format!("layout:{index}")
+                } else {
+                    String::new()
+                },
+                ok: true,
+                thumbnail: None,
+            },
+        );
     }
     rows
 }
@@ -278,13 +292,18 @@ pub(super) fn draw(p: &mut Page, m: &Model, index: usize) {
         );
         p.node("", &row.status, if row.ok { "ok" } else { "warn" }, status);
         if !row.action.is_empty() {
+            let layout = row.action.starts_with("layout:");
             p.button(
                 &row.action,
-                "Remove",
+                if layout { "Next layout" } else { "Remove" },
                 Rect::new(x + w - 100., top + 11., 86., 42.),
                 false,
             );
-            p.nodes.last_mut().unwrap().label = format!("Remove {}", row.title);
+            p.nodes.last_mut().unwrap().label = if layout {
+                format!("Next layout for {} · {}", row.title, row.status)
+            } else {
+                format!("Remove {}", row.title)
+            };
         }
     }
     p.pager(Rect::new(x, bottom + 4., w, 36.));

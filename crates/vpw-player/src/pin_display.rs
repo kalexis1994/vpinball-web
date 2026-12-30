@@ -60,9 +60,14 @@ pub fn image_frame(path: &str, width: u32, height: u32, pixels: &[u8]) {
 #[wasm_bindgen(js_name=pinUpPack)]
 pub fn pack() -> String {
     with_player(|p| {
-        p.table
-            .as_ref()
-            .map(|t| t.pin_display().media.borrow().pack.clone())
+        p.table.as_ref().and_then(|t| {
+            let pack = t.pin_display().media.borrow().pack.clone();
+            if pack.is_empty() {
+                t.flex_dmd().project_key()
+            } else {
+                Some(pack)
+            }
+        })
     })
     .flatten()
     .unwrap_or_default()
@@ -75,32 +80,56 @@ pub fn configure(csv: &str, playlists: &str, screens: &str) {
             let mut media = t.pin_display().media.borrow_mut();
             media.configure_volume(playlists, screens);
             media.configure(csv);
+            if media.panels.contains_key(&2) {
+                let topper = media.panels.values().any(|p| p.parent == 0);
+                p.interface.state.model.backglass_aspect =
+                    Some(if topper { 16. / 13.5 } else { 16. / 9. });
+            }
         }
     });
 }
 
-#[wasm_bindgen(js_name=pinUpClip)]
-pub fn clip() -> String {
+#[wasm_bindgen(js_name=pinUpScreens)]
+pub fn screens() -> String {
     with_player(|p| {
-        p.table
-            .as_ref()
-            .map(|t| t.pin_display().media.borrow().descriptor().to_string())
+        let media = p.table.as_ref()?.pin_display().media.borrow();
+        Some(serde_json::json!(media.panels.keys().collect::<Vec<_>>()).to_string())
+    })
+    .flatten()
+    .unwrap_or_else(|| "[]".into())
+}
+
+#[wasm_bindgen(js_name=pinUpClip)]
+pub fn clip(screen: u32) -> String {
+    with_player(|p| {
+        p.table.as_ref().and_then(|t| {
+            Some(
+                t.pin_display()
+                    .media
+                    .borrow_mut()
+                    .channel(screen)?
+                    .descriptor()
+                    .to_string(),
+            )
+        })
     })
     .flatten()
     .unwrap_or_else(|| "null".into())
 }
 
 #[wasm_bindgen(js_name=pinUpFinished)]
-pub fn finished(generation: u32) {
+pub fn finished(generation: u32, screen: u32) {
     with_player(|p| {
-        if let Some(t) = &p.table {
-            t.pin_display().media.borrow_mut().finished(generation)
+        if let Some(t) = &p.table
+            && let Some(channel) = t.pin_display().media.borrow_mut().channel(screen)
+        {
+            channel.finished(generation);
         }
     });
 }
 
 #[wasm_bindgen(js_name=pinUpFrame)]
-pub fn frame(generation: u32, pixels: &[u8]) {
+pub fn frame(generation: u32, pixels: &[u8], screen: u32) {
     if pixels.len() != 480 * 270 * 4 {
         return;
     }
@@ -108,11 +137,19 @@ pub fn frame(generation: u32, pixels: &[u8]) {
         let Some(t) = &p.table else {
             return;
         };
-        let mut media = t.pin_display().media.borrow_mut();
+        let mut root = t.pin_display().media.borrow_mut();
+        let Some(media) = root.channel(screen) else {
+            return;
+        };
         if generation != media.generation {
             return;
         }
-        p.renderer.ui_image(VIDEO, 480, 270, pixels);
+        let key = if screen == 1 {
+            VIDEO.into()
+        } else {
+            format!("@pup-panel/{screen}")
+        };
+        p.renderer.ui_image(&key, 480, 270, pixels);
         media.frames += 1;
         media.ready = true;
     });
@@ -128,6 +165,10 @@ pub fn stats() -> String {
         let screen = display.screen(1);
         Some(
             serde_json::json!({"updates":updates,"completed":done,"frames":media.frames,
+                "panels":media.panels.iter().map(|(id,p)|serde_json::json!({
+                    "id":id,"parent":p.parent,"rect":p.rect,"frames":p.channel.frames,
+                    "clip":p.channel.descriptor()["path"]
+                })).collect::<Vec<_>>(),
                 "clip":media.descriptor()["path"],"page":screen.as_ref().map(|s|s.page),
                 "labels":screen.as_ref().map(|s|s.labels.len()),
                 "captions":screentext(p),"imageFrames":media.image_frames,
@@ -148,6 +189,54 @@ fn screentext(p: &super::Player) -> usize {
         .as_ref()
         .and_then(|p| p.frame.overlay_start.map(|i| p.frame.quads.len() - i))
         .unwrap_or(0)
+}
+
+pub fn compose_panels(frame: &mut Frame, display: &PinDisplay) {
+    let media = display.media.borrow();
+    if media.panels.is_empty() {
+        return;
+    }
+    frame.images.retain(|i| !i.key.starts_with("@pup-panel/"));
+    let Some(glass) = frame
+        .images
+        .iter()
+        .find(|i| i.key == vpw_ui::interface::BACKGLASS_IMAGE)
+    else {
+        return;
+    };
+    let bounds = glass.bounds;
+    let separate = media
+        .panels
+        .values()
+        .any(|p| p.parent == 0 && p.channel.ready);
+    // Fit a separate topper and backglass into the available side column.
+    let height = (bounds.size.x * 9. / 16.).min(bounds.size.y / if separate { 1.5 } else { 1. });
+    let width = height * 16. / 9.;
+    for foreground in [false, true] {
+        for (id, panel) in &media.panels {
+            if !panel.channel.ready || panel.foreground != foreground {
+                continue;
+            }
+            let h = if panel.parent == 0 {
+                height * 0.5
+            } else {
+                height
+            };
+            let w = if panel.parent == 0 {
+                width * 0.5
+            } else {
+                width
+            };
+            let x = bounds.origin.x + (bounds.size.x - w) * 0.5;
+            let y =
+                bounds.origin.y + bounds.size.y - height - if panel.parent == 0 { h } else { 0. };
+            let [left, top, sx, sy] = panel.rect;
+            frame.image(
+                &format!("@pup-panel/{id}"),
+                Rect::new(x + left * w, y + top * h, sx * w, sy * h),
+            );
+        }
+    }
 }
 
 pub fn compose(frame: &mut Frame, [x, y, w, h]: [f32; 4], display: &PinDisplay) {

@@ -545,6 +545,11 @@ impl Player {
         } else {
             self.refresh_score(now_ms);
         }
+        if let Some(page) = self.interface.page.as_mut().filter(|p| p.live)
+            && let Some(table) = self.table.as_ref()
+        {
+            pin_display::compose_panels(&mut page.frame, table.pin_display());
+        }
         let overlay = self
             .interface
             .page
@@ -1575,6 +1580,22 @@ pub fn release_plunger() {
 #[wasm_bindgen(js_name = plungerPull)]
 pub fn plunger_pull() -> Option<f32> {
     with_player(|player| player.table.as_ref()?.plunger_pull()).flatten()
+}
+
+#[wasm_bindgen(js_name = musicTrack)]
+pub fn music_track() -> String {
+    with_player(|p| p.table.as_ref().map(|t| t.music_track().to_string()))
+        .flatten()
+        .unwrap_or_else(|| "null".into())
+}
+
+#[wasm_bindgen(js_name = musicFinished)]
+pub fn music_finished(generation: u32) {
+    with_player(|p| {
+        if let Some(t) = p.table.as_mut() {
+            t.music_finished(generation);
+        }
+    });
 }
 
 /// Numeric telemetry for scripted tables without a ROM. No script evaluation.

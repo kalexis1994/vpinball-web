@@ -183,6 +183,49 @@ fn gif_labels_accept_loose_numeric_properties_and_zero_sized_placeholders() {
 }
 
 #[test]
+fn only_the_current_music_track_can_fire_the_next_display_event() {
+    let mut game = sequencer(
+        r#"
+        Sub Table1_Init
+            PlayMusic "first.mp3"
+            EndMusic
+            PlayMusic "Folder\Second.mp3", 0.5
+        End Sub
+        Sub Table1_MusicDone
+            PlayMusic "next.mp3"
+        End Sub
+    "#,
+    );
+    game.music_finished(1);
+    let track = game.music_track();
+    assert_eq!(track["path"], "folder/second.mp3");
+    assert_eq!(track["volume"], 0.5);
+    game.music_finished(track["generation"].as_u64().unwrap() as u32);
+    assert_eq!(game.music_track()["path"], "next.mp3");
+}
+
+#[test]
+fn pack_channels_route_startup_and_queued_events_independently() {
+    let display = vpw_game::pin_display::PinDisplay::default();
+    let mut media = display.media.borrow_mut();
+    media.trigger("E605");
+    media.configure_volume("", "2,Glass,BG,Main.mov,0,ForceBack,,\n12,Topper,,,0,off,,\n13,Video,,,0,ForcePopBack,,\"2,10,20,70,50\"\n14,Image,,,0,ForceBack,,\"2,0,0,100,100\"");
+    media.configure("1,1,Overlay,D0,14,Art,Layer.png,,1,,,,SetBG,0\n2,1,Movie,E605,13,Video,Intro.mp4,,10,,,,Loop,0");
+    assert_eq!(media.panels[&2].channel.descriptor()["path"], "bg/main.mov");
+    assert!(!media.panels.contains_key(&12));
+    assert_eq!(media.panels[&13].rect, [0.1, 0.2, 0.7, 0.5]);
+    assert_eq!(
+        media.panels[&13].channel.descriptor()["path"],
+        "video/intro.mp4"
+    );
+    assert_eq!(
+        media.panels[&14].channel.descriptor()["path"],
+        "art/layer.png"
+    );
+    assert!(media.descriptor().is_null());
+}
+
+#[test]
 fn pinup_applies_playlist_then_screen_gain_and_keeps_repeated_media_running() {
     let display = vpw_game::pin_display::PinDisplay::default();
     let mut media = display.media.borrow_mut();

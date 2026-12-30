@@ -186,7 +186,7 @@ function pwa(): Plugin {
       // The shell: everything the page needs before it can show anything. The
       // table images and the ROMs are not here and never will be — they are the
       // player's own files and they live in IndexedDB.
-      assets = Object.keys(bundle).filter((name) => !name.endsWith('.map'));
+      assets = Object.keys(bundle).filter((name) => !name.endsWith('.map') && !name.includes('ffmpeg-core'));
 
       this.emitFile({
         type: 'asset',

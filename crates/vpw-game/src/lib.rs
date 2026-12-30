@@ -42,6 +42,7 @@ mod light_sequence;
 pub mod pin_display;
 pub mod sound;
 mod table_lighting;
+mod table_music;
 pub mod telemetry;
 
 use std::cell::{Cell, RefCell};
@@ -343,6 +344,7 @@ pub struct GameState {
     /// 10 ms timer — a hundred a second, for as long as the ball is moving.
     /// A host that never drains it would otherwise pay for the whole session.
     pub sounds: RefCell<Vec<String>>,
+    music: RefCell<table_music::Track>,
     /// The table's sound bank and the mixer playing it.
     pub audio: RefCell<Sounds>,
     pub messages: RefCell<Vec<String>>,
@@ -501,6 +503,7 @@ impl Game {
             items,
             current_item: RefCell::new(None),
             sounds: RefCell::new(Vec::new()),
+            music: Default::default(),
             telemetry: RefCell::new(telemetry::Telemetry::new()),
             audio: RefCell::new(Sounds::with_table_volume(
                 vpw_table::sound::extract(vpx),
@@ -2088,7 +2091,11 @@ impl TableHost {
             "nudge" => Some(Value::Object(Rc::new(ScriptNudge(
                 self.state.engine.clone(),
             )))),
-            "playsound" | "playsoundat" | "playsoundatball" | "playmusic" => {
+            "playmusic" | "endmusic" => Some(Value::Object(Rc::new(table_music::MusicCommand {
+                play: name.eq_ignore_ascii_case("playmusic"),
+                state: self.state.clone(),
+            }))),
+            "playsound" | "playsoundat" | "playsoundatball" => {
                 Some(Value::Object(Rc::new(PlaySound {
                     positioned: name.eq_ignore_ascii_case("playsoundat"),
                     state: self.state.clone(),
@@ -2097,12 +2104,7 @@ impl TableHost {
             "stopsound" => Some(Value::Object(Rc::new(StopSound {
                 state: self.state.clone(),
             }))),
-            // Music is streamed from a file next to the table rather than kept
-            // inside it, and there is no file here. Accepted and ignored, which
-            // is better than a table stopping at its first `EndMusic`.
-            "endmusic" | "fireknocker" | "playsoundatlevelstatic" => {
-                Some(Value::Object(Rc::new(Stub)))
-            }
+            "fireknocker" | "playsoundatlevelstatic" => Some(Value::Object(Rc::new(Stub))),
             // Visual Pinball's own hook for reading a script off disk. A
             // table's `LoadVPM` is `ExecuteGlobal GetTextFile("S11.VBS")`, so
             // answering this is what lets a table pull in whatever it needs
