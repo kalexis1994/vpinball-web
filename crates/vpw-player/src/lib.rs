@@ -549,6 +549,11 @@ impl Player {
             && let Some(table) = self.table.as_ref()
         {
             pin_display::compose_panels(&mut page.frame, table.pin_display());
+            pin_display::compose_cabinet(
+                &mut self.renderer,
+                table.pin_display(),
+                self.interface.state.model.pup_score_window,
+            );
         }
         let overlay = self
             .interface

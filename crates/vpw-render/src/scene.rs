@@ -75,7 +75,7 @@ pub struct GpuMaterial {
 
 impl GpuMaterial {
     /// Builds the block from what `Material::shader_inputs` resolves.
-    fn from_inputs(
+    pub(crate) fn from_inputs(
         i: &vpw_table::geometry::ShaderInputs,
         has_texture: bool,
         alpha_test: f32,

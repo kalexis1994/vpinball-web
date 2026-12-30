@@ -52,6 +52,7 @@ for (const { name, zip, layout } of games) {
     await page.getByRole('button', { name: 'Play', exact: true }).click();
     await expect(page.getByRole('button', { name: /^Pause/i })).toBeVisible({ timeout: 60_000 });
     await page.evaluate(async () => (await import('/src/lib/player.ts')).setTelemetry(true));
+    let front = false;
     const sample = () => page.evaluate(async ({ name, expectGlass }) => {
       const host = await (await import('/src/lib/host.ts')).getHost();
       const read = (key: string, index?: number) => host.call<number>('scriptNumber', [key, index]);
@@ -74,7 +75,7 @@ for (const { name, zip, layout } of games) {
         if (Math.max(pixels[i], pixels[i+1], pixels[i+2]) > 80) bright++;
       const loop = await (await import('/src/lib/player.ts')).loopStats();
       return { player, active, remaining, live, score, flex, flexFrames, panels, composition, bright, balls: loop?.balls, notice: loop?.notice };
-    }, { name, expectGlass: !!pack || name === 'opm' });
+    }, { name, expectGlass: !front && (!!pack || name === 'opm') });
     const history = [];
     const balls = new Set<number>();
     // Nirvana ignores coins while DelayTimer is running. Wait for attract mode.
@@ -82,6 +83,21 @@ for (const { name, zip, layout } of games) {
     if (name === 'opm') await page.waitForTimeout(2500);
     console.log(scenario, 'initial', await sample());
     await screenshot('initial');
+    const camera = () => page.evaluate(() => JSON.parse(localStorage.getItem('vpw.settings') ?? '{}').camera);
+    const cycle = async (target: string) => {
+      await page.keyboard.press('c');
+      await expect.poll(camera).toBe(target);
+      front = target === 'front';
+    };
+    const hasMedia = !!pack || name === 'opm';
+    const integrated = !!pack && [1, 2, 5].includes(layout);
+    if (hasMedia) {
+      await cycle('overhead');
+      await cycle('front');
+      await expect.poll(async () => (await sample()).composition.scoreCount).toBe(0);
+      await expect.poll(async () => (await sample()).composition.cabinet?.[0], { timeout: 10_000 }).toBeGreaterThan(2);
+      await screenshot('cabinet');
+    }
     if (pack) {
       const stillFrames = async () => (await sample()).panels.find((p: { id: number }) => p.id === 14)?.frames;
       await expect.poll(stillFrames).toBeGreaterThan(0);
@@ -96,13 +112,17 @@ for (const { name, zip, layout } of games) {
       await page.waitForTimeout(400);
     }
     for (let turn = 0; turn < 320; turn++) {
-      const state = await sample();
+      const state = { ...await sample(), front };
       history.push(state);
       writeFileSync(resolve(output, scenario + '-game.json'), JSON.stringify(history));
       if (state.active && state.remaining > 0 && !balls.has(state.remaining)) {
         console.log(scenario, state);
         balls.add(state.remaining);
         await screenshot('remaining-' + state.remaining);
+      }
+      if (front && state.score > 0 && state.flex.scene === 'scoreboard' && state.bright > 20) {
+        await screenshot('cabinet-score');
+        await cycle('perspective');
       }
       if (errors.size || (!balls.size && turn > 12) || (balls.size && !state.active)) break;
       await page.keyboard.press('Space', { delay: 930 });
@@ -126,11 +146,16 @@ for (const { name, zip, layout } of games) {
     expect(history.every(s => s.flex.running && !s.flex.missingFonts)).toBe(true);
     expect(history.at(-1).flex.clips).toBeGreaterThan(0);
     expect(history.at(-1).flexFrames).toBeGreaterThan(10);
-    if (pack || name === 'opm') {
-      const integrated = !!pack && [1, 2, 5].includes(layout);
+    if (hasMedia) {
+      const cabinet = history.filter(s => s.front);
+      expect(cabinet.every(s => s.composition.scoreCount === 0)).toBe(true);
+      expect(cabinet.length).toBeGreaterThan(1);
+      expect(cabinet.at(-1).composition.cabinet[0]).toBeGreaterThan(cabinet[0].composition.cabinet[0]);
+      expect(cabinet.at(-1).composition.cabinet[1]).toBe(integrated);
       const playing = history.filter(s => s.active && s.live && s.flex.scene === 'scoreboard' && s.bright > 20);
-      expect(playing.length).toBeGreaterThan(0);
-      for (const { composition } of playing) {
+      expect(playing.some(s => s.composition.glass)).toBe(true);
+      for (const { composition, front } of playing) {
+        if (front) continue;
         expect(composition.scoreCount).toBe(1);
         expect(!!composition.window).toBe(integrated);
         const [x, y, w, h] = composition.score;

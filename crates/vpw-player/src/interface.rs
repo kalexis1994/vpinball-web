@@ -168,6 +168,17 @@ pub fn interface_event(kind: &str, json: &str) -> Result<String, JsValue> {
             && (kind == "game" || Some(view) != previous_camera)
         {
             player.renderer.set_view(view);
+            // Camera changes can land between telemetry samples. Recompute both
+            // the score dock and the side column before drawing the new view.
+            if player.interface.state.screen == Screen::Game {
+                let stats = &mut player.interface.state.model.stats;
+                let glass = player.renderer.backbox_screen_rect();
+                stats["backbox"] = glass.is_some().into();
+                stats["backboxRect"] = serde_json::json!(glass);
+                stats["playfield"] = serde_json::json!(player.renderer.playfield_screen_rect());
+                player.interface.page = Some(player.interface.state.page());
+                player.next_score = 0.;
+            }
             player.interface.rebuild = true;
         }
         let flat = player.interface.state.model.settings["flat"].as_bool();

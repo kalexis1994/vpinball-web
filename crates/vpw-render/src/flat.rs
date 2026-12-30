@@ -108,6 +108,7 @@ pub struct Flat {
 /// head's score display, whose texture changes every frame.
 fn is_live(b: &crate::scene::Batch) -> bool {
     vpw_table::backbox::is_score_image(&b.image)
+        || (b.backbox && b.image == vpw_table::backglass::BACKGLASS_IMAGE)
 }
 
 impl Flat {

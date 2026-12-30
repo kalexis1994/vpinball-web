@@ -170,10 +170,8 @@ pub(super) fn live(p: &mut Page, m: &Model) {
         let w = (width * 0.29).min(324.);
         p.score = Some([if left { 12. } else { width - w - 12. }, 12., w, w / aspect]);
     }
-    if let Some([x, y, w, h]) = aperture {
-        let height = h.min(w / aspect);
-        let width = height * aspect;
-        p.score = Some([x + (w - width) * 0.5, y + (h - height) * 0.5, width, height]);
+    if let Some(window) = aperture {
+        p.score = Some(fit_score(window, aspect));
     }
     if let Some([x, y, w, h]) = p.score {
         // Segment artwork has transparent gaps for physical backglass windows.
@@ -249,18 +247,26 @@ pub(super) fn live(p: &mut Page, m: &Model) {
             false,
         );
     }
-    // Matte the unused part of the aperture above the moving PuP video.
-    if let (Some([x, y, w, h]), Some([sx, sy, sw, sh])) = (aperture, p.score) {
-        p.frame.overlay_start = Some(p.frame.quads.len());
-        if sy > y {
-            p.frame.fill(Rect::new(x, y, w, sy - y), 0., [0, 0, 0, 255]);
-            p.frame
-                .fill(Rect::new(x, sy + sh, w, sy - y), 0., [0, 0, 0, 255]);
-        } else if sx > x {
-            p.frame.fill(Rect::new(x, y, sx - x, h), 0., [0, 0, 0, 255]);
-            p.frame
-                .fill(Rect::new(sx + sw, y, sx - x, h), 0., [0, 0, 0, 255]);
-        }
+    if let (Some(window), Some(score)) = (aperture, p.score) {
+        matte_score(&mut p.frame, window, score);
+    }
+}
+
+pub fn fit_score([x, y, w, h]: [f32; 4], aspect: f32) -> [f32; 4] {
+    let height = h.min(w / aspect);
+    let width = height * aspect;
+    [x + (w - width) * 0.5, y + (h - height) * 0.5, width, height]
+}
+
+/// Matte the unused part of the aperture above the moving PuP video.
+pub fn matte_score(frame: &mut crate::Frame, [x, y, w, h]: [f32; 4], [sx, sy, sw, sh]: [f32; 4]) {
+    frame.overlay_start = Some(frame.quads.len());
+    if sy > y {
+        frame.fill(Rect::new(x, y, w, sy - y), 0., [0, 0, 0, 255]);
+        frame.fill(Rect::new(x, sy + sh, w, sy - y), 0., [0, 0, 0, 255]);
+    } else if sx > x {
+        frame.fill(Rect::new(x, y, sx - x, h), 0., [0, 0, 0, 255]);
+        frame.fill(Rect::new(sx + sw, y, sx - x, h), 0., [0, 0, 0, 255]);
     }
 }
 

@@ -15,6 +15,7 @@ use crate::scene::{GpuScene, SceneStats};
 use crate::{FrameError, GpuContext, GpuInitError};
 use vpw_math::Vec3;
 use wgpu::util::DeviceExt;
+mod media_panel;
 
 /// The light shader reads the camera matrix and the lamp rows. Geometry
 /// belongs to the table and a flat bake temporarily overwrites the target.
@@ -28,6 +29,7 @@ struct TransmissionCache {
 pub struct TableRenderer {
     graphics: vpw_ui::graphics::Graphics,
     ui: Option<crate::ui::UiRenderer>,
+    media_panel: Option<media_panel::MediaPanel>,
     transmission: TransmissionCache,
     gpu: GpuContext,
     pipeline: TablePipeline,
@@ -142,6 +144,7 @@ impl TableRenderer {
         );
         Ok(Self {
             ui: None,
+            media_panel: None,
             backdrop: None,
             gpu,
             pipeline,
@@ -239,6 +242,9 @@ impl TableRenderer {
             return;
         }
         self.write_redrawn(vpw_table::backbox::DISPLAY_IMAGE, raster);
+        if let Some(panel) = &mut self.media_panel {
+            panel.score_changed();
+        }
     }
 
     /// The score windows on the head, when it wears a glass that has them:
@@ -362,7 +368,9 @@ impl TableRenderer {
     /// kept for the cabinet view, which stands you in a room and draws no
     /// picture. See [`vpw_table::backdrop`].
     fn backdrop_hides_head(&self, view: crate::camera::View) -> bool {
-        self.backdrop.is_some() && matches!(view, crate::camera::View::Front)
+        self.media_panel.is_none()
+            && self.backdrop.is_some()
+            && matches!(view, crate::camera::View::Front)
     }
 
     /// The score windows on the backdrop, by player, `None` for a player
@@ -791,6 +799,7 @@ impl TableRenderer {
             )
         });
         self.built_head = scene.built_head;
+        self.media_panel = None;
         self.head_windows = scene.head_windows.clone();
         self.authored = Some(scene.view);
         self.cabinet = Some(scene.cabinet);
@@ -822,6 +831,7 @@ impl TableRenderer {
     }
 
     pub fn unload(&mut self) {
+        self.media_panel = None;
         if let Some(painter) = &mut self.ui {
             painter.release_backglass();
         }
@@ -1229,6 +1239,11 @@ impl TableRenderer {
             crate::ui::UiRenderer::new(&gpu.device, &gpu.queue, gpu.format())
         });
         painter.upload(gpu, key, width, height, pixels);
+        if key.starts_with("@pup-panel/")
+            && let Some(panel) = &mut self.media_panel
+        {
+            panel.dirty = true;
+        }
     }
 
     fn paint_ui(
@@ -1398,6 +1413,9 @@ impl TableRenderer {
         if let Some(timer) = &mut self.pipeline.timer {
             timer.begin();
         }
+        if head && let (Some(panel), Some(ui)) = (&mut self.media_panel, &self.ui) {
+            panel.draw(&self.gpu, ui, &mut encoder);
+        }
         let target = self.post.transmission_view();
         let transmission = self.transmission.target.as_ref() != Some(target)
             || self.transmission.projection != projection
@@ -1416,7 +1434,7 @@ impl TableRenderer {
         let mut reflected = false;
         // Overhead uses the dedicated score dock. Drawing the desktop windows
         // as well would leave a second score underneath the pause button.
-        let desktop = self.view == crate::camera::View::Front;
+        let desktop = self.view == crate::camera::View::Front && self.media_panel.is_none();
         let overlay = self.overlay.as_ref().filter(|_| desktop);
         if let Some(flat) = self.flat.as_ref().filter(|f| self.flat_on && f.ready()) {
             flat.draw(

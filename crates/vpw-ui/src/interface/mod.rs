@@ -6,7 +6,7 @@ mod gallery;
 mod graphics;
 mod home;
 mod hud;
-pub use hud::BACKGLASS_IMAGE;
+pub use hud::{BACKGLASS_IMAGE, fit_score, matte_score};
 mod library;
 mod model;
 mod monitor;

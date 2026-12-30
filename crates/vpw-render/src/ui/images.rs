@@ -3,6 +3,7 @@ use crate::GpuContext;
 use vpw_math::Vec2;
 use vpw_ui::Rect;
 
+#[derive(Clone)]
 pub(super) struct Image {
     texture: wgpu::Texture,
     pub bind: wgpu::BindGroup,
@@ -91,6 +92,36 @@ impl UiRenderer {
 
     pub(crate) fn release_backglass(&mut self) {
         self.images.remove(vpw_ui::interface::BACKGLASS_IMAGE);
+        self.images.retain(|key, _| !key.starts_with("@pup-panel/"));
         self.previous = None;
+    }
+
+    /// Reuse the HUD's pipeline, atlas and decoded textures, but keep separate
+    /// instance buffers so both passes can run in one command submission.
+    pub(crate) fn panel_renderer(&self) -> Self {
+        Self {
+            pipeline: self.pipeline.clone(),
+            atlas: self.atlas.clone(),
+            instances: Vec::new(),
+            buffer: None,
+            previous: None,
+            images: Default::default(),
+        }
+    }
+
+    pub(crate) fn share_panel_images(&mut self, source: &Self, frame: &vpw_ui::Frame) {
+        for placement in &frame.images {
+            let key = &placement.key;
+            if key.starts_with("@pup-panel/")
+                && let Some(image) = source.images.get(key)
+                && self
+                    .images
+                    .get(key)
+                    .is_none_or(|old| old.texture != image.texture)
+            {
+                self.images.insert(key.clone(), image.clone());
+                self.previous = None;
+            }
+        }
     }
 }

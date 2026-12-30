@@ -140,7 +140,23 @@ and `PUPCustomPos.cpp` for the default display on the backglass.
 Nirvana options 1, 2 and 5 embed the score. Options 3 and 4 keep it
 separate, as does One Punch Man. On narrow screens the normal score
 dock takes over. The DMD retains its 4:1 aspect ratio with black bars.
-This routing applies to the side panel. It does not change the 3D cabinet.
+
+### Live cabinet backglass
+
+On a generated 3D head the renderer also composites the pack onto the
+physical glass. Front and perspective views use the same layer order
+and source textures as the side panel. A separate topper occupies the
+upper third of the composition. The artwork fits the glass with black
+margins. Integrated layouts use the live display texture in the opening
+and hide the extra speaker-panel score. Detached layouts keep that
+physical display. The overhead camera skips the cabinet pass.
+
+The render target is limited to 768 pixels on the longer edge. It only
+updates when a layer, its pixels or an embedded score changes. The flat
+renderer draws the glass after its static bake. The player leaves
+custom VPX cabinet meshes and their own materials alone.
+
+### Local playback tests
 
 Local files inside a sibling `Music/` folder (MP3, OGG, WAV, M4A) follow
 `PlayMusic` and `EndMusic`. Only a natural end on the current track fires
@@ -158,9 +174,10 @@ npm --prefix web test -- ultra-tables.spec --workers=3
 
 The browser tests wait for attract mode before inserting credits, sample
 live balls and scores during all three turns, and check the final script
-state. With the pack supplied, they also cycle through five layouts,
-check overlay restoration after pause, verify placement against the artwork
-and confirm that a gameplay video advances while a ball is live. Each
+state. With the pack supplied, they also check the five layout choices,
+switch cameras and verify overlay restoration after pause. During play
+they check physical panel updates, score placement against the artwork
+and video progression while a ball is live. Each
 requested layout runs a complete game. The default is option 2.
 Evidence is written to `target/scripted-tables`.
 

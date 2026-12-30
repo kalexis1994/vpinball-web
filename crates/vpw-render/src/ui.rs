@@ -138,6 +138,7 @@ impl UiRenderer {
             // while paused or while the front camera is active.
             self.images.retain(|key, _| {
                 key == vpw_ui::interface::BACKGLASS_IMAGE
+                    || key.starts_with("@pup-panel/")
                     || frame.images.iter().any(|image| &image.key == key)
             });
             self.instances.clear();

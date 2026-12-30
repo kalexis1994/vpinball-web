@@ -180,6 +180,7 @@ pub fn stats() -> String {
         Some(
             serde_json::json!({"updates":updates,"completed":done,"frames":media.frames,
                 "composition":{
+                    "cabinet":p.renderer.cabinet_media_stats(),
                     "glass":bounds("@pup-panel/2"), "score":bounds("@score"),
                     "window":p.interface.state.model.pup_score_window,
                     "scoreCount":images.map(|list|list.iter().filter(|i|i.key=="@score").count()),
@@ -224,7 +225,51 @@ pub fn compose_panels(frame: &mut Frame, display: &PinDisplay) {
     else {
         return;
     };
-    let bounds = glass.bounds;
+    append_panels(frame, display, glass.bounds);
+}
+
+pub fn compose_cabinet(
+    renderer: &mut vpw_render::TableRenderer,
+    display: &PinDisplay,
+    window: Option<[f32; 4]>,
+) {
+    let media = display.media.borrow();
+    if !media.panels.contains_key(&2)
+        || !media
+            .panels
+            .values()
+            .any(|panel| panel.parent == 2 && panel.channel.ready)
+    {
+        return;
+    }
+    // The pack parser accepts up to eight auxiliary screens in stable order.
+    let layers = media.panels.values().fold(0u8, |mask, panel| {
+        (mask << 1) | u8::from(panel.channel.ready)
+    });
+    let Some(size) = renderer.cabinet_media_layout(layers, window) else {
+        return;
+    };
+    let mut frame = Frame::new(size);
+    frame.fill(Rect::new(0., 0., size.x, size.y), 0., [0, 0, 0, 255]);
+    let aspect = if media.separate_topper() {
+        16. / 13.5
+    } else {
+        16. / 9.
+    };
+    let [x, y, w, h] = vpw_ui::interface::fit_score([0., 0., size.x, size.y], aspect);
+    append_panels(&mut frame, display, Rect::new(x, y, w, h));
+    if let Some([left, top, width, height]) = window {
+        let aperture = [x + left * w, y + top * h, width * w, height * h];
+        let score = vpw_ui::interface::fit_score(aperture, 4.);
+        let [sx, sy, sw, sh] = score;
+        frame.image("@score", Rect::new(sx, sy, sw, sh));
+        vpw_ui::interface::matte_score(&mut frame, aperture, score);
+    }
+    renderer.set_cabinet_media(frame, layers, window);
+}
+
+fn append_panels(frame: &mut Frame, display: &PinDisplay, bounds: Rect) {
+    let media = display.media.borrow();
     let separate = media.separate_topper();
     // Fit a separate topper and backglass into the available side column.
     let height = (bounds.size.x * 9. / 16.).min(bounds.size.y / if separate { 1.5 } else { 1. });
