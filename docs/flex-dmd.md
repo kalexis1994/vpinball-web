@@ -78,6 +78,28 @@ in `target/scripted-tables/got-game.json`. Screenshots in that directory
 cover attract mode, scoring and the end of the game. Scores and scenes
 vary with game time and the ball path.
 
+### UltraDMD on Total Nuclear Annihilation
+
+TNA VPW 2.3 ships with `UseUltraDMD = 0`. The optional full-game regression
+uses Python to enable that switch in a temporary ZIP and deletes the copy
+after import. It leaves the original download and PinUp settings unchanged.
+PinUp occupies the HUD, so the test reads the separate UltraDMD pixel
+buffer and checks score text against the live script, reactor and ball
+labels, bonus scenes and the return to GAME OVER.
+
+```powershell
+$env:VPW_BROWSER_CHANNEL = 'chrome'
+$env:VPW_TNA_ZIP = 'C:\Tables\Total Nuclear Annihilation (Spooky 2017) VPW v2.3.zip'
+$env:VPW_TNA_ULTRA = '1'
+$env:VPW_FULL_GAME = '1'
+npm --prefix web test -- scripted-tables.spec -g tna
+```
+
+Set `VPW_TNA_PACK` to the separate PuP pack ZIP to exercise both displays
+at once. TNA routes video through PinUp and uses UltraDMD for text and scores.
+
+### UltraDMD video
+
 For video testing, generate the original blank VPX fixture with Rust. The
 test uses Chrome MediaRecorder and Python's standard zipfile module to create
 short local clips with alternating colors. It checks the composited DMD,

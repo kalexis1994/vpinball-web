@@ -1,6 +1,7 @@
 // Exercise complete local VPX downloads whose rules are implemented in script.
 import { test, expect } from '@playwright/test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const output = resolve('../target/scripted-tables');
@@ -13,12 +14,14 @@ const tables = [
 test.use({ viewport: { width: 1280, height: 720 }, launchOptions: { args: ['--enable-gpu'] } });
 
 for (const [name, path] of tables) {
-  test((fullGame ? 'finish a scripted game ' : 'import and launch a ball without firmware ') + name, async ({ page }) => {
+  test((fullGame ? 'finish a scripted game ' : 'import and launch a ball without firmware ') + name, async ({ page }, testInfo) => {
     test.skip(!path, 'Set the path to the local ZIP.');
     test.setTimeout(fullGame ? 600_000 : 180_000);
     mkdirSync(output, { recursive: true });
     const errors = new Set<string>();
     const pack = name === 'tna' && process.env.VPW_TNA_PACK;
+    const ultra = name === 'tna' && process.env.VPW_TNA_ULTRA === '1';
+    const fixture = ultra ? testInfo.outputPath('tna-ultra.zip') : undefined;
     if (pack) await page.addInitScript(() => {
       // Measure the final mix independently. The stock FullDMD clips are silent.
       const gainConnect = GainNode.prototype.connect;
@@ -81,10 +84,17 @@ for (const [name, path] of tables) {
     await page.goto('/');
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: 'Content' }).click();
-    await page.locator('input[type=file]').setInputFiles(pack ? [resolve(path!), resolve(pack)] : resolve(path!));
-    const review = page.getByRole('dialog');
-    await review.getByRole('button', { name: /Add all/ }).click({ timeout: 60_000 });
-    await expect(review).toHaveCount(0, { timeout: 45_000 });
+    if (fixture) execFileSync('python', ['tests/enable_tna_ultradmd.py', resolve(path!), fixture]);
+    try {
+      const files = [fixture ?? resolve(path!)];
+      if (pack) files.push(resolve(pack));
+      await page.locator('input[type=file]').setInputFiles(files);
+      const review = page.getByRole('dialog');
+      await review.getByRole('button', { name: /Add all/ }).click({ timeout: 60_000 });
+      await expect(review).toHaveCount(0, { timeout: 45_000 });
+    } finally {
+      if (fixture) unlinkSync(fixture);
+    }
     await page.getByRole('button', { name: 'Library' }).click();
     await page.getByRole('button', { name: 'Play', exact: true }).click();
     try {
@@ -115,7 +125,7 @@ for (const [name, path] of tables) {
             read('bGameInPlay'), read('BallsRemaining', player), read('BallsOnPlayfield'), read('Score', player),
           ]);
           const display = JSON.parse(await host.call<string>('scriptDisplayStats'));
-          if (display.spriteFrames) {
+          if (display.spriteFrames || display.flexFrames) {
             const pixels = await host.call<Uint8Array>('displayImage', [256, 64, true]);
             let bright = 0;
             for (let i = 0; i < pixels.length; i += 4) if (pixels[i] > 170) bright++;
@@ -179,6 +189,24 @@ for (const [name, path] of tables) {
           expect(history.at(-1)?.display.completed).toBeGreaterThan(0);
         } else {
           expect(history.some(state => state.display.captions > 0)).toBe(true);
+          if (ultra) {
+            // PinUp owns the HUD. Check the independent dot matrix output as well.
+            const displays = history.map(state => state.display);
+            expect(displays.every(d => d.flex.running && d.flex.missingFonts === 0)).toBe(true);
+            expect(displays.at(-1).flexFrames).toBeGreaterThan(10);
+            expect(history.some(({ score, display }) => {
+              const [points, reactor, ball] = display.flex.labels;
+              return display.flex.scene === 'scoreboard' && display.bright > 50
+                && score > 0 && points === score.toLocaleString('en-US')
+                && /^Reactor Val:\d+$/.test(reactor) && /^Ball [123]$/.test(ball);
+            })).toBe(true);
+            expect(displays.some(d => d.bright > 50 && d.flex.labels[0]?.includes('BONUS'))).toBe(true);
+            // The rules leave game mode before the attract sequence shows GAME OVER.
+            await expect.poll(async () => {
+              const { display } = await recordState();
+              return display.flex.labels.includes('GAME OVER') && display.bright > 50;
+            }, { timeout: 30_000, intervals: [250] }).toBe(true);
+          }
           if (pack) {
             const audio = history.at(-1)?.display.audio;
             expect(audio?.running).toBe(true);
