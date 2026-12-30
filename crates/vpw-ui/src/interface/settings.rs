@@ -1,6 +1,6 @@
 //! Settings and binding rules shared by desktop, touch and controller navigation.
 use super::{model::Model, page::Page};
-use crate::{GlyphAtlas, Rect, theme::*, widgets};
+use crate::{GlyphAtlas, Icon, Rect, theme::*, widgets};
 use serde_json::{Value, json};
 use vpw_math::Vec2;
 
@@ -110,7 +110,30 @@ fn navigation(p: &mut Page, column: Rect, tab: &str) -> f32 {
             } else {
                 format!("tab:{id}")
             };
-            p.button_face(&action, label, rect, id == tab, em);
+            let icon = match id {
+                "keys" => Icon::Keyboard,
+                "pad" => Icon::Gamepad,
+                "view" => Icon::Camera,
+                "sound" => Icon::Speaker,
+                _ => Icon::Display,
+            };
+            let state = p.button_state(&action, id == tab);
+            widgets::button(&mut p.frame, rect, state);
+            if column.size.x < 580. {
+                let center = Vec2::new(x + width * 0.5, y + state.travel());
+                p.frame
+                    .icon(icon, center + Vec2::Y * 13., 21., state.icon_ink());
+                p.frame.text(
+                    label,
+                    center + Vec2::Y * 32.,
+                    true,
+                    em.min(13.),
+                    width - 8.,
+                    state.ink(),
+                );
+            } else {
+                widgets::button_label(&mut p.frame, rect, state, Some(icon), label, em);
+            }
             p.node(&action, label, "button", rect).checked =
                 (id != "graphics").then_some(id == tab);
             if id == tab {
@@ -182,12 +205,7 @@ pub fn draw(p: &mut Page, m: &Model, tab: &str, capture: Option<&str>, page: usi
             };
             (format!("bind:{id}"), label, text)
         };
-        let focused = p.focus == key;
-        widgets::plate(&mut p.frame, row, 7., if focused { KEY } else { PANEL });
-        if focused {
-            p.frame
-                .fill(Rect::new(x + 3., y + 6., 3., row.size.y - 12.), 0., CHERRY);
-        }
+        p.setting_row(&key, row, false);
         p.frame.line(
             label,
             Rect::new(x + 14., y, w * 0.55 - 14., row.size.y),

@@ -1,26 +1,10 @@
 //! Reusable decorations and control states. All dimensions are logical pixels.
+mod buttons;
 mod spinner;
 use crate::{Border, Finish, Frame, Quad, Rect, theme::*};
+pub use buttons::{State, button, button_label};
 pub use spinner::spinner;
 use vpw_math::Vec2;
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum State {
-    Idle,
-    Focused,
-    Pressed,
-    Disabled,
-}
-
-impl State {
-    pub fn ink(self) -> Ink {
-        match self {
-            Self::Idle => PAPER,
-            Self::Disabled => MUTED,
-            _ => NIGHT,
-        }
-    }
-}
 
 pub fn plate(frame: &mut Frame, b: Rect, cut: f32, ink: Ink) {
     frame.fill(b, 0., ink).cut = cut;
@@ -98,25 +82,6 @@ pub fn cabinet(frame: &mut Frame, b: Rect, wide: bool) {
     } else {
         Finish::Cabinet
     };
-}
-
-pub fn button(frame: &mut Frame, b: Rect, state: State) {
-    let s = (b.size.y / 54.).min(1.);
-    let base = match state {
-        State::Focused => CHERRY,
-        State::Pressed => SUN,
-        State::Idle => KEY,
-        State::Disabled => PANEL,
-    };
-    let border = match state {
-        State::Focused | State::Pressed => PAPER,
-        _ => LINE,
-    };
-    // Only the corner cut scales down on compact controls.
-    let face = outlined_plate(frame, b, CUT * s, base, border, 1.);
-    if matches!(state, State::Focused | State::Pressed) {
-        face.finish = Finish::Enamel;
-    }
 }
 
 pub fn switch(frame: &mut Frame, center: Vec2, s: f32, on: bool) {

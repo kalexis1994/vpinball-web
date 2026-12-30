@@ -19,8 +19,39 @@ test('the launcher credits the original Visual Pinball project without leaving t
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
 });
 
+test('Space shows a held button and activates it once on release', async ({ page }) => {
+  await page.goto('/');
+  const settings = page.getByRole('button', { name: 'Settings', exact: true });
+  await expect(settings).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(settings).toBeFocused();
+  await page.keyboard.down('Space');
+  await expect(settings).toBeVisible();
+  await page.keyboard.up('Space');
+  await expect(page.getByRole('button', { name: 'Content', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Keys', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
+
 test.describe('touch input', () => {
   test.use({ hasTouch: true, viewport: { width: 412, height: 915 } });
+
+  test('a cancelled touch restores the keycap without switching tabs', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Settings', exact: true }).tap();
+    const pad = page.getByRole('button', { name: 'Gamepad', exact: true });
+    await expect(pad).toHaveAttribute('aria-pressed', 'false');
+    const rect = (await pad.boundingBox())!;
+    const contact = { pointerType: 'touch', pointerId: 17, button: 0, bubbles: true,
+      clientX: rect.x + rect.width / 2, clientY: rect.y + rect.height / 2 };
+    // Compare the rendered keycap after the entrance animation has settled.
+    await page.waitForTimeout(400);
+    const idle = await pad.screenshot();
+    await pad.dispatchEvent('pointerdown', contact);
+    await expect.poll(async () => (await pad.screenshot()).equals(idle)).toBe(false);
+    await pad.dispatchEvent('pointercancel', contact);
+    await expect.poll(async () => (await pad.screenshot()).equals(idle)).toBe(true);
+    await expect(pad).toHaveAttribute('aria-pressed', 'false');
+  });
 
   test('landscape controls and the mixer fit without tiny touch targets', async ({ page }) => {
     await page.setViewportSize({ width: 740, height: 360 });

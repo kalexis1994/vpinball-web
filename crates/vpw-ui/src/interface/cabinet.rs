@@ -72,6 +72,7 @@ impl Pointers {
 impl Runtime {
     /// Coordinates are local to the panel, even when a captured ray leaves it.
     pub fn pointer(&mut self, kind: &str, pointer: i32, point: Vec2) -> Option<CabinetAction> {
+        self.button_pointer(kind, pointer, point);
         if self.state.screen != Screen::Game {
             return None;
         }

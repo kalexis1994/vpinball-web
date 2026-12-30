@@ -103,7 +103,7 @@ export class Surface {
       if (n.role === 'file') button.onclick = () => this.files.click();
       if (n.role === 'button') button.onclick = () => void this.dispatch('activate', [n.id]);
       button.onpointermove = event => {
-        if (event.pointerType === 'mouse' && n.role === 'button' && n.id !== this.focus) void this.dispatch('focus', n.id);
+        if (event.pointerType === 'mouse' && (n.role === 'button' || n.role === 'file') && n.id !== this.focus) void this.dispatch('focus', n.id);
       };
       return button;
     }

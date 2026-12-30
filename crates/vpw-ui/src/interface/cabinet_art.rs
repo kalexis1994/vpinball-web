@@ -95,15 +95,12 @@ impl Editor {
         let start = 88.;
         let controls = bottom - 98.;
         let compact = controls < 240.;
-        p.button("art:prev", "<", Rect::new(x, start, 44., 36.), false);
-        p.nodes.last_mut().unwrap().label = "Previous panel".into();
-        p.button(
+        p.arrow("art:prev", "Previous panel", Rect::new(x, start, 44., 36.));
+        p.arrow(
             "art:next",
-            ">",
+            "Next panel",
             Rect::new(x + w - 44., start, 44., 36.),
-            false,
         );
-        p.nodes.last_mut().unwrap().label = "Next panel".into();
         p.text(
             &format!(
                 "{} / {}  {}",

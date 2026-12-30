@@ -71,7 +71,7 @@ fn pause_panel_matches_logical_focus_on_a_scaled_texture() {
                 unreachable!()
             };
             assert_eq!(alpha, 255);
-            assert_eq!(red > 215 && green < 100 && blue > 100, index == selected);
+            assert_eq!(red < 160 && green > 205 && blue > 225, index == selected);
         }
         assert!(
             pixels

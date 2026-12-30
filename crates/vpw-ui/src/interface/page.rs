@@ -1,8 +1,4 @@
-use crate::{
-    Frame, GlyphAtlas, Rect,
-    theme::*,
-    widgets::{self, State},
-};
+use crate::{Frame, GlyphAtlas, Icon, Rect, theme::*, widgets};
 use serde::Serialize;
 use vpw_math::Vec2;
 
@@ -38,6 +34,7 @@ pub struct Page {
     pub(super) body_start: usize,
     pub nodes: Vec<Node>,
     pub focus: String,
+    pub(super) pressed: String,
     pub primary: Option<String>,
     pub name: &'static str,
     pub modal: bool,
@@ -56,6 +53,7 @@ impl Page {
             body_start: 1,
             nodes: vec![],
             focus: focus.into(),
+            pressed: String::new(),
             primary: None,
             name,
             modal: false,
@@ -85,25 +83,6 @@ impl Page {
             disabled: false,
         });
         self.nodes.last_mut().unwrap()
-    }
-    pub fn button(&mut self, id: &str, label: &str, b: Rect, accent: bool) {
-        self.button_face(id, label, b, accent, 14.);
-        self.node(id, label, "button", b);
-    }
-    pub(super) fn button_face(&mut self, id: &str, label: &str, b: Rect, accent: bool, em: f32) {
-        let focused = self.focus == id;
-        let state = if focused || (accent && self.focus.is_empty()) {
-            State::Focused
-        } else {
-            State::Idle
-        };
-        widgets::button(&mut self.frame, b, state);
-        self.frame.label(label, b.expand(-7.), em, state.ink());
-    }
-    fn arrow(&mut self, id: &str, label: &str, bounds: Rect) {
-        let symbol = if id == "next" { ">" } else { "<" };
-        self.button_face(id, symbol, bounds, false, 22.);
-        self.node(id, label, "button", bounds);
     }
     pub fn text(&mut self, label: &str, b: Rect, ink: Ink) {
         self.frame.line(label, b, 13., ink);
@@ -164,13 +143,19 @@ impl Page {
             if self.focus == "search" { ICE } else { LINE },
             1.,
         );
+        self.frame.icon(
+            Icon::Search,
+            b.origin + Vec2::new(19., b.size.y * 0.5),
+            20.,
+            if self.focus == "search" { ICE } else { MUTED },
+        );
         self.frame.line(
             if query.is_empty() {
                 "Search tables"
             } else {
                 query
             },
-            b.expand(-11.),
+            Rect::new(b.origin.x + 35., b.origin.y, b.size.x - 43., b.size.y),
             14.,
             if query.is_empty() { MUTED } else { PAPER },
         );

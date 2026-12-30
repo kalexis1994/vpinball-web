@@ -14,29 +14,38 @@ export function connectEvents(host: PlayerHost, root: HTMLElement, page: () => P
   root.addEventListener('pointerdown', event => {
     audio();
     const el = event.target as HTMLElement;
-    if (!page()?.live || !['hold', 'plunger'].includes(el.dataset.control ?? '')) return;
-    event.preventDefault();
-    el.setPointerCapture(event.pointerId);
+    const cabinet = page()?.live && ['hold', 'plunger'].includes(el.dataset.control ?? '');
+    if (cabinet) {
+      event.preventDefault();
+      el.setPointerCapture(event.pointerId);
+    } else if (event.button !== 0 || !el.dataset.action) {
+      return;
+    }
     active.add(event.pointerId);
     forward('down', event, event.pointerId);
   });
   root.addEventListener('dblclick', event => {
     if (page()?.live) forward('double', event);
   });
-  root.addEventListener('pointermove', event => {
+  window.addEventListener('pointermove', event => {
     if (active.has(event.pointerId)) forward('move', event, event.pointerId);
   });
   const release = (event: PointerEvent) => {
     if (active.delete(event.pointerId)) forward('up', event, event.pointerId);
   };
   for (const kind of ['pointercancel', 'pointerup', 'lostpointercapture'] as const)
-    root.addEventListener(kind, release);
-  const activate = (p: Page) => {
+    window.addEventListener(kind, release);
+  window.addEventListener('blur', () => {
+    for (const pointer of active) void host.call('interfacePointer', ['up', pointer, 0, 0]);
+    active.clear();
+    void send('blur');
+  });
+  const activate = (p: Page, waitForRelease = false) => {
     // File selection and external links need the original user gesture.
     const controls = root.querySelectorAll<HTMLElement>('button[data-control=file], a[data-action]');
     const target = Array.from(controls).find(el => el.dataset.action === p.focus);
     if (target) target.click();
-    else void send('submit');
+    else void send(waitForRelease ? 'key-press' : 'submit');
   };
   // Claim UI shortcuts before the table's window listener forwards raw keys.
   window.addEventListener('keydown', event => {
@@ -74,9 +83,12 @@ export function connectEvents(host: PlayerHost, root: HTMLElement, page: () => P
       void send(event.shiftKey || event.key === 'ArrowUp' ? 'previous' : 'next');
     } else if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
-      if (!event.repeat) activate(p);
+      if (!event.repeat) activate(p, event.key === ' ');
     }
   }, { capture: true });
+  window.addEventListener('keyup', event => {
+    if (event.key === ' ' && !page()?.live) void send('key-release');
+  });
   let last: boolean[] = [];
   function poll() {
     requestAnimationFrame(poll);

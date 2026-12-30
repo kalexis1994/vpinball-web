@@ -155,7 +155,7 @@ impl PauseMenu {
                 State::Idle
             };
             let b = control.bounds;
-            let mid = b.origin.y + b.size.y / 2.;
+            let mid = b.origin.y + b.size.y / 2. + state.travel() * s;
             let left = b.origin.x + 16. * s;
             widgets::button(&mut frame, b, state);
             let mut available = b.size.x - 58. * s;
@@ -182,57 +182,26 @@ impl PauseMenu {
                 };
                 frame.label(value, badge, 13. * s, ink);
             }
-            if action == PauseAction::Monitor {
-                for (i, h) in [8., 15., 11., 18.].into_iter().enumerate() {
-                    frame.fill(
-                        Rect::new(left + i as f32 * 4. * s, mid + (9. - h) * s, 2.5 * s, h * s),
-                        s,
-                        state.ink(),
-                    );
-                }
-            } else if action == PauseAction::Fullscreen {
-                for dx in [-1., 1.] {
-                    for dy in [-1., 1.] {
-                        let x = left + (6. + dx * 8.) * s;
-                        let y = mid + dy * 7. * s;
-                        frame.fill(
-                            Rect::new(x - (if dx > 0. { 5. } else { 0. }) * s, y, 6. * s, 2. * s),
-                            0.,
-                            state.ink(),
-                        );
-                        frame.fill(
-                            Rect::new(
-                                x - (if dx > 0. { 1. } else { 0. }) * s,
-                                y - (if dy > 0. { 4. } else { 0. }) * s,
-                                2. * s,
-                                6. * s,
-                            ),
-                            0.,
-                            state.ink(),
-                        );
-                    }
-                }
-            } else if action == PauseAction::Resume {
-                frame
-                    .fill(
-                        Rect::new(left, mid - 8. * s, 13. * s, 16. * s),
-                        0.,
-                        state.ink(),
-                    )
-                    .finish = crate::Finish::Triangle;
-            } else {
-                frame.text(
-                    "<",
-                    Vec2::new(left + 6. * s, mid),
-                    true,
-                    20. * s,
-                    16. * s,
-                    state.ink(),
-                );
-            }
+            use crate::Icon;
+            let icon = match action {
+                PauseAction::Resume => Icon::Play,
+                PauseAction::Monitor => Icon::Monitor,
+                PauseAction::Graphics => Icon::Display,
+                PauseAction::Audio => Icon::Speaker,
+                PauseAction::Camera => Icon::Camera,
+                PauseAction::Fullscreen if self.fullscreen == Some(true) => Icon::ExitFullscreen,
+                PauseAction::Fullscreen => Icon::Fullscreen,
+                PauseAction::Quit => Icon::Quit,
+            };
+            frame.icon(
+                icon,
+                Vec2::new(left + 7. * s, mid),
+                24. * s,
+                state.icon_ink(),
+            );
             frame.text(
                 control.label,
-                Vec2::new(left + 27. * s, mid),
+                Vec2::new(left + 30. * s, mid),
                 false,
                 BODY * s,
                 available,

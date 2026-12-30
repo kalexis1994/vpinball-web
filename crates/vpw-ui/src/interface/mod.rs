@@ -2,6 +2,7 @@
 //! effects are returned to the caller so rendering never performs file I/O.
 mod about;
 mod branding;
+mod buttons;
 mod cabinet;
 mod cabinet_art;
 mod export;
@@ -16,6 +17,7 @@ mod model;
 mod monitor;
 mod motion;
 mod page;
+mod press;
 mod previews;
 mod runtime;
 mod settings;
@@ -48,6 +50,7 @@ pub struct Interface {
     pub screen: Screen,
     pub size: Vec2,
     focus: String,
+    press: Option<press::Press>,
     tab: String,
     index: usize,
     ready_only: bool,
@@ -62,6 +65,7 @@ impl Default for Interface {
             screen: Screen::Home,
             size: Vec2::new(800., 600.),
             focus: String::new(),
+            press: None,
             tab: "keys".into(),
             index: 0,
             ready_only: false,
@@ -74,6 +78,7 @@ impl Default for Interface {
 impl Interface {
     pub fn show(&mut self, screen: Screen) {
         self.screen = screen;
+        self.press = None;
         self.focus.clear();
         self.index = 0;
         self.capture = None;
@@ -101,6 +106,11 @@ impl Interface {
             Loading => "Loading",
         };
         let mut page = Page::new(self.size, &self.focus, name);
+        if let Some(press) = &self.press
+            && press.inside
+        {
+            page.pressed.clone_from(&press.id);
+        }
         let m = &self.model;
         match self.screen {
             Home if !m.catalog.tables.is_empty() && !m.catalog.unavailable => {

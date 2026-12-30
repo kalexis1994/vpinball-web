@@ -83,10 +83,10 @@ impl Player {
 pub fn interface_pointer(kind: &str, pointer: i32, x: f32, y: f32) {
     use vpw_ui::interface::CabinetAction::*;
     with_player(|player| {
-        let Some(table) = player.table.as_mut() else {
+        let Some(action) = player.interface.pointer(kind, pointer, Vec2::new(x, y)) else {
             return;
         };
-        let Some(action) = player.interface.pointer(kind, pointer, Vec2::new(x, y)) else {
+        let Some(table) = player.table.as_mut() else {
             return;
         };
         match action {

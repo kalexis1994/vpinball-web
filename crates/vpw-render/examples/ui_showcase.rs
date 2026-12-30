@@ -2,7 +2,7 @@
 use vpw_math::Vec2;
 use vpw_render::offscreen::Offscreen;
 use vpw_ui::{
-    Frame, Rect,
+    Frame, Icon, Rect,
     theme::*,
     widgets::{self, State},
 };
@@ -19,12 +19,12 @@ fn main() {
     let path = std::env::args_os()
         .nth(1)
         .expect("Expected a PNG output path");
-    let mut frame = Frame::new(Vec2::new(1440., 1024.));
+    let mut frame = Frame::new(Vec2::new(1440., 1200.));
     let f = &mut frame;
-    f.fill(Rect::new(0., 0., 1440., 1024.), 0., NIGHT);
+    f.fill(Rect::new(0., 0., 1440., 1200.), 0., NIGHT);
     widgets::cabinet(f, Rect::new(0., 0., 1440., 350.), true);
     widgets::ribbon(f, Rect::new(335., 28., 190., 12.));
-    widgets::title(f, "PINBALL", Vec2::new(430., 94.), 99., 700.);
+    widgets::title(f, "VPINBALL", Vec2::new(430., 94.), 99., 700.);
     f.line(
         "V I S U A L   /   A R C A D E",
         Rect::new(906., 112., 455., 32.),
@@ -63,6 +63,7 @@ fn main() {
     section(f, 580., "02", "Button states");
     for (i, (state, name)) in [
         (State::Idle, "Idle"),
+        (State::Selected, "Selected"),
         (State::Focused, "Focused"),
         (State::Pressed, "Pressed"),
         (State::Disabled, "Disabled"),
@@ -70,9 +71,14 @@ fn main() {
     .into_iter()
     .enumerate()
     {
-        let rect = Rect::new(58. + i as f32 * 336., 636., 314., 72.);
+        let rect = Rect::new(58. + i as f32 * 268., 636., 250., 72.);
         widgets::button(f, rect, state);
-        f.label(name, rect, 20., state.ink());
+        let icon = if state == State::Disabled {
+            Icon::Lock
+        } else {
+            Icon::Play
+        };
+        widgets::button_label(f, rect, state, Some(icon), name, 20.);
     }
     section(f, 757., "03", "Controls");
     for (i, label) in ["Machine volume", "Adaptive resolution", "Flat renderer"]
@@ -95,15 +101,50 @@ fn main() {
             widgets::switch(f, Vec2::new(x + 368., 885.), 1.4, i == 1);
         }
     }
-    for (i, ink) in SPECTRUM.into_iter().enumerate() {
-        f.fill(Rect::new(i as f32 * 240., 1014., 240., 10.), 0., ink);
+    section(f, 969., "04", "Cabinet icons");
+    let icons = [
+        Icon::Back,
+        Icon::Previous,
+        Icon::Next,
+        Icon::Settings,
+        Icon::Search,
+        Icon::Filter,
+        Icon::Library,
+        Icon::Folder,
+        Icon::Add,
+        Icon::Export,
+        Icon::Remove,
+        Icon::Info,
+        Icon::Reset,
+        Icon::External,
+        Icon::Keyboard,
+        Icon::Gamepad,
+        Icon::Camera,
+        Icon::Speaker,
+        Icon::Display,
+        Icon::Fullscreen,
+        Icon::ExitFullscreen,
+        Icon::Monitor,
+        Icon::Play,
+        Icon::Pause,
+        Icon::Quit,
+        Icon::Lock,
+        Icon::Check,
+        Icon::Close,
+    ];
+    for (i, icon) in icons.into_iter().enumerate() {
+        let center = Vec2::new(98. + (i % 14) as f32 * 95., 1050. + (i / 14) as f32 * 70.);
+        f.icon(icon, center, 38., ICE);
     }
-    let target = pollster::block_on(Offscreen::new(1440, 1024)).expect("Native GPU adapter");
+    for (i, ink) in SPECTRUM.into_iter().enumerate() {
+        f.fill(Rect::new(i as f32 * 240., 1190., 240., 10.), 0., ink);
+    }
+    let target = pollster::block_on(Offscreen::new(1440, 1200)).expect("Native GPU adapter");
     image::save_buffer(
         path,
         &target.render_ui(f),
         1440,
-        1024,
+        1200,
         image::ColorType::Rgba8,
     )
     .expect("Save sheet");

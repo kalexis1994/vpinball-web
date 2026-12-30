@@ -49,7 +49,17 @@ pub(super) fn draw(page: &mut Page, center: Vec2, width: f32, title_em: f32, cre
     let strip = Rect::new(left - font, top, (units + 2.) * font, height);
     let focused = page.focus == VISUAL_PINBALL.id;
     page.frame
-        .fill(strip, 0., if focused { SUN } else { CHERRY })
+        .fill(
+            strip,
+            0.,
+            if page.pressed == VISUAL_PINBALL.id {
+                SUN
+            } else if focused {
+                ICE
+            } else {
+                CHERRY
+            },
+        )
         .slant = 0.28;
 
     let prefix_box = Rect::new(left, top, prefix * font, height);

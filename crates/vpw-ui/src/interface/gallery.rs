@@ -1,7 +1,7 @@
 //! Only build artwork and request thumbnails for the visible shelf.
 use super::{Model, Page, branding, model::Table};
 use crate::{
-    Finish, Rect,
+    Finish, Icon, Rect,
     theme::*,
     widgets::{self, State},
 };
@@ -129,7 +129,7 @@ impl Card<'_> {
         if first && page.focus.is_empty() {
             page.primary = Some(action.clone());
         }
-        let selected = page.focus == action || page.primary.as_ref() == Some(&action);
+        let state = page.button_state(&action, page.primary.as_ref() == Some(&action));
         let (accent, art) = cover_style(self.table.title());
         let Rect {
             origin: Vec2 { x, y },
@@ -146,7 +146,12 @@ impl Card<'_> {
             image_height,
         );
         let frame = &mut page.frame;
-        let (border, width) = if selected { (CHERRY, 3.) } else { (LINE, 1.) };
+        let (border, width) = match state {
+            State::Pressed => (SUN, 3.),
+            State::Focused => (ICE, 3.),
+            State::Selected => (CHERRY, 3.),
+            _ => (LINE, 1.),
+        };
         widgets::outlined_plate(frame, b, 10., PANEL, border, width);
         // The photo's antialiased edge must resolve against the card enamel,
         // even when the card lands between physical pixels.
@@ -176,13 +181,8 @@ impl Card<'_> {
             if compact { 28. } else { 43. },
         );
         draw_title(frame, &name, title);
-        let state = if selected {
-            State::Focused
-        } else {
-            State::Idle
-        };
         widgets::button(frame, cta, state);
-        frame.label("Play", cta, 14., state.ink());
+        widgets::button_label(frame, cta, state, Some(Icon::Play), "Play", 14.);
         let status_rect = Rect::new(left + 12., footer_y + foot - 26., w - 123., 20.);
         let ink = if self.ready { MINT } else { SUN };
         frame.fill(Rect::new(left, status_rect.origin.y + 6., 7., 7.), 3.5, ink);

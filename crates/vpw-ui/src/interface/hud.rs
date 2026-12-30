@@ -1,5 +1,5 @@
 use super::{model::Model, page::Page};
-use crate::{Input, PauseMenu, Rect, theme::*, widgets};
+use crate::{Icon, Input, PauseMenu, Rect, theme::*, widgets};
 use vpw_math::Vec2;
 
 pub const BACKGLASS_IMAGE: &str = "@backglass";
@@ -25,6 +25,12 @@ pub(super) fn pause(p: &mut Page, m: &Model) {
         };
         if p.focus == id {
             menu.handle(size, Input::Focus(control.action));
+        }
+        if p.pressed == id {
+            menu.handle(
+                size,
+                Input::Down(0, control.bounds.origin + control.bounds.size * 0.5),
+            );
         }
         let node = p.node(id, control.label, "button", control.bounds);
         node.checked = control.checked;
@@ -189,11 +195,18 @@ pub(super) fn live(p: &mut Page, m: &Model) {
         pause_x = width - pause_x - 48.;
     }
     let pause = Rect::new(pause_x, top + 10., 48., 44.);
-    widgets::plate(&mut p.frame, pause, 7., [12, 12, 35, 225]);
-    for x in [16., 26.] {
-        p.frame
-            .fill(Rect::new(pause_x + x, top + 22., 6., 20.), 1., PAPER);
+    let state = p.button_state("pause", false);
+    if state == widgets::State::Idle {
+        widgets::plate(&mut p.frame, pause, 7., [12, 12, 35, 225]);
+    } else {
+        widgets::button(&mut p.frame, pause, state);
     }
+    p.frame.icon(
+        Icon::Pause,
+        pause.origin + Vec2::new(24., 22. + state.travel()),
+        28.,
+        state.ink(),
+    );
     p.node("pause", &format!("Pause {}", m.title), "button", pause);
     if m.touch {
         let middle = width / 2.;

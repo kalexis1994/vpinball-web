@@ -20,6 +20,20 @@ pub struct Runtime {
 impl Runtime {
     pub fn dispatch(&mut self, kind: &str, data: Value) -> Result<String, String> {
         let ui = &mut self.state;
+        if matches!(kind, "focus" | "next" | "previous")
+            && ui
+                .press
+                .as_ref()
+                .is_some_and(|press| press.pointer.is_none())
+        {
+            ui.press = None;
+        }
+        if matches!(
+            kind,
+            "resize" | "catalog" | "search" | "activate" | "submit" | "back" | "blur"
+        ) {
+            ui.press = None;
+        }
         let mut effect = Value::Null;
         let name = data.as_str().unwrap_or_default();
         let old = ui.screen;
@@ -135,16 +149,26 @@ impl Runtime {
             }
             "bind" => effect = ui.binding(data[0].as_str().unwrap_or_default(), data[1].clone()),
             "back" => effect = ui.activate("back", None),
+            "blur" => {}
+            "key-press" if ui.press.is_none() => {
+                if let Some(id) = self.page.as_ref().and_then(Page::submit_target) {
+                    ui.press = Some(super::press::Press {
+                        id: id.into(),
+                        inside: true,
+                        pointer: None,
+                    });
+                }
+            }
+            "key-release" if ui.press.as_ref().is_some_and(|p| p.pointer.is_none()) => {
+                let pressed = ui.press.take().unwrap();
+                if self.page.as_ref().and_then(Page::submit_target) == Some(pressed.id.as_str()) {
+                    effect = ui.activate(&pressed.id, None);
+                }
+            }
             "submit" => {
                 if let Some(page) = &self.page {
-                    if let Some(action) = &page.primary {
+                    if let Some(action) = page.submit_target() {
                         effect = ui.activate(action, None);
-                    } else if let Some(node) = page
-                        .nodes
-                        .iter()
-                        .find(|n| n.id == page.focus && n.interactive() && n.role == "button")
-                    {
-                        effect = ui.activate(&node.id, None);
                     } else {
                         ui.step(page, true);
                     }

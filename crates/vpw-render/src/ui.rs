@@ -73,9 +73,11 @@ impl UiRenderer {
             multiview_mask: None,
             cache: None,
         });
-        let glyphs = image::load_from_memory(GlyphAtlas::PNG)
+        let mut glyphs = image::load_from_memory(GlyphAtlas::PNG)
             .expect("Embedded UI font")
-            .into_luma8();
+            .into_luma8()
+            .into_raw();
+        glyphs.extend_from_slice(GlyphAtlas::ICONS);
         let texture = device.create_texture_with_data(
             queue,
             &wgpu::TextureDescriptor {
@@ -93,7 +95,7 @@ impl UiRenderer {
                 view_formats: &[],
             },
             wgpu::util::TextureDataOrder::LayerMajor,
-            glyphs.as_raw(),
+            &glyphs,
         );
         let atlas = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("vpw-ui-atlas"),

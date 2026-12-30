@@ -1,6 +1,6 @@
 //! The same graphics panel is available before launch and during pause.
 use super::{model::Model, page::Page};
-use crate::{Rect, graphics::Graphics, theme::*, widgets};
+use crate::{Icon, Rect, graphics::Graphics, theme::*, widgets};
 use vpw_math::Vec2;
 
 pub(super) fn draw(p: &mut Page, m: &Model, page: usize, paused: bool) {
@@ -81,20 +81,23 @@ pub(super) fn draw(p: &mut Page, m: &Model, page: usize, paused: bool) {
         let left = x + (i % columns) as f32 * (width + 8.);
         let top = start + (i / columns) as f32 * step;
         let rect = Rect::new(left, top, width, step - 5.);
-        let focused = p.focus == key;
-        widgets::plate(&mut p.frame, rect, 6., if focused { KEY } else { PANEL });
-        if focused {
-            p.frame
-                .fill(Rect::new(left + 3., top + 6., 3., step - 17.), 0., CHERRY);
-        }
+        let disabled = id == "occlusion" && m.occlusion_unavailable;
+        p.setting_row(&key, rect, disabled);
+        let inset = if disabled { 34. } else { 13. };
         p.frame.line(
             label,
-            Rect::new(left + 13., top, width - 106., rect.size.y),
+            Rect::new(left + inset, top, width - inset - 93., rect.size.y),
             15.,
-            PAPER,
+            if disabled { MUTED } else { PAPER },
         );
         let mut description = label.to_owned();
-        if id == "occlusion" && m.occlusion_unavailable {
+        if disabled {
+            p.frame.icon(
+                Icon::Lock,
+                Vec2::new(left + 18., top + rect.size.y * 0.5),
+                19.,
+                MUTED,
+            );
             p.frame.label(
                 "Unavailable",
                 Rect::new(left + width - 96., top, 90., rect.size.y),
