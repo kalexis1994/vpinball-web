@@ -1,6 +1,7 @@
 //! Portable screen state, navigation, focus and semantic controls. Platform
 //! effects are returned to the caller so rendering never performs file I/O.
 mod about;
+mod audio;
 mod branding;
 mod buttons;
 mod cabinet;
@@ -22,7 +23,7 @@ mod previews;
 mod runtime;
 mod settings;
 pub use model::{Catalog, Model, Review};
-pub use page::{Node, Page};
+pub use page::{Node, Page, RangeInfo};
 pub use runtime::Runtime;
 use serde_json::{Value, json};
 use vpw_math::Vec2;
@@ -51,6 +52,7 @@ pub struct Interface {
     pub size: Vec2,
     focus: String,
     press: Option<press::Press>,
+    volume_drag: Option<audio::VolumeDrag>,
     tab: String,
     index: usize,
     ready_only: bool,
@@ -66,6 +68,7 @@ impl Default for Interface {
             size: Vec2::new(800., 600.),
             focus: String::new(),
             press: None,
+            volume_drag: None,
             tab: "keys".into(),
             index: 0,
             ready_only: false,
@@ -79,6 +82,7 @@ impl Interface {
     pub fn show(&mut self, screen: Screen) {
         self.screen = screen;
         self.press = None;
+        self.volume_drag = None;
         self.focus.clear();
         self.index = 0;
         self.capture = None;
@@ -119,12 +123,10 @@ impl Interface {
             Home => home::empty(&mut page, m),
             Content | Review => library::draw(&mut page, m, self.index),
             Export => export::draw(&mut page, &self.export, self.index),
-            Settings => {
-                settings::draw(&mut page, m, &self.tab, self.capture.as_deref(), self.index)
-            }
+            Settings => settings::draw(&mut page, self),
             About => about::draw(&mut page),
             Graphics { paused } => graphics::draw(&mut page, m, self.index, paused),
-            PauseAudio => settings::paused_audio(&mut page, m),
+            PauseAudio => audio::paused(&mut page, self),
             Pause => hud::pause(&mut page, m),
             Game => hud::live(&mut page, m),
             Loading => hud::loading(&mut page, m),

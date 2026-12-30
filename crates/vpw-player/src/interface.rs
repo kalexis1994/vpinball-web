@@ -155,7 +155,7 @@ pub fn interface_event(kind: &str, json: &str) -> Result<String, JsValue> {
             .and_then(super::view_from_name);
         let response = player.interface.dispatch(kind, data)?;
         if previous == Screen::PauseAudio
-            && kind == "activate"
+            && matches!(kind, "activate" | "range")
             && let Some(table) = player.table.as_mut()
         {
             let settings = &player.interface.state.model.settings;

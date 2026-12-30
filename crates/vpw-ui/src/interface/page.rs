@@ -2,6 +2,14 @@ use crate::{Frame, GlyphAtlas, Icon, Rect, theme::*, widgets};
 use serde::Serialize;
 use vpw_math::Vec2;
 
+#[derive(Serialize, Debug)]
+pub struct RangeInfo {
+    pub value: f64,
+    pub max: f64,
+    pub step: f64,
+    pub text: String,
+}
+
 /// Bounds are the same logical pixels used for drawing and pointer tests.
 #[derive(Serialize, Debug)]
 pub struct Node {
@@ -11,6 +19,8 @@ pub struct Node {
     pub rect: [f32; 4],
     pub checked: Option<bool>,
     pub value: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub range: Option<RangeInfo>,
     pub disabled: bool,
 }
 
@@ -82,6 +92,7 @@ impl Page {
             rect: [b.origin.x, b.origin.y, b.size.x, b.size.y],
             checked: None,
             value: None,
+            range: None,
             disabled: false,
         });
         self.nodes.last_mut().unwrap()

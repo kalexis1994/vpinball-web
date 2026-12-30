@@ -1,9 +1,11 @@
 //! Reusable decorations and control states. All dimensions are logical pixels.
 mod buttons;
 mod spinner;
+mod volume;
 use crate::{Border, Finish, Frame, Quad, Rect, theme::*};
 pub use buttons::{State, button, button_label};
 pub use spinner::spinner;
+pub use volume::VolumeScale;
 use vpw_math::Vec2;
 
 pub fn plate(frame: &mut Frame, b: Rect, cut: f32, ink: Ink) {

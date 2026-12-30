@@ -34,6 +34,12 @@ impl Runtime {
         ) {
             ui.press = None;
         }
+        if matches!(
+            kind,
+            "init" | "resize" | "activate" | "submit" | "back" | "blur" | "key-release"
+        ) {
+            ui.volume_drag = None;
+        }
         let mut effect = Value::Null;
         let name = data.as_str().unwrap_or_default();
         let old = ui.screen;
@@ -174,6 +180,16 @@ impl Runtime {
                     }
                 }
             }
+            "range" => {
+                let Some(change) = self
+                    .page
+                    .as_ref()
+                    .and_then(|page| ui.adjust_volume(page, &data))
+                else {
+                    return Ok(String::new());
+                };
+                effect = change;
+            }
             "activate" => {
                 let id = data[0].as_str().unwrap_or("");
                 if !self
@@ -230,7 +246,7 @@ impl Runtime {
                     } else {
                         1.
                     })));
-            } else if kind == "search" {
+            } else if matches!(kind, "search" | "range") {
                 self.motion.play(None);
             }
         }

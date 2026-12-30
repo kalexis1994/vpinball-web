@@ -14,6 +14,7 @@ export interface NodeInfo {
   rect: Bounds;
   checked?: boolean | null;
   value?: string;
+  range?: { value: number; max: number; step: number; text: string };
   disabled: boolean;
 }
 export interface Page {
@@ -87,8 +88,26 @@ export class Surface {
       field.type = n.role;
       if (n.role === 'range') {
         field.min = '0';
-        field.max = n.value!.split(',')[1];
-        field.step = '0.01';
+        field.max = String(n.range!.max);
+        field.step = String(n.range!.step);
+        // Keep keyboard and assistive input native. The engine maps pointers
+        // to the painted rail, independently of the browser's thumb size.
+        const forward = (phase: string, event: PointerEvent) =>
+          void this.dispatch('range', [n.id, phase, event.pointerId, event.clientX, event.clientY]);
+        // Chromium also runs a native touch drag after a cancelled pointerdown.
+        field.addEventListener('touchstart', event => event.preventDefault(), { passive: false });
+        field.onpointerdown = event => {
+          if (event.button !== 0) return;
+          event.preventDefault();
+          field.setPointerCapture(event.pointerId);
+          field.focus({ preventScroll: true });
+          forward('down', event);
+        };
+        field.onpointermove = event => {
+          if (field.hasPointerCapture(event.pointerId)) forward('move', event);
+        };
+        field.onpointerup = event => forward('up', event);
+        field.onlostpointercapture = event => forward('cancel', event);
         field.oninput = () => void this.dispatch('activate', [n.id, field.valueAsNumber]);
       } else {
         field.oninput = () => void this.dispatch('search', field.value);
@@ -132,8 +151,10 @@ export class Surface {
       next.set(key, el);
       position(el, n.rect);
       if (el instanceof HTMLInputElement) {
-        const value = n.role === 'search' ? n.value! : n.value!.split(',')[0];
-        if (el.value !== value && el !== document.activeElement) el.value = value;
+        if (n.range) {
+          if (el.valueAsNumber !== n.range.value) el.valueAsNumber = n.range.value;
+          el.setAttribute('aria-valuetext', n.range.text);
+        } else if (el.value !== n.value && el !== document.activeElement) el.value = n.value!;
         el.onfocus = () => { if (this.focus !== n.id) void this.dispatch('focus', n.id); };
         el.setAttribute('aria-label', n.label);
       } else if (el instanceof HTMLAnchorElement) {

@@ -42,6 +42,20 @@ The implementation here is independent and has no build dependency on that check
   Rust labels and bounds for accessibility, text input and browser gestures.
   Keep screen composition, visual assets and widget styling in the engine.
 
+## Volume controls
+
+Settings and the pause menu share a Rust mixer. Tap a track to seek or drag
+the chrome handle to adjust it. Move at least 36 logical pixels above or below
+the initial contact and drag sideways for one tenth of the usual sensitivity.
+The amber FINE label confirms this mode. The yellow tick marks 100% gain.
+Master stops there. Machine and Table can reach 120%.
+
+Arrow keys adjust by 0.1 percentage points. Home and End select the limits.
+The accessibility peer mirrors the engine's range and percentage. Hosts capture
+the pointer and send `range` events with `[id, phase, pointerId, x, y]` in
+logical pixels. Rust handles down, move, up and cancel against the same scale
+used for painting.
+
 ## Gallery and motion
 
 The Play screen builds only the visible cards. It keeps original catalog

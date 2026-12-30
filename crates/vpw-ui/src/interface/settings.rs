@@ -1,5 +1,5 @@
 //! Settings and binding rules shared by desktop, touch and controller navigation.
-use super::{model::Model, page::Page};
+use super::{Interface, audio, page::Page};
 use crate::{GlyphAtlas, Icon, Rect, theme::*, widgets};
 use serde_json::{Value, json};
 use vpw_math::Vec2;
@@ -25,11 +25,6 @@ const VIDEO: [(&str, &str, &[&str]); 4] = [
         "Phone score dock",
         &["top", "bottom", "hidden"],
     ),
-];
-const SOUND: [(&str, &str, f64); 3] = [
-    ("volume", "Master volume", 1.),
-    ("volumeMachine", "Machine", 1.2),
-    ("volumeTable", "Table", 1.2),
 ];
 pub const TABS: [(&str, &str); 4] = [
     ("keys", "Keys"),
@@ -69,10 +64,8 @@ pub fn change(settings: &mut Value, id: &str, value: Option<f64>) {
             .map_or(0, |i| (i + 1) % values.len());
         settings[id] = json!(values[next]);
     }
-    if let Some((_, _, max)) = SOUND.iter().find(|(key, _, _)| *key == id)
-        && let Some(v) = value
-    {
-        settings[id] = json!(v.clamp(0., *max));
+    if let Some(level) = value.and_then(|level| audio::level(id, level)) {
+        settings[id] = json!(level);
     }
 }
 
@@ -148,7 +141,8 @@ fn navigation(p: &mut Page, column: Rect, tab: &str) -> f32 {
     y
 }
 
-pub fn draw(p: &mut Page, m: &Model, tab: &str, capture: Option<&str>, page: usize) {
+pub fn draw(p: &mut Page, ui: &Interface) {
+    let (m, tab, capture, page) = (&ui.model, ui.tab.as_str(), ui.capture.as_deref(), ui.index);
     p.header_action("content", "Content", "Back to the menu");
     let b = p.column();
     let x = b.origin.x;
@@ -158,7 +152,7 @@ pub fn draw(p: &mut Page, m: &Model, tab: &str, capture: Option<&str>, page: usi
     let bottom = b.size.y - 28.;
     let count = match tab {
         "view" => VIDEO.len(),
-        "sound" => SOUND.len(),
+        "sound" => audio::CHANNELS.len(),
         _ => CONTROLS.len() + 1,
     };
     // Fit another row when possible without shrinking controls below 44 px
@@ -183,7 +177,7 @@ pub fn draw(p: &mut Page, m: &Model, tab: &str, capture: Option<&str>, page: usi
         let w = row_width;
         let row = Rect::new(x, y, w, step - 6.);
         if tab == "sound" {
-            volume_control(p, m, index, row);
+            audio::control(p, ui, index, row);
             continue;
         }
         if tab != "view" && index == CONTROLS.len() {
@@ -233,57 +227,12 @@ pub fn draw(p: &mut Page, m: &Model, tab: &str, capture: Option<&str>, page: usi
             .checked = checked;
     }
     p.controls.rows.push(p.frame.quads.len());
+    if tab == "sound" && bottom - (start + step * rows as f32) >= 32. {
+        audio::hint(p, start + step * rows as f32);
+    }
     p.capture = capture.is_some();
     p.button("about", "About", Rect::new(x, bottom, 88., 42.), false);
     // On narrow screens reserve the left edge for About instead of centering the pager.
     let inset = if w < 380. { 96. } else { 0. };
     p.pager(Rect::new(x + inset, bottom, w - inset, 42.));
-}
-
-pub(super) fn paused_audio(p: &mut Page, m: &Model) {
-    p.header();
-    p.nodes.last_mut().unwrap().label = "Back to pause".into();
-    p.start_body();
-    let column = p.column();
-    let step = ((p.frame.size.y - 90.) / SOUND.len() as f32).min(86.);
-    for index in 0..SOUND.len() {
-        let row = Rect::new(
-            column.origin.x,
-            76. + index as f32 * step,
-            column.size.x,
-            step - 5.,
-        );
-        volume_control(p, m, index, row);
-    }
-}
-
-fn volume_control(p: &mut Page, m: &Model, index: usize, row: Rect) {
-    let (id, label, max) = SOUND[index];
-    let (x, y, w) = (row.origin.x, row.origin.y, row.size.x);
-    let level = m.settings[id].as_f64().unwrap_or(1.);
-    let key = format!("set:{id}");
-    widgets::plate(
-        &mut p.frame,
-        row,
-        7.,
-        if p.focus == key { KEY } else { PANEL },
-    );
-    p.frame.line(
-        label,
-        Rect::new(x + 16., y + 9., w - 118., 26.),
-        BODY,
-        PAPER,
-    );
-    p.frame.label(
-        &format!("{:.0}%", level * 100.),
-        Rect::new(x + w - 94., y + 9., 80., 26.),
-        BODY,
-        ICE,
-    );
-    widgets::meter(
-        &mut p.frame,
-        Rect::new(x + 18., y + 44., w - 36., 19.),
-        (level / max) as f32,
-    );
-    p.node(&key, label, "range", row).value = Some(format!("{level},{max}"));
 }
