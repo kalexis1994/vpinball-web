@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "sha256": "6bca621919b49834026e0d8935f4840bcc6ead2d96cd4e30b0ed917752cd4a2a",
+  "size": 87547904,
+  "machine": {
+    "name": "Primus",
+    "manufacturer": "Stern",
+    "year": 2018
+  },
+  "edition": {
+    "label": "MW Mod 1.3",
+    "author": "Drummer72"
+  },
+  "firmware": null,
+  "artwork": "automatic",
+  "references": {},
+  "notes": [
+    "Original script-only edition before the SPIKE patch."
+  ],
+  "panels": {}
+}

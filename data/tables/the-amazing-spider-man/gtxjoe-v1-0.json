@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "sha256": "5a3ee306b0a0d11e92c69bb06624b09755f12b176d465fb36f6d00a7b424ba94",
+  "size": 70377472,
+  "machine": {
+    "name": "The Amazing Spider-Man",
+    "manufacturer": "Gottlieb",
+    "year": 1980,
+    "players": 4,
+    "designers": [
+      "Ed Krynski"
+    ]
+  },
+  "edition": {
+    "label": "gtxjoe v1.0",
+    "author": "",
+    "version": "",
+    "release": ""
+  },
+  "firmware": "spiderm7",
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "9Uv1Jljw",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=2285"
+  },
+  "notes": [],
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"bg"},"crop":[0,0,0.55,1],"fit":"stretch"}
+  }
+}

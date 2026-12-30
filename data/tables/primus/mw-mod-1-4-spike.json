@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "sha256": "a10932e921331590325dacfda30eb579be148b6c4a419ea7689bffe521a61046",
+  "size": 87564288,
+  "machine": {
+    "name": "Primus",
+    "manufacturer": "Stern",
+    "year": 2018
+  },
+  "edition": {
+    "label": "MW Mod 1.4 SPIKE",
+    "author": "Drummer72"
+  },
+  "firmware": "primus_103",
+  "artwork": "automatic",
+  "references": {},
+  "notes": [
+    "The local SPIKE patch can use the compatible primus_104 firmware."
+  ],
+  "panels": {}
+}

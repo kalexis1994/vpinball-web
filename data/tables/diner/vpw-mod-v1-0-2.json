@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "sha256": "88269f8b114073c28847e821e6a5fb735e647ad00ca93a89c32aee75f23b8138",
+  "size": 190025728,
+  "machine": {
+    "name": "Diner",
+    "manufacturer": "Williams",
+    "year": 1990,
+    "players": 4,
+    "designers": [
+      "Mark Ritchie"
+    ]
+  },
+  "edition": {
+    "label": "VPW Mod v1.0.2",
+    "author": "Flupper, VPW",
+    "version": null,
+    "release": null
+  },
+  "firmware": "diner_l4",
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "2qcWVEi9",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=681"
+  },
+  "notes": [],
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"BackglassImagecut"},"fit":"stretch"},
+    "cabinetRight": {"source":{"kind":"vpx","name":"Pincab_Cabinet_Diner"},"crop":[0.03,0.18,0.22,0.8],"clockwise":270,"fit":"stretch"},
+    "cabinetLeft": {"source":{"kind":"vpx","name":"Pincab_Cabinet_Diner"},"crop":[0.75,0.18,0.22,0.8],"clockwise":90,"fit":"stretch"},
+    "cabinetFront": {"source":{"kind":"vpx","name":"Pincab_Cabinet_Diner"},"crop":[0.29,0.01,0.4,0.3],"fit":"stretch"},
+    "backboxLeft": {"source":{"kind":"vpx","name":"Pincab_Backbox_Diner"},"crop":[0.02,0.02,0.26,0.41],"fit":"stretch"},
+    "backboxRight": {"source":{"kind":"vpx","name":"Pincab_Backbox_Diner"},"crop":[0.72,0.02,0.26,0.41],"fit":"stretch"},
+    "speakerPanel": {"source":{"kind":"vpx","name":"Pincab_Backbox_Diner"},"crop":[0.4,0.02,0.22,0.41],"clockwise":270,"fit":"stretch"}
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "sha256": "efd7860292912f1891ebf59337e0907e1f02931887ae2f0c78cbc40760bae1b6",
+  "size": 373870592,
+  "machine": {
+    "name": "The Lord of the Rings",
+    "manufacturer": "Stern",
+    "year": 2003,
+    "players": 4,
+    "designers": [
+      "George Gomez"
+    ]
+  },
+  "edition": {
+    "label": "VPW Valinor Edition v1.6",
+    "author": "VPW",
+    "version": "1.6",
+    "release": null
+  },
+  "firmware": "lotr",
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "5RybGX4Q",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=4858"
+  },
+  "notes": [],
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"backglassimage"},"fit":"stretch"},
+    "cabinetRight": {"source":{"kind":"vpx","name":"Pincab_Cabinet_LOTR_VE"},"crop":[0.03,0.18,0.22,0.8],"clockwise":270,"fit":"stretch"},
+    "cabinetLeft": {"source":{"kind":"vpx","name":"Pincab_Cabinet_LOTR_VE"},"crop":[0.75,0.18,0.22,0.8],"clockwise":90,"fit":"stretch"},
+    "cabinetFront": {"source":{"kind":"vpx","name":"Pincab_Cabinet_LOTR_VE"},"crop":[0.29,0.01,0.4,0.3],"fit":"stretch"},
+    "backboxLeft": {"source":{"kind":"vpx","name":"Pincab_Backbox_LOTR_VE"},"crop":[0.02,0.02,0.26,0.41],"fit":"stretch"},
+    "backboxRight": {"source":{"kind":"vpx","name":"Pincab_Backbox_LOTR_VE"},"crop":[0.72,0.02,0.26,0.41],"fit":"stretch"},
+    "speakerPanel": {"source":{"kind":"vpx","name":"Pincab_Backbox_LOTR_VE"},"crop":[0.4,0.02,0.22,0.41],"clockwise":270,"fit":"stretch"}
+  }
+}

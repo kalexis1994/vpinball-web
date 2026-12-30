@@ -19,6 +19,9 @@ vpw-physics = { version = "0.1.0", path = "../vpw-physics" }
 # its playfield texture, and reading them means decoding it once.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 
+[build-dependencies]
+serde_json = "1"
+
 [dev-dependencies]
 vpw-fixtures = { path = "../vpw-fixtures" }
 vpw-package = { path = "../vpw-package", features = ["pack"] }

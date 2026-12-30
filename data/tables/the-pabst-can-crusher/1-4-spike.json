@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "sha256": "8e9afd5d06d979fd2f204043a1a84beb5b0209a44769c2c462d6dbbd8370ffa5",
+  "size": 250028032,
+  "machine": {
+    "name": "The Pabst Can Crusher",
+    "manufacturer": "Stern",
+    "year": 2016
+  },
+  "edition": {
+    "label": "1.4 SPIKE",
+    "author": "Drummer72"
+  },
+  "firmware": "pabst_101",
+  "artwork": "automatic",
+  "references": {},
+  "notes": [
+    "The local SPIKE patch can use the compatible pabst_102 firmware."
+  ],
+  "panels": {}
+}

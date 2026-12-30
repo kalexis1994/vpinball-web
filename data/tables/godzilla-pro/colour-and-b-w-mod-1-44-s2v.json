@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "sha256": "5991452a1885b64d6455b1bf20af526b61c9d38d0fbfe087730d6983d1ad339d",
+  "size": 327421952,
+  "machine": {
+    "name": "Godzilla Pro"
+  },
+  "edition": {
+    "label": "Colour and B&W Mod 1.44 S2V",
+    "author": "Desdinova"
+  },
+  "firmware": null,
+  "artwork": "automatic",
+  "references": {},
+  "notes": [
+    "Requires the Spike2Vpx.Controller runtime. The Sega firmware is incompatible."
+  ],
+  "panels": {}
+}

@@ -99,6 +99,46 @@ characters, control characters and trailing periods or spaces. Extraction
 creates a new directory with exclusively created files and attempts to remove
 partial output on failure.
 
+## Cabinet profiles
+
+The optional root file `launcher.json` has role `profile` and a 64 KiB limit.
+Its schema version is independent of the container version. The reader
+requires `tableSha256` to equal the primary VPX entry's lowercase SHA-256.
+Schema 1 remains readable for legacy percentage crops. Schema 2 contains
+`machine`, `edition`, `references`, `artwork` and a `panels` object. The
+[local catalog](../data/tables/README.md) supplies defaults for exact editions.
+Existing profiles travel with their bundle on re-export.
+
+| Surface | Raster size | Placement |
+| --- | --- | --- |
+| `cabinetLeft`, `cabinetRight` | 768 × 192 | Body sides as named from the player's position |
+| `cabinetFront` | 384 × 192 | Front behind controls and coin door |
+| `backboxLeft`, `backboxRight` | 224 × 480 | Outer head sides |
+| `speakerPanel` | 512 × 100 | Surround behind live display elements |
+| `backglass` | Source aspect | Static glass with live display layers handled separately |
+
+Each surface faces the viewer standing outside the machine. Coordinates
+start at the top left and increase rightward and downward. Each mapping
+references a named VPX texture (`source.kind` of `vpx` with `name`), a
+bundled PNG (`asset` with `id`), or the live glass controller (`directb2s`).
+The optional `crop` is an array of normalized x, y, width and height values.
+The whole rectangle must fit inside the image. Multiply each component
+by the corresponding source dimension and round down independently,
+allowing 1e-9 pixels for floating point error. Reject zero-area crops.
+Apply `clockwise` rotation in quarter turns expressed as 0, 90, 180 or 270
+degrees, then `flipX` and `flipY` if selected. The default `fit` is centered
+`contain` with padding. Use `cover` for a centered crop or `stretch` to
+scale both axes independently. The glass keeps its transformed dimensions.
+
+When art comes from another local edition, the exporter verifies that
+edition's digest, rasterizes only the requested panels and includes
+`attribution` with the source machine, edition, origin and references.
+The profile uses root `panel-*.png` names. The reader accepts up to 16 MiB
+per PNG, 32 MiB total and at most 4096 × 4096 pixels per image. Missing
+donors produce `fallback` set to `house`. Each unresolved face can use
+the generated design independently. No local path or donor VPX is needed
+on the receiving device.
+
 ## Table media
 
 The optional `media` role uses stored, individually hashed ranges. Readers

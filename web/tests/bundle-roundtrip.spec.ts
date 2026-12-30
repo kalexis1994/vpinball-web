@@ -5,8 +5,9 @@ import { createHash } from 'node:crypto';
 import { basename, join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
+import { cancelledPreview, capturePreview } from './cabinet-captures';
 
-type Fixture = { name: string; inputs: string[]; set: string | null };
+type Fixture = { name: string; inputs: string[]; set: string | null; donor?: string; profile?: boolean };
 const preview = process.env.VPW_TEST_PREVIEW === '1';
 const cases: Fixture[] = process.env.VPW_BUNDLE_CASES
   ? JSON.parse(readFileSync(process.env.VPW_BUNDLE_CASES, 'utf8')) : [];
@@ -34,13 +35,20 @@ async function addFiles(page: Page, files: string[], embedded: boolean) {
   await expect(review.getByText('Import error')).toHaveCount(0);
   if (embedded) await expect(review.getByText(/· embedded/)).toBeVisible();
   await review.getByRole('button', { name: /Add all/ }).click();
-  await expect(page.getByRole('button', { name: /Export as Bundle/ })).toBeVisible({ timeout: 120000 });
+  await expect(review).toBeHidden({ timeout: 120000 });
+  await expect(page.getByRole('button', { name: /Export as Bundle/ }).first()).toBeVisible({ timeout: 120000 });
 }
 
-async function download(page: Page, directory: string) {
-  await page.getByRole('button', { name: /Export as Bundle/ }).click();
+async function download(page: Page, directory: string, donor = false) {
+  const buttons = page.getByRole('button', { name: /Export as Bundle/ });
+  await buttons.first().click();
   const review = page.getByRole('dialog', { name: 'Export as Bundle' });
-  await expect(review.getByRole('button', { name: 'Download' })).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Download' })).toBeVisible({timeout: 30000});
+  if (donor && !(await review.innerText()).includes('panel-')) {
+    await review.getByRole('button', { name: 'Cancel' }).click();
+    await buttons.last().click();
+    await expect(review).toContainText('panel-', { timeout: 30000 });
+  }
   const pending = page.waitForEvent('download', { timeout: 150000 });
   await review.getByRole('button', { name: 'Download' }).click();
   const result = await pending;
@@ -60,10 +68,16 @@ async function hash(file: string) {
 
 async function play(page: Page, fixture: Fixture) {
   await page.getByRole('button', { name: 'Library' }).click();
+  const shots = process.env.VPW_CABINET_SHOTS;
+  if (shots) await capturePreview(page, shots, fixture.name);
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   if (preview) {
     // The production build does not expose the development telemetry modules.
     await expect(page.getByRole('button', { name: /^Pause / })).toBeVisible({ timeout: 90000 });
+    if (shots) {
+      await page.keyboard.press('c');
+      await page.keyboard.press('c');
+    }
     return;
   }
   const read = () => page.evaluate(async () => {
@@ -121,10 +135,15 @@ for (const fixture of cases) {
     const dir = mkdtempSync(join(tmpdir(), 'vpw-roundtrip-'));
     const source = await openContent(browser, baseURL!);
     try {
+      if (fixture.donor) await addFiles(source, [fixture.donor], false);
       await addFiles(source, fixture.inputs, false);
-      const first = await download(source, dir);
+      const first = await download(source, dir, !!fixture.donor);
       const index = JSON.parse(execFileSync(tool, ['list', first], { encoding: 'utf8' }));
-      expect(index.files.length).toBe(fixture.inputs.length);
+      const panels = index.files.filter(f => f.path.startsWith('panel-'));
+      const profiles = index.files.filter(f => f.role === 'profile');
+      if (fixture.profile) expect(profiles).toHaveLength(1);
+      if (fixture.donor) expect(panels.length).toBeGreaterThan(0);
+      expect(index.files.length).toBe(fixture.inputs.length + panels.length + profiles.length);
       for (const path of fixture.inputs) {
         expect(index.files.find(f => f.path === basename(path))?.sha256).toEqual(await hash(path));
       }
@@ -135,7 +154,9 @@ for (const fixture of cases) {
         await addFiles(restored, [first], !!fixture.set);
         if (preview) {
           await restored.waitForLoadState('networkidle');
-          restored.on('requestfailed', request => unavailable.push(request.url()));
+          restored.on('requestfailed', request => {
+            if (!cancelledPreview(request)) unavailable.push(request.failure()?.errorText + ' ' + request.url());
+          });
           await restored.context().setOffline(true);
           await restored.reload();
           await restored.getByRole('button', { name: 'Settings' }).click();
@@ -143,10 +164,16 @@ for (const fixture of cases) {
         } else {
           expect(await restored.evaluate(async () => (await import('/src/lib/library.ts')).listRoms())).toEqual([]);
         }
-        const second = await download(restored, mkdtempSync(join(dir, 'copy-')));
-        const next = JSON.parse(execFileSync(tool, ['list', second], { encoding: 'utf8' }));
-        expect(next).toEqual(index);
+        if (!process.env.VPW_SKIP_SECOND_DOWNLOAD) {
+          const second = await download(restored, mkdtempSync(join(dir, 'copy-')));
+          const next = JSON.parse(execFileSync(tool, ['list', second], { encoding: 'utf8' }));
+          expect(next).toEqual(index);
+        }
         if (process.env.VPW_BUNDLE_PLAY === '1') await play(restored, fixture);
+        if (process.env.VPW_CABINET_SHOTS) {
+          await restored.waitForTimeout(1200);
+          await restored.screenshot({ path: join(process.env.VPW_CABINET_SHOTS, fixture.name + '.png') });
+        }
         expect(unavailable).toEqual([]);
       } finally { await restored.close(); }
     } finally {

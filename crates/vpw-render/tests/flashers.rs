@@ -73,7 +73,7 @@ fn floor_scene() -> Scene {
         gate_depths: Default::default(),
         view: vpw_table::geometry::AuthoredView::default(),
         cabinet: vpw_table::geometry::AuthoredView::default(),
-        cabinet_side: None,
+        cabinet_panels: Default::default(),
         built_head: true,
         meshes: vec![floor],
         materials: Vec::new(),

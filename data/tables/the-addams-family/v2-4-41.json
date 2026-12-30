@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "sha256": "bfabdde786310a76d643f92bfcc538accf85e94b6f8cd1db59e1c0aec7af5035",
+  "size": 309039104,
+  "machine": {
+    "name": "The Addams Family",
+    "manufacturer": "Bally",
+    "year": 1992,
+    "players": 4,
+    "designers": [
+      "Pat Lawlor"
+    ]
+  },
+  "edition": {
+    "label": "v2.4.41",
+    "author": "g5k, Sliderpoint and 3rdaxis",
+    "version": "2.3.1",
+    "release": "Jan 2022"
+  },
+  "firmware": "taf_l7",
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "aT_GONvw",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=20"
+  },
+  "notes": [
+    "Keep the independently authored left, right and front artwork."
+  ],
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"BackglassImage"},"fit":"stretch"},
+    "cabinetRight": {"source":{"kind":"vpx","name":"CabRight2"},"crop":[0.03,0.07,0.94,0.86],"fit":"stretch"},
+    "cabinetLeft": {"source":{"kind":"vpx","name":"CabLeft2"},"fit":"stretch"},
+    "cabinetFront": {"source":{"kind":"vpx","name":"CabFront2"},"fit":"stretch"}
+  }
+}

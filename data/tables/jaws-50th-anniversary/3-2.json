@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "sha256": "44a0336a5e1c8a08438d689d3ca0ee488d6f96a315619fa137189899f62bf6c4",
+  "size": 164257792,
+  "machine": {
+    "name": "JAWS 50th Anniversary"
+  },
+  "edition": {
+    "label": "3.2",
+    "author": "marty"
+  },
+  "firmware": null,
+  "artwork": "automatic",
+  "references": {},
+  "notes": [
+    "Preserve the scripted display and DirectB2S."
+  ],
+  "panels": {}
+}

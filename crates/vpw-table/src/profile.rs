@@ -70,7 +70,11 @@ impl ParsedTable {
         }
         Ok(Self {
             embedded_rom: input.rom,
-            artwork: input.artwork,
+            artwork: if input.artwork.panels.is_empty() {
+                crate::launcher::catalog::local(bytes)
+            } else {
+                input.artwork
+            },
             original: vpx_profile(bytes),
             depths: gate_depths(&vpx, bytes),
             flasher_blends: rendering::flasher_blends(&vpx, bytes),

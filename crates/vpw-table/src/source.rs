@@ -6,8 +6,8 @@ use std::io::{self, Cursor, Read, Seek};
 use std::path::Path;
 use vpw_package::{Package, is_package};
 
-/// Read companion art only for gameplay. Library scans and previews never
-/// need to decompress a second copy of the backglass.
+/// Read companion art for gameplay and the baked preview. Library scans
+/// can inspect the table summary without decoding the backglass.
 pub fn embedded_backglass(bytes: &[u8]) -> io::Result<Option<Vec<u8>>> {
     if !is_package(bytes) {
         return Ok(None);

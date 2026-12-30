@@ -1,6 +1,20 @@
 import { expect, test } from '@playwright/test';
 import { playableRom } from '../src/lib/romCompatibility';
 
+test('two reviewed editions with identical file names and sizes keep separate profiles', async ({ page }) => {
+  await page.goto('/');
+  const count = await page.evaluate(async () => {
+    const { addTable, loadLibrary } = await import('/src/lib/library.ts');
+    for (const reviewedEdition of ['a', 'b', 'a']) {
+      await addTable(new File(['same size'], 'Table.vpx'), {
+        meta: { reviewedEdition, rom: { status: 'none', alternates: [] } }, screenshot: null,
+      });
+    }
+    return (await loadLibrary()).length;
+  });
+  expect(count).toBe(2);
+});
+
 test('DirectB2S can arrive after its table and follows the lifetime of that edition', async ({ page }) => {
   await page.goto('/');
   const result = await page.evaluate(async () => {

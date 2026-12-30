@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "sha256": "ce3c9befa7ef4830739e3a84f4af803993cdd8dbcd30232a8bb9f7ed50d20202",
+  "size": 15773696,
+  "machine": {
+    "name": "Attack from Mars",
+    "manufacturer": "Bally",
+    "year": 1995,
+    "players": 4,
+    "designers": [
+      "Brian Eddy"
+    ]
+  },
+  "edition": {
+    "label": "Classic JPSalas v7.0.0",
+    "author": "jpsalas",
+    "version": "7.0.0",
+    "release": "2026"
+  },
+  "firmware": "afm_113b",
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "9Paf7-CL",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=3781"
+  },
+  "notes": [],
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"backdrop"},"crop":[0,0,0.37,1],"fit":"stretch"}
+  }
+}

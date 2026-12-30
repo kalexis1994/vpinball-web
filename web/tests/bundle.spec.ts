@@ -1,7 +1,51 @@
 import { expect, test } from '@playwright/test';
+import { createHash } from 'node:crypto';
+import { createReadStream, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/src/lib/library.ts');
+});
+
+const missingFirmwareTable = process.env.VPW_MISSING_FIRMWARE_TABLE;
+if (missingFirmwareTable) test('a recognized edition without firmware still renders a preview and blocks incomplete export', async ({ page }) => {
+  test.setTimeout(180000);
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(missingFirmwareTable)) hash.update(chunk);
+  await page.goto('/');
+  await page.evaluate(() => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.id = 'fixture';
+    document.body.appendChild(input);
+  });
+  await page.locator('#fixture').setInputFiles(missingFirmwareTable);
+  const result = await page.evaluate(async () => {
+    const { addTable } = await import('/src/lib/library.ts');
+    const { selectBundle } = await import('/src/lib/bundle/selection.ts');
+    const file = document.querySelector<HTMLInputElement>('#fixture')!.files![0];
+    const entry = await addTable(file);
+    const { review } = await selectBundle(entry.id);
+    const { default: Preview } = await import('/src/lib/preview.worker.ts?worker');
+    const worker = new Preview();
+    const bytes = await new Promise<ArrayBuffer>((resolve, reject) => {
+      worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data.bytes);
+      worker.onerror = event => reject(new Error(event.message));
+      worker.postMessage(entry.id);
+    });
+    worker.terminate();
+    const bitmap = await createImageBitmap(new Blob([bytes]));
+    return {
+      edition: entry.reviewedEdition, problem: review.problem,
+      width: bitmap.width, height: bitmap.height, picture: Array.from(new Uint8Array(bytes)),
+    };
+  });
+  expect(result.edition).toBe(hash.digest('hex'));
+  expect(result.problem).toContain('Missing firmware');
+  expect([result.width, result.height]).toEqual([960, 540]);
+  if (process.env.VPW_CABINET_SHOTS) {
+    writeFileSync(join(process.env.VPW_CABINET_SHOTS, 'missing-firmware.jpg'), Buffer.from(result.picture));
+  }
 });
 
 test('bundle identity separates editions and embedded firmware stays private', async ({ page }) => {

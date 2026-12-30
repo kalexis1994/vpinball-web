@@ -15,6 +15,11 @@ pub struct TableInfo {
 
 #[wasm_bindgen]
 impl TableInfo {
+    #[wasm_bindgen(getter, js_name = reviewedEdition)]
+    pub fn reviewed_edition(&self) -> Option<String> {
+        self.inner.reviewed_edition.clone()
+    }
+
     #[wasm_bindgen(getter)]
     pub fn machine(&self) -> Option<String> {
         serde_json::to_string(&self.launcher.as_ref()?.machine).ok()
@@ -151,8 +156,29 @@ pub fn render_preview(bytes: &[u8]) -> Result<Vec<u8>, JsError> {
     if let Some(photo) = vpw_table::launcher::read(bytes).and_then(|card| card.photo) {
         return Ok(photo);
     }
-    let table = vpw_table::parse_for_play(bytes)?;
-    let scene = vpw_table::extract(&table);
+    let (table, mut scene, _) = vpw_table::ParsedTable::from_bytes(bytes)?.into_player_scene();
     drop(table);
+    if let Some(xml) = vpw_table::embedded_backglass(bytes)? {
+        vpw_render::direct_b2s::Backglass::bind(&mut scene, Some(&xml), false);
+    }
     Ok(vpw_render::preview::render(&scene)?)
+}
+
+/// Only the checked-in digest catalog can request an edition's local artwork.
+#[wasm_bindgen(js_name = cabinetDonor)]
+pub fn cabinet_donor(hash: &str) -> Option<String> {
+    vpw_table::launcher::catalog::donor(hash).map(str::to_owned)
+}
+
+#[wasm_bindgen(js_name = cabinetFiles)]
+pub fn cabinet_files(hash: &str, donor: &[u8]) -> Result<js_sys::Array, JsError> {
+    let files = vpw_table::launcher::catalog::export(hash, (!donor.is_empty()).then_some(donor))?;
+    let output = js_sys::Array::new();
+    for (name, data) in files {
+        let item = js_sys::Array::new();
+        item.push(&JsValue::from_str(&name));
+        item.push(&js_sys::Uint8Array::from(data.as_slice()));
+        output.push(&item);
+    }
+    Ok(output)
 }

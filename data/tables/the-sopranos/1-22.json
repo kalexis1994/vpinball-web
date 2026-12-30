@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "sha256": "38fab5d31c47529f6d230c1be1749d1609b5d5b05d61692726209a0e3f8d5eb1",
+  "size": 165785600,
+  "machine": {
+    "name": "The Sopranos",
+    "manufacturer": "Stern",
+    "year": 2005
+  },
+  "edition": {
+    "label": "1.22",
+    "author": "JPSalas, freneticamnesic, 32assassin, TastyWasps"
+  },
+  "firmware": "sopranos",
+  "artwork": "automatic",
+  "references": {},
+  "notes": [],
+  "panels": {}
+}

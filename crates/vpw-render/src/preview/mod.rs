@@ -60,7 +60,12 @@ pub fn render_with_art(
         length,
         batches.values().flatten().copied(),
     );
-    let mut corner = cabinet::photograph(fit.length(), backglass.or(glass.as_ref()), side);
+    let mut corner = cabinet::photograph(
+        fit.length(),
+        backglass.or(glass.as_ref()),
+        side,
+        &scene.cabinet_panels,
+    );
     let mut overhead = View::overhead(length);
     // Hold at most one decoded playfield texture, even for large VR packages.
     for (name, meshes) in batches {

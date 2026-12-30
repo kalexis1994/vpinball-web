@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "sha256": "f6bbeee2a30a416b243689ad1fa97c5d8d32cdbb644800cf76a6128dac6000ed",
+  "size": 71106560,
+  "machine": {
+    "name": "Theatre of Magic",
+    "manufacturer": "Bally",
+    "year": 1995,
+    "players": 4,
+    "designers": [
+      "John Popadiuk"
+    ]
+  },
+  "edition": {
+    "label": "NZ-TT v1.1",
+    "author": "",
+    "version": "",
+    "release": ""
+  },
+  "firmware": "tom_13",
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "Tc_1PRrM",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=2845"
+  },
+  "notes": [],
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"PF"},"crop":[0.03,0.16,0.94,0.39],"fit":"stretch"}
+  }
+}

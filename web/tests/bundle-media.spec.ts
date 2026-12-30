@@ -3,6 +3,7 @@ import { resolve, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
 import { observePlayer, playOffline } from './offline-media-game';
+import { cancelledPreview } from './cabinet-captures';
 
 const env = process.env;
 const root = resolve('../target/media-check');
@@ -83,6 +84,7 @@ if (env.VPW_TEST_PREVIEW && env.VPW_MEDIA_TEST) for (const fixture of fixtures) 
       await add(restored, [path], 0);
       await restored.waitForLoadState('networkidle');
       restored.on('requestfailed', r => {
+        if (cancelledPreview(r)) return;
         // Replacing a video cancels outstanding byte ranges of its local Blob.
         const reason = r.failure()?.errorText;
         if (r.url().startsWith('blob:') && reason === 'net::ERR_ABORTED') return;

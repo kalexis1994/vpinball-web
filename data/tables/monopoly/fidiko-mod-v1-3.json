@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "sha256": "f4f6ba07a66d51e55022169fbbe643389259bd078442cad04bbe3ccc3e8af852",
+  "size": 99270656,
+  "machine": {
+    "name": "Monopoly",
+    "manufacturer": "Stern",
+    "year": 2001,
+    "players": 4,
+    "designers": [
+      "Pat Lawlor"
+    ]
+  },
+  "edition": {
+    "label": "Fidiko Mod v1.3",
+    "author": "32assassin",
+    "version": "0.9",
+    "release": null
+  },
+  "firmware": "monopoly",
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "OMbYnBpl",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=4505"
+  },
+  "notes": [],
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"_monopoly"},"crop":[0,0,0.43,0.52],"fit":"stretch"}
+  }
+}

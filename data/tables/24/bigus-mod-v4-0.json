@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "sha256": "83565e7cac3b40ebf97b424a535c27f262d4c90818e4f93acb57212ecccad5c7",
+  "size": 70721536,
+  "machine": {
+    "name": "24",
+    "manufacturer": "Stern",
+    "year": 2009,
+    "players": 4,
+    "designers": [
+      "Steve Ritchie"
+    ]
+  },
+  "edition": {
+    "label": "Bigus Mod v4.0",
+    "author": "Freneticamnesic",
+    "version": "2.0.1",
+    "release": null
+  },
+  "firmware": "twenty4_150",
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "P15WeTaO",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=5419"
+  },
+  "notes": [],
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"_24"},"crop":[0,0,0.43,0.49],"fit":"stretch"}
+  }
+}

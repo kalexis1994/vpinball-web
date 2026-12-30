@@ -1,8 +1,10 @@
 //! Build opaque body and head ranges at upload time. Keep them out of VPX object
 //! indices, physics, probes, light baking and the camera's fitting bounds.
+use super::panels;
 use super::{BLACK, EDGE, FRAME, STEEL, Trim, body};
 use crate::scene::{Batch, GpuVertex};
 use vpw_math::Vec3;
+use vpw_table::launcher::artwork::{Panels, Surface};
 #[cfg(test)]
 mod tests;
 use vpw_table::{
@@ -125,6 +127,7 @@ pub(crate) struct GameCabinet {
     vertices: Vec<GpuVertex>,
     indices: Vec<u32>,
     colors: Vec<[u8; 3]>,
+    printed: bool,
     room_has_body: bool,
 }
 
@@ -140,15 +143,16 @@ impl GameCabinet {
             .iter()
             .any(|m| m.visible && m.kind == MeshKind::Backbox)
             .then(|| Backbox::for_scene(scene));
-        Some(Self::build(fit, head, scene.cabinet_side.as_ref()))
+        Some(Self::build(fit, head, Some(&scene.cabinet_panels)))
     }
 
-    fn build(fit: Fit, head: Option<Backbox>, art: Option<&image::RgbaImage>) -> Self {
+    fn build(fit: Fit, head: Option<Backbox>, art: Option<&Panels>) -> Self {
         let mut cabinet = Self {
             head_indices: 0,
             vertices: Vec::new(),
             indices: Vec::new(),
             colors: Vec::new(),
+            printed: art.is_some_and(|p| !p.is_empty()),
             room_has_body: fit.room_has_body,
         };
         // The score and backglass stay live on their own geometry. Extend
@@ -170,17 +174,29 @@ impl GameCabinet {
                     }
                 }
             }
-            cabinet.backbox(head, fit.origin, fit.width);
+            if art.is_some_and(|p| p.contains_key(&Surface::SpeakerPanel)) && rise > 0.06 {
+                cabinet.print(
+                    Surface::SpeakerPanel,
+                    panels::face(-0.001, 0.53, rise - 0.022, 0.01),
+                    Vec3::Y,
+                );
+            }
+            cabinet.backbox(head, fit.origin, fit.width, art);
             cabinet.head_indices = cabinet.indices.len() as u32;
         }
         body(fit.length, fit.trim, |min, max, color| {
             cabinet.block(min, max, color)
         });
         cabinet.controls(fit.length + 0.05);
-        if let Some(print) = art {
-            cabinet.side_print(fit.length, print);
-        } else {
-            cabinet.stripes(fit.length);
+        for (surface, sign) in [(Surface::CabinetLeft, -1.), (Surface::CabinetRight, 1.)] {
+            if art.is_some_and(|p| p.contains_key(&surface)) {
+                cabinet.print(surface, panels::body_side(fit.length, sign), Vec3::X * sign);
+            } else {
+                cabinet.stripes(fit.length, sign);
+            }
+        }
+        if art.is_some_and(|p| p.contains_key(&Surface::CabinetFront)) {
+            cabinet.print(Surface::CabinetFront, panels::front(fit.length), Vec3::Y);
         }
         for vertex in &mut cabinet.vertices {
             vertex.pos = (fit.origin + Vec3::from_array(vertex.pos) * fit.width).to_array();
@@ -188,58 +204,42 @@ impl GameCabinet {
         cabinet
     }
 
-    fn side_print(&mut self, length: f32, art: &image::RgbaImage) {
-        // The palette occupies the first row, above the print.
-        let w = art.width().max(256) as f32;
-        let h = art.height() as f32 + 1.;
-        for vertex in &mut self.vertices {
-            vertex.uv = [vertex.uv[0] * 256. / w, 0.5 / h];
+    fn print(&mut self, surface: Surface, points: [Vec3; 4], normal: Vec3) {
+        let start = self.vertices.len() as u32;
+        for (point, uv) in points.into_iter().zip(panels::uv(surface)) {
+            self.vertices.push(GpuVertex {
+                pos: point.to_array(),
+                normal: normal.to_array(),
+                uv,
+            });
         }
-        for side in [-1., 1.] {
-            let x = side * 0.551;
-            let start = self.vertices.len() as u32;
-            for (y, z, u, v) in [
-                (length, -0.05, 0., 0.),
-                (-0.085, -0.05, 1., 0.),
-                (-0.085, -0.58, 1., 1.),
-                (length, -0.58, 0., 1.),
-            ] {
-                self.vertices.push(GpuVertex {
-                    pos: [x, y, z],
-                    normal: [side, 0., 0.],
-                    uv: [u, (1.5 + v * (h - 2.)) / h],
-                });
-            }
-            self.indices.extend([0, 1, 2, 0, 2, 3].map(|i| start + i));
-        }
+        self.indices.extend([0, 1, 2, 0, 2, 3].map(|i| start + i));
     }
 
-    fn stripes(&mut self, length: f32) {
+    fn stripes(&mut self, length: f32, side: f32) {
         for (i, color) in [[236, 57, 100], [244, 154, 64], [48, 197, 197]]
             .into_iter()
             .enumerate()
         {
             let z = -0.13 - i as f32 * 0.074;
-            for side in [-1., 1.] {
-                let x = side * 0.551;
-                self.face(
-                    [
-                        [x, -0.08, z],
-                        [x, length, z - 0.22],
-                        [x, length, z - 0.275],
-                        [x, -0.08, z - 0.055],
-                    ]
-                    .map(Vec3::from_array),
-                    Vec3::X * side,
-                    color,
-                );
-            }
+            let x = side * 0.551;
+            self.face(
+                [
+                    [x, -0.08, z],
+                    [x, length, z - 0.22],
+                    [x, length, z - 0.275],
+                    [x, -0.08, z - 0.055],
+                ]
+                .map(Vec3::from_array),
+                Vec3::X * side,
+                color,
+            );
         }
     }
 
     // Follow the actual lean and aspect of the glass. The face itself
     // belongs to the table and remains available for live score updates.
-    fn backbox(&mut self, head: Backbox, origin: Vec3, width: f32) {
+    fn backbox(&mut self, head: Backbox, origin: Vec3, width: f32, art: Option<&Panels>) {
         let base = self.vertices.len();
         let (w, h) = (head.width / (2. * width), head.height / (2. * width));
         self.block(
@@ -256,6 +256,15 @@ impl GameCabinet {
             );
             let z = side * (h + 0.011);
             self.block([-w, -0.006, z - 0.011], [w, 0.005, z + 0.011], EDGE);
+        }
+        for (surface, sign) in [(Surface::BackboxLeft, -1.), (Surface::BackboxRight, 1.)] {
+            if art.is_some_and(|p| p.contains_key(&surface)) {
+                self.print(
+                    surface,
+                    panels::side(sign * (w + 0.022), -0.007, -0.176, h, -h),
+                    Vec3::X * sign,
+                );
+            }
         }
         let rotation = vpw_math::Mat4::from_rotation_x(head.lean);
         for vertex in &mut self.vertices[base..] {
@@ -339,22 +348,25 @@ impl GameCabinet {
                 self.colors.push(color);
                 self.colors.len() - 1
             });
-        [(index as f32 + 0.5) / 256., 0.5]
+        if self.printed {
+            [(index as f32 + 0.5) / 1024., 0.5 / 1024.]
+        } else {
+            [(index as f32 + 0.5) / 256., 0.5]
+        }
     }
 
-    pub fn palette(&self, art: Option<&image::RgbaImage>) -> Image {
-        let width = art.map_or(256, |art| art.width().max(256));
-        let height = art.map_or(1, |art| art.height() + 1);
-        let mut rgba = vec![255; width as usize * 4];
-        for (pixel, color) in rgba.as_chunks_mut::<4>().0.iter_mut().zip(&self.colors) {
-            pixel[..3].copy_from_slice(color);
+    pub fn palette(&self, art: &Panels) -> Image {
+        let (width, height) = if self.printed { (1024, 1024) } else { (256, 1) };
+        let mut rgba = image::RgbaImage::from_pixel(width, height, image::Rgba([30, 35, 54, 255]));
+        for (pixel, color) in rgba.pixels_mut().zip(&self.colors) {
+            pixel.0[..3].copy_from_slice(color);
         }
-        if let Some(art) = art {
-            for row in art.rows() {
-                rgba.extend(row.flat_map(|p| p.0));
-                rgba.resize(rgba.len() + (width - art.width()) as usize * 4, 255);
+        for (&surface, print) in art {
+            if let Some((x, y)) = panels::origin(surface) {
+                image::imageops::overlay(&mut rgba, print, x.into(), y.into());
             }
         }
+        let rgba = rgba.into_raw();
         Image {
             name: "__vpw_cabinet_palette".into(),
             width,

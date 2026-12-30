@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "sha256": "91aa55a7a104d7435ff5df02aca94c45b6fe63cadadbd4da62453953d1aab635",
+  "size": 427327488,
+  "machine": {
+    "name": "Medieval Madness",
+    "manufacturer": "Williams",
+    "year": 1997,
+    "players": 4,
+    "designers": [
+      "Brian Eddy"
+    ]
+  },
+  "edition": {
+    "label": "VPW v1.0.1",
+    "author": "VPW",
+    "version": "1.1",
+    "release": null
+  },
+  "firmware": "mm_109b",
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "-5yMpqSy",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=4032"
+  },
+  "notes": [],
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"MM_BG_Gi3"},"fit":"stretch"},
+    "cabinetRight": {"source":{"kind":"vpx","name":"VRCab_Cabinet"},"crop":[0.03,0.18,0.22,0.8],"clockwise":270,"fit":"stretch"},
+    "cabinetLeft": {"source":{"kind":"vpx","name":"VRCab_Cabinet"},"crop":[0.75,0.18,0.22,0.8],"clockwise":90,"fit":"stretch"},
+    "cabinetFront": {"source":{"kind":"vpx","name":"VRCab_Cabinet"},"crop":[0.29,0.01,0.4,0.3],"fit":"stretch"},
+    "backboxLeft": {"source":{"kind":"vpx","name":"VRCab_Backbox"},"crop":[0.02,0.02,0.26,0.41],"fit":"stretch"},
+    "backboxRight": {"source":{"kind":"vpx","name":"VRCab_Backbox"},"crop":[0.72,0.02,0.26,0.41],"fit":"stretch"},
+    "speakerPanel": {"source":{"kind":"vpx","name":"VRCab_Backbox"},"crop":[0.4,0.02,0.22,0.41],"clockwise":270,"fit":"stretch"}
+  }
+}

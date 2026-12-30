@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "sha256": "06ba180c3333f57b349493c2d5100c76900239e681cba67c28bbf83ea2bfc842",
+  "size": 77230080,
+  "machine": {
+    "name": "Whoa Nellie! Big Juicy Melons",
+    "manufacturer": "Stern",
+    "year": 2015
+  },
+  "edition": {
+    "label": "2.1.4",
+    "author": "HauntFreaks. AllKnowing"
+  },
+  "firmware": null,
+  "artwork": "automatic",
+  "references": {},
+  "notes": [
+    "Original script-only edition before the SPIKE patch."
+  ],
+  "panels": {}
+}

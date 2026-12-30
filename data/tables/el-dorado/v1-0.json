@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "sha256": "ba595e314c64776c119f9fd5414bd21bb10b92b9da1ebd6ff4d3f2f12e97c77b",
+  "size": 41082880,
+  "machine": {
+    "name": "El Dorado",
+    "manufacturer": "Gottlieb",
+    "year": 1975,
+    "players": 1,
+    "designers": [
+      "Ed Krynski"
+    ]
+  },
+  "edition": {
+    "label": "v1.0",
+    "author": null,
+    "version": "1.0",
+    "release": null
+  },
+  "firmware": null,
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "tnAcpB2_",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=766"
+  },
+  "notes": [
+    "Bind the matching DirectB2S before composing the preview."
+  ],
+  "panels": {
+    "backglass": {"source":{"kind":"directb2s"},"fit":"stretch"}
+  }
+}

@@ -1,9 +1,11 @@
 //! Standard display cabinet. Physical dimensions are expressed in playfield
 //! widths. Room models and table camera presets never participate in the fit.
 use super::raster::View;
+use crate::cabinet::panels;
 use image::RgbaImage;
 use vpw_math::Vec3;
 use vpw_table::backbox::corners_of;
+use vpw_table::launcher::artwork::{Panels, Surface};
 
 use crate::cabinet::{BLACK, EDGE, FRAME, STEEL, Trim, body};
 
@@ -11,6 +13,7 @@ pub(super) fn photograph(
     length: f32,
     art: Option<&RgbaImage>,
     side_art: Option<&RgbaImage>,
+    prints: &Panels,
 ) -> View {
     let extent = corners_of(
         Vec3::new(-0.65, -0.28, -1.62),
@@ -35,18 +38,13 @@ pub(super) fn photograph(
         [255, 46, 88],
     );
     // Matching printed side art, set into an enamel surround.
-    if let Some(art) = side_art {
-        cabinet.0.quad(
-            [
-                [0.551, length, -0.05],
-                [0.551, -0.085, -0.05],
-                [0.551, -0.085, -0.58],
-                [0.551, length, -0.58],
-            ]
-            .map(Vec3::from_array),
-            [208, 209, 226],
-            Some(art),
-        );
+    if let Some(front) = prints.get(&Surface::CabinetFront) {
+        cabinet.0.quad(panels::front(length), [255; 3], Some(front));
+    }
+    if let Some(art) = side_art.or_else(|| prints.get(&Surface::CabinetRight)) {
+        cabinet
+            .0
+            .quad(panels::body_side(length, 1.), [208, 209, 226], Some(art));
     } else {
         for (index, color) in [[236, 57, 100], [244, 154, 64], [48, 197, 197]]
             .into_iter()
@@ -70,6 +68,13 @@ pub(super) fn photograph(
     cabinet.block([-0.64, -0.27, 1.34], [0.64, 0.005, 1.36], EDGE);
     cabinet.block([-0.64, 0.004, 1.345], [0.64, 0.011, 1.36], STEEL);
     cabinet.block([-0.62, 0., 0.04], [0.62, 0.009, 1.32], BLACK);
+    if let Some(side) = prints.get(&Surface::BackboxRight) {
+        cabinet.0.quad(
+            panels::side(0.641, -0.008, -0.263, 1.33, 0.01),
+            [208, 209, 226],
+            Some(side),
+        );
+    }
     if let Some(art) = art {
         let aspect = art.width() as f32 / art.height() as f32;
         let w = 1.20_f32.min(aspect * 0.96);
@@ -82,6 +87,13 @@ pub(super) fn photograph(
         );
     }
     cabinet.block([-0.59, 0.012, 0.081], [0.59, 0.016, 0.31], FRAME);
+    if let Some(panel) = prints.get(&Surface::SpeakerPanel) {
+        cabinet.0.quad(
+            panels::face(0.0165, 0.59, 0.31, 0.081),
+            [255; 3],
+            Some(panel),
+        );
+    }
     cabinet.block([-0.32, 0.017, 0.112], [0.32, 0.019, 0.28], [42, 16, 26]);
     for x in [-0.47, 0.47] {
         for i in 0..6 {

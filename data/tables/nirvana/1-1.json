@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "sha256": "cfa883bf827e36b9c50f171885b5e61cd4b1f85ab90bcfc37de4604fd91da808",
+  "size": 78979072,
+  "machine": {
+    "name": "Nirvana"
+  },
+  "edition": {
+    "label": "1.1",
+    "author": null
+  },
+  "firmware": null,
+  "artwork": "automatic",
+  "references": {},
+  "notes": [
+    "The VPX title is Visual Pinball Demo Table. Keep the PuP layout and separate music directory."
+  ],
+  "panels": {}
+}

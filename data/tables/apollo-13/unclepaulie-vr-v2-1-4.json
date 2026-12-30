@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "sha256": "c1b4a2343a4b1c0c92980c5b75b86bc25ef8191358d67de0ae4e6f2ff0814138",
+  "size": 140562432,
+  "machine": {
+    "name": "Apollo 13",
+    "manufacturer": "Sega",
+    "year": 1995,
+    "players": 6,
+    "designers": [
+      "Joe Balcer"
+    ]
+  },
+  "edition": {
+    "label": "UnclePaulie VR v2.1.4",
+    "author": "UnclePaulie",
+    "version": "2.1",
+    "release": "2-2023"
+  },
+  "firmware": "apollo13",
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "dhgyex0l",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=3592"
+  },
+  "notes": [],
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"BackglassImage"},"fit":"stretch"},
+    "cabinetRight": {"source":{"kind":"vpx","name":"Cab"},"crop":[0.05,0.19,0.2,0.79],"clockwise":270,"fit":"stretch"},
+    "cabinetLeft": {"source":{"kind":"vpx","name":"Cab"},"crop":[0.75,0.18,0.22,0.8],"clockwise":90,"fit":"stretch"},
+    "cabinetFront": {"source":{"kind":"vpx","name":"Cab"},"crop":[0.29,0.01,0.4,0.3],"fit":"stretch"},
+    "backboxLeft": {"source":{"kind":"vpx","name":"Backbox"},"crop":[0.02,0.02,0.26,0.41],"fit":"stretch"},
+    "backboxRight": {"source":{"kind":"vpx","name":"Backbox"},"crop":[0.72,0.02,0.26,0.41],"fit":"stretch"},
+    "speakerPanel": {"source":{"kind":"vpx","name":"Backbox"},"crop":[0.4,0.02,0.22,0.41],"clockwise":270,"fit":"stretch"}
+  }
+}

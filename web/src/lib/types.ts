@@ -16,6 +16,7 @@ export interface TableEntry {
   /** Validated VPB index digest. Different editions can have identical names and sizes. */
   bundleId?: string;
   mediaKey?: string;
+  reviewedEdition?: string | null;
   id: string;
   fileName: string;
   fileSize: number;

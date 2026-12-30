@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "sha256": "2c1ca82aa0e21baddc66b9ee14ca228e6fb7c32e5f318d69c058de3518253027",
+  "size": 255221760,
+  "machine": {
+    "name": "PIN-BOT",
+    "manufacturer": "Williams",
+    "year": 1986,
+    "players": 4,
+    "designers": [
+      "Barry Oursler",
+      "Python Anghelo"
+    ]
+  },
+  "edition": {
+    "label": "bord VR v2.1.1",
+    "author": "bord",
+    "version": "1.1.1",
+    "release": "March 2019"
+  },
+  "firmware": "pb_l5",
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "u3bADyBV",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=1796"
+  },
+  "notes": [
+    "Bind the matching DirectB2S before composing the preview."
+  ],
+  "panels": {
+    "backglass": {"source":{"kind":"directb2s"},"fit":"stretch"},
+    "cabinetRight": {"source":{"kind":"vpx","name":"CabWrap3"},"crop":[0.05,0.51,0.63,0.28],"fit":"stretch"},
+    "cabinetLeft": {"source":{"kind":"vpx","name":"CabWrap3"},"crop":[0.05,0.16,0.59,0.24],"clockwise":180,"fit":"stretch"},
+    "backboxLeft": {"source":{"kind":"vpx","name":"Pinbot Backbox7"},"crop":[0.18,0.05,0.33,0.8],"fit":"stretch"},
+    "backboxRight": {"source":{"kind":"vpx","name":"Pinbot Backbox7"},"crop":[0.61,0.05,0.33,0.8],"fit":"stretch"}
+  }
+}

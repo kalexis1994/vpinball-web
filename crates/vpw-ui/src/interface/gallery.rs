@@ -242,15 +242,17 @@ fn cover_style(name: &str) -> (Ink, Finish) {
 
 fn cover_text(table: &Table) -> (String, String) {
     if let Some(machine) = &table.machine {
-        return (
-            machine.name.to_uppercase(),
-            format!(
-                "{} {}  /  {}P",
-                machine.manufacturer.to_uppercase(),
-                machine.year,
-                machine.players
-            ),
-        );
+        let mut detail = machine.origin().to_uppercase();
+        if machine.players > 0 {
+            if !detail.is_empty() {
+                detail.push_str("  /  ");
+            }
+            detail.push_str(&format!("{}P", machine.players));
+        }
+        if detail.is_empty() {
+            detail = table.version.clone().unwrap_or_default();
+        }
+        return (machine.name.to_uppercase(), detail);
     }
     let title = table.title();
     let (name, edition) = title.split_once(" (").unwrap_or((title, ""));

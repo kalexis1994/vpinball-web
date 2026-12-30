@@ -60,6 +60,7 @@ pub struct TableSummary {
     pub script_len: usize,
     /// The script's media project can exist even on a ROM-free table.
     pub media_key: Option<String>,
+    pub reviewed_edition: Option<String>,
 }
 
 #[derive(Debug)]
@@ -98,6 +99,7 @@ pub fn summarize(bytes: &[u8]) -> Result<TableSummary, ReadError> {
         sound_count: vpx.sounds.len(),
         script_len: script.len(),
         media_key: rom::media_key(script),
+        reviewed_edition: launcher::catalog::reviewed_digest(&input.bytes),
     })
 }
 

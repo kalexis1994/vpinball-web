@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "sha256": "277fff2d00c349ef1c15b4ff4a97df05d38b7b0bc892949ea180305cd8ccc753",
+  "size": 77283328,
+  "machine": {
+    "name": "Whoa Nellie! Big Juicy Melons",
+    "manufacturer": "Stern",
+    "year": 2015
+  },
+  "edition": {
+    "label": "2.1.4 SPIKE",
+    "author": "HauntFreaks. AllKnowing"
+  },
+  "firmware": "wnbjm_155",
+  "artwork": "automatic",
+  "references": {},
+  "notes": [
+    "Keep the DirectB2S mechanical score windows live."
+  ],
+  "panels": {}
+}

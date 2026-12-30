@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "sha256": "ff8f897bb2dfd04695dd94833740296859ac4af55852ccce1e35eb57be1f9446",
+  "size": 82911232,
+  "machine": {
+    "name": "Ghostbusters LE",
+    "manufacturer": "Stern",
+    "year": 2016
+  },
+  "edition": {
+    "label": "CakeLancelot 1.3",
+    "author": "ninuzzu, tom tower, djrobx, CakeLancelot"
+  },
+  "firmware": "gbust_117h",
+  "artwork": "automatic",
+  "references": {},
+  "notes": [
+    "SPIKE 1 LE firmware."
+  ],
+  "panels": {}
+}

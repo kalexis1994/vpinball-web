@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "sha256": "a4d8d91f0f778bcfbfb75078d11c2f736d96ed930451e7fdb8db5bbc7ac707a1",
+  "size": 265060352,
+  "machine": {
+    "name": "Ghostbusters LE",
+    "manufacturer": "Stern",
+    "year": 2016
+  },
+  "edition": {
+    "label": "VPW 1.0",
+    "author": "VPW"
+  },
+  "firmware": "gbust_117h",
+  "artwork": "automatic",
+  "references": {},
+  "notes": [
+    "SPIKE 1 LE firmware."
+  ],
+  "panels": {}
+}

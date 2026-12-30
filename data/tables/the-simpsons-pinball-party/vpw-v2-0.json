@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "sha256": "bf646ead3726060267f855ac94401d5ea89e5bddcd49b829706a0c675f0374eb",
+  "size": 119140352,
+  "machine": {
+    "name": "The Simpsons Pinball Party",
+    "manufacturer": "Stern",
+    "year": 2003,
+    "players": 4,
+    "designers": [
+      "Keith P. Johnson",
+      "Joe Balcer"
+    ]
+  },
+  "edition": {
+    "label": "VPW v2.0",
+    "author": "Coindropper, 32assassin, VPW",
+    "version": "1.0.0",
+    "release": "5/30/2022"
+  },
+  "firmware": "simpprty",
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "qfbl4Ee0",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=4674"
+  },
+  "notes": [],
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"NewSimpBGLight"},"fit":"stretch"},
+    "cabinetRight": {"source":{"kind":"vpx","name":"NewBeauts6"},"crop":[0.04,0.19,0.22,0.78],"clockwise":270,"fit":"stretch"},
+    "cabinetLeft": {"source":{"kind":"vpx","name":"NewBeauts6"},"crop":[0.75,0.18,0.22,0.8],"clockwise":90,"fit":"stretch"},
+    "cabinetFront": {"source":{"kind":"vpx","name":"NewBeauts6"},"crop":[0.29,0.01,0.4,0.3],"fit":"stretch"}
+  }
+}

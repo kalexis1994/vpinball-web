@@ -542,8 +542,8 @@ impl Default for AuthoredView {
 /// Everything drawable in a table.
 #[derive(Debug, Clone)]
 pub struct Scene {
-    /// Optional, pre-cropped side print from the packaged VPX.
-    pub cabinet_side: Option<image::RgbaImage>,
+    /// Exterior prints shared by the launcher and the live cabinet.
+    pub cabinet_panels: crate::launcher::artwork::Panels,
     pub effects: TableEffects,
     /// Explicit gate leaf depths, indexed in VPX game item order.
     pub gate_depths: std::collections::BTreeMap<usize, f32>,
@@ -1024,11 +1024,11 @@ pub(crate) fn extract_with_gate_depths(
     };
     // The glass the head wears, if the table has one, and the head shaped
     // to it. See [`crate::backglass::find`].
+    let mut cabinet_panels = artwork.resolve(&images);
     let mut glass = build_head
         .then(|| {
-            artwork
-                .backglass
-                .and_then(|reference| reference.pixels(&images))
+            cabinet_panels
+                .remove(&crate::launcher::artwork::Surface::Backglass)
                 .map(|picture| {
                     let (w, h) = picture.dimensions();
                     crate::backglass::art_of(picture.into_raw(), w, h)
@@ -1178,10 +1178,7 @@ pub(crate) fn extract_with_gate_depths(
     // [`crate::backdrop`].
     let score_windows = crate::backdrop::score_windows(vpx, &images, &backdrop_image);
     Scene {
-        cabinet_side: artwork
-            .cabinet_side
-            .and_then(|reference| reference.pixels(&images))
-            .map(|pixels| image::imageops::thumbnail(&pixels, 512, 128)),
+        cabinet_panels,
         effects: TableEffects::from_table(vpx),
         gate_depths,
         view: AuthoredView {
@@ -1690,7 +1687,7 @@ fn palette_of(images: &[Image], playfield_image: &str) -> crate::backglass::Pale
     crate::backglass::Palette::fallback()
 }
 
-fn images(source: impl Iterator<Item = vpin::vpx::image::ImageData>) -> Vec<Image> {
+pub(crate) fn images(source: impl Iterator<Item = vpin::vpx::image::ImageData>) -> Vec<Image> {
     source
         .map(|i| Image {
             redrawn: false,

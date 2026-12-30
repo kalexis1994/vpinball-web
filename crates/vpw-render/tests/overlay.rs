@@ -93,7 +93,7 @@ fn scene(window: [f32; 4]) -> Scene {
         gate_depths: Default::default(),
         view: vpw_table::geometry::AuthoredView::default(),
         cabinet: vpw_table::geometry::AuthoredView::default(),
-        cabinet_side: None,
+        cabinet_panels: Default::default(),
         built_head: false,
         meshes: vec![floor],
         physics: TablePhysics {

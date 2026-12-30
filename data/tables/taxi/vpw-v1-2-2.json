@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "sha256": "582060118bd58310957555ba4b0d2d1c479119d3702a8605fd17ad6071e392b8",
+  "size": 176005120,
+  "machine": {
+    "name": "Taxi",
+    "manufacturer": "Williams",
+    "year": 1988,
+    "players": 4,
+    "designers": [
+      "Mark Ritchie"
+    ]
+  },
+  "edition": {
+    "label": "VPW v1.2.2",
+    "author": "VPW, ICPJuggla,Dark,Mfuegemann,Ben Logan.",
+    "version": "1",
+    "release": ""
+  },
+  "firmware": "taxi_l4",
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "7eRiA3gK",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=2505"
+  },
+  "notes": [],
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"Backglassimage"},"fit":"stretch"},
+    "cabinetRight": {"source":{"kind":"vpx","name":"Pincab_Cabinet"},"crop":[0.03,0.18,0.22,0.8],"clockwise":270,"fit":"stretch"},
+    "cabinetLeft": {"source":{"kind":"vpx","name":"Pincab_Cabinet"},"crop":[0.75,0.18,0.22,0.8],"clockwise":90,"fit":"stretch"},
+    "cabinetFront": {"source":{"kind":"vpx","name":"Pincab_Cabinet"},"crop":[0.29,0.01,0.4,0.3],"fit":"stretch"},
+    "backboxLeft": {"source":{"kind":"vpx","name":"Pincab_Backbox"},"crop":[0.02,0.02,0.26,0.41],"fit":"stretch"},
+    "backboxRight": {"source":{"kind":"vpx","name":"Pincab_Backbox"},"crop":[0.72,0.02,0.26,0.41],"fit":"stretch"},
+    "speakerPanel": {"source":{"kind":"vpx","name":"Pincab_Backbox"},"crop":[0.4,0.02,0.22,0.41],"clockwise":270,"fit":"stretch"}
+  }
+}

@@ -573,7 +573,7 @@ impl GpuScene {
                 &clamped,
                 &white,
                 None,
-                Some(&cabinet.palette(scene.cabinet_side.as_ref())),
+                Some(&cabinet.palette(&scene.cabinet_panels)),
                 false,
                 [0.8, 1.],
                 &mut TextureCache::new(),

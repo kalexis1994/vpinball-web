@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "sha256": "92adc17fee2fe18e1f1f1ead1a7e1b2c536993008141b11da52ad3091e4b4102",
+  "size": 136810496,
+  "machine": {
+    "name": "Big Shot",
+    "manufacturer": "Gottlieb",
+    "year": 1974,
+    "players": 2,
+    "designers": [
+      "Ed Krynski"
+    ]
+  },
+  "edition": {
+    "label": "rothbauerw VR v1.3.1",
+    "author": "rothbauerw",
+    "version": "1.0",
+    "release": ""
+  },
+  "firmware": null,
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "ZmKYwF-9",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=271"
+  },
+  "notes": [],
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"backglass"},"fit":"stretch"},
+    "cabinetRight": {"source":{"kind":"vpx","name":"VR_Cabinet"},"crop":[0.05,0.54,0.64,0.23],"fit":"stretch"},
+    "cabinetLeft": {"source":{"kind":"vpx","name":"VR_Cabinet"},"crop":[0.05,0.17,0.58,0.21],"clockwise":180,"fit":"stretch"},
+    "backboxLeft": {"source":{"kind":"vpx","name":"zVR_uvmapcabhead"},"crop":[0.17,0.25,0.22,0.7],"fit":"stretch"},
+    "backboxRight": {"source":{"kind":"vpx","name":"zVR_uvmapcabhead"},"crop":[0.59,0.25,0.22,0.7],"fit":"stretch"}
+  }
+}

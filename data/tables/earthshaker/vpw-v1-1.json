@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "sha256": "dcd7605e0d11dffa19968fb5858189c793902799a50bb13d86c5343272b0eb63",
+  "size": 447418368,
+  "machine": {
+    "name": "Earthshaker",
+    "manufacturer": "Williams",
+    "year": 1989,
+    "players": 4,
+    "designers": [
+      "Pat Lawlor"
+    ]
+  },
+  "edition": {
+    "label": "VPW v1.1",
+    "author": "VPW",
+    "version": "1.1",
+    "release": null
+  },
+  "firmware": "esha_la3",
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "HB-50MQb",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=753"
+  },
+  "notes": [],
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"backglassimage"},"fit":"stretch"},
+    "cabinetRight": {"source":{"kind":"vpx","name":"Pincab_Cabinet"},"crop":[0.03,0.18,0.22,0.8],"clockwise":270,"fit":"stretch"},
+    "cabinetLeft": {"source":{"kind":"vpx","name":"Pincab_Cabinet"},"crop":[0.75,0.18,0.22,0.8],"clockwise":90,"fit":"stretch"},
+    "cabinetFront": {"source":{"kind":"vpx","name":"Pincab_Cabinet"},"crop":[0.29,0.01,0.4,0.3],"fit":"stretch"},
+    "backboxLeft": {"source":{"kind":"vpx","name":"Pincab_Backbox_DMD_Mod"},"crop":[0.02,0.02,0.26,0.41],"fit":"stretch"},
+    "backboxRight": {"source":{"kind":"vpx","name":"Pincab_Backbox_DMD_Mod"},"crop":[0.72,0.02,0.26,0.41],"fit":"stretch"},
+    "speakerPanel": {"source":{"kind":"vpx","name":"Pincab_Backbox_DMD_Mod"},"crop":[0.4,0.02,0.22,0.41],"clockwise":270,"fit":"stretch"}
+  }
+}

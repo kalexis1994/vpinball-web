@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "sha256": "8b73f22805eea00589a39291b0361a904d3b8da84be30bd6b16c1812bb6c0997",
+  "size": 34430976,
+  "machine": {
+    "name": "One Punch Man"
+  },
+  "edition": {
+    "label": "4.3.0",
+    "author": "jpsalas, scottyvik, STAT, arngrim, thalamus"
+  },
+  "firmware": null,
+  "artwork": "automatic",
+  "references": {},
+  "notes": [
+    "The script uses the Diablo UltraDMD project. Retain the original WMV files."
+  ],
+  "panels": {}
+}

@@ -48,6 +48,7 @@ self.onmessage = async (event: MessageEvent<ParseRequest>) => {
         soundCount: info.soundCount,
         scriptLen: info.scriptLen,
         mediaKey: info.mediaKey,
+        reviewedEdition: info.reviewedEdition ?? null,
         rom: {
           status: info.romStatus as ParsedTable['meta']['rom']['status'],
           name: info.romName ?? null,

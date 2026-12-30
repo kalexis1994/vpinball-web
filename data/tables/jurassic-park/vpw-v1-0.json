@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "sha256": "fe872e99960bcb83d4c4a7a231c602d6a5bfe42ff79582fe3ca4bdb12bec5e17",
+  "size": 413335552,
+  "machine": {
+    "name": "Jurassic Park",
+    "manufacturer": "Data East",
+    "year": 1993,
+    "players": 4,
+    "designers": [
+      "John Borg"
+    ]
+  },
+  "edition": {
+    "label": "VPW v1.0",
+    "author": "VPW",
+    "version": "1.0",
+    "release": null
+  },
+  "firmware": "jupk_600",
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "i47o-Nvr",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=1343"
+  },
+  "notes": [],
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"BackglassImage"},"fit":"stretch"},
+    "cabinetRight": {"source":{"kind":"vpx","name":"Pincab_Cabinet"},"crop":[0.03,0.18,0.22,0.8],"clockwise":270,"fit":"stretch"},
+    "cabinetLeft": {"source":{"kind":"vpx","name":"Pincab_Cabinet"},"crop":[0.75,0.18,0.22,0.8],"clockwise":90,"fit":"stretch"},
+    "cabinetFront": {"source":{"kind":"vpx","name":"Pincab_Cabinet"},"crop":[0.29,0.01,0.4,0.3],"fit":"stretch"},
+    "backboxLeft": {"source":{"kind":"vpx","name":"Pincab_Backbox"},"crop":[0.02,0.02,0.26,0.41],"fit":"stretch"},
+    "backboxRight": {"source":{"kind":"vpx","name":"Pincab_Backbox"},"crop":[0.72,0.02,0.26,0.41],"fit":"stretch"},
+    "speakerPanel": {"source":{"kind":"vpx","name":"Pincab_Backbox"},"crop":[0.4,0.02,0.22,0.41],"clockwise":270,"fit":"stretch"}
+  }
+}

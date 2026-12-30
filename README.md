@@ -65,6 +65,12 @@ finish before choosing **Done**. Import the resulting `.vpb` on another
 device using the same Content screen. Embedded ROMs stay with their table.
 Scores, settings and generated previews stay local.
 
+The [offline catalog](data/tables/README.md) identifies exact editions by
+the SHA-256 of the original VPX. Check the cabinet entry before saving.
+If a profile requires another edition for artwork, import that edition first.
+The exported [cabinet profile](docs/vpb-format.md#cabinet-profiles) can then
+reproduce the art offline using only the bundle.
+
 To include [external media](docs/vpb-format.md#table-media), import the table
 ZIP with its PuP-Pack and choose a screen layout before adding the table.
 Keep FlexDMD or UltraDMD projects, Music and Scripts beside the VPX inside

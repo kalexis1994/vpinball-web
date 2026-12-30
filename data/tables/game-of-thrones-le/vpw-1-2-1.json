@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "sha256": "fb95ada1b07cc2f299f66c544e9f18bf4c06884b255ef01944d3de14b855ebb2",
+  "size": 398684160,
+  "machine": {
+    "name": "Game of Thrones LE",
+    "manufacturer": "Stern",
+    "year": 2015
+  },
+  "edition": {
+    "label": "VPW 1.2.1",
+    "author": "skillman, VPW"
+  },
+  "firmware": null,
+  "artwork": "automatic",
+  "references": {},
+  "notes": [
+    "The scripted edition uses FlexDMD without a ROM.",
+    "The automatic preview shows a black backglass. Review a static glass texture independently of the live display."
+  ],
+  "panels": {}
+}

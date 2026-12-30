@@ -142,6 +142,8 @@ export async function parseTableFile(file: File): Promise<ParsedTable> {
 }
 
 export function sameEdition(entry: TableEntry, file: File, parsed: ParsedTable | null) {
+  if (entry.reviewedEdition !== undefined && parsed?.meta.reviewedEdition !== undefined
+      && entry.reviewedEdition !== parsed.meta.reviewedEdition) return false;
   return entry.fileName === file.name && entry.fileSize === file.size
     && entry.bundleId === parsed?.meta.bundleId;
 }
@@ -239,7 +241,7 @@ function newId(): string {
     if (music?.size) tx.objectStore(STORE_FILES).put(music, 'music:' + id);
     if (originals) tx.objectStore(STORE_FILES).put(originals, 'originals:' + id);
     if (pack && !entry.bundleId) tx.objectStore(STORE_FILES).put(pack, 'pinup:' + id);
-    tx.objectStore(STORE_THUMBS).delete(legacyPreviewKey(id));
+    removeLegacyPreviews(tx, id);
     if (parsed.preview) {
       const photo = new Blob([parsed.preview as BlobPart], { type: 'image/jpeg' });
       tx.objectStore(STORE_THUMBS).put(photo, previewKey(id));
@@ -260,7 +262,7 @@ export async function removeTable(id: string): Promise<TableEntry[]> {
     tx.objectStore(STORE_FILES).delete('music:' + id);
     tx.objectStore(STORE_FILES).delete('originals:' + id);
     tx.objectStore(STORE_FILES).delete('pinup:' + id);
-    tx.objectStore(STORE_THUMBS).delete(legacyPreviewKey(id));
+    removeLegacyPreviews(tx, id);
     tx.objectStore(STORE_THUMBS).delete(id);
     tx.objectStore(STORE_THUMBS).delete(previewKey(id));
   });
@@ -371,8 +373,11 @@ export async function readBundleRom(id: string, set: string) {
 
 // Derived previews are independent of the original screenshot and can be
 // regenerated from an existing library without another import.
-const legacyPreviewKey = (id: string) => 'launcher-v1:' + id;
-const previewKey = (id: string) => 'launcher-v2:' + id;
+function removeLegacyPreviews(tx: IDBTransaction, id: string) {
+  const thumbs = tx.objectStore(STORE_THUMBS);
+  for (const prefix of ['launcher-v1:', 'launcher-v2:']) thumbs.delete(prefix + id);
+}
+const previewKey = (id: string) => 'launcher-v3:' + id;
 
 export async function cachedPreview(id: string): Promise<ArrayBuffer | null> {
   const blob = await transact([STORE_THUMBS], 'readonly', tx =>
@@ -385,7 +390,7 @@ export async function cachePreview(id: string, bytes: ArrayBuffer): Promise<void
   await transact([STORE_TABLES, STORE_THUMBS], 'readwrite', async tx => {
     if (await promisify(tx.objectStore(STORE_TABLES).getKey(id))) {
       tx.objectStore(STORE_THUMBS).put(blob, previewKey(id));
-      tx.objectStore(STORE_THUMBS).delete(legacyPreviewKey(id));
+      removeLegacyPreviews(tx, id);
     }
   });
 }

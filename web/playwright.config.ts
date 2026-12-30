@@ -1,7 +1,8 @@
 import { defineConfig } from '@playwright/test';
 
 const preview = process.env.VPW_TEST_PREVIEW === '1';
-const origin = 'http://127.0.0.1:4187';
+const port = Number(process.env.VPW_TEST_PORT ?? 4187);
+const origin = `http://127.0.0.1:${port}`;
 const baseURL = preview ? origin + (process.env.VPW_BASE ?? '/') : origin;
 
 export default defineConfig({
@@ -14,7 +15,7 @@ export default defineConfig({
     channel: process.env.VPW_BROWSER_CHANNEL,
   },
   webServer: {
-    command: `npm run ${preview ? 'preview' : 'dev'} -- --host 127.0.0.1 --port 4187 --strictPort`,
+    command: `npm run ${preview ? 'preview' : 'dev'} -- --host 127.0.0.1 --port ${port} --strictPort`,
     url: baseURL,
   },
 });

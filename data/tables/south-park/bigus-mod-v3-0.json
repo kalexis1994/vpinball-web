@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "sha256": "bed7694e5cce089d25dc1e2b269098bc8dda76fb7b1215cb39dbf8ae3af364e6",
+  "size": 94478336,
+  "machine": {
+    "name": "South Park",
+    "manufacturer": "Sega",
+    "year": 1999,
+    "players": 6,
+    "designers": [
+      "Joe Balcer"
+    ]
+  },
+  "edition": {
+    "label": "Bigus Mod v3.0",
+    "author": "Knorr",
+    "version": null,
+    "release": "8.5.2016"
+  },
+  "firmware": "sprk_103",
+  "artwork": "mapped",
+  "donor": "b5904c56b10575649c406ea766aab8e04a104f8442e9b2f9add2a88d74f29704",
+  "references": {
+    "vpsId": "FkkA7R0w",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=4444"
+  },
+  "notes": [
+    "Use the exact local donor for exterior prints. Fall back to house artwork when absent."
+  ],
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"BackglassImage"},"fit":"stretch"},
+    "backboxLeft": {"source":{"kind":"vpx","name":"TAFBackboxLeft2"},"fit":"stretch"},
+    "backboxRight": {"source":{"kind":"vpx","name":"TAFBackboxLeft2"},"fit":"stretch"}
+  }
+}

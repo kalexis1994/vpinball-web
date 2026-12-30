@@ -1,6 +1,7 @@
 //! Cabinet dimensions in units of one playfield width. The preview and the
 //! live renderer share the open body, legs, metal trim and coin door.
 mod live;
+pub(crate) mod panels;
 
 pub(crate) use live::{GameCabinet, authored_corners};
 /// Outside of the metal rails and lock bar, in playfield widths.

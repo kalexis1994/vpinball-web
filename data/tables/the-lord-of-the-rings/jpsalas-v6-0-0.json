@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "sha256": "41026827ebad5fe7b88c28e7ad99e700078dfa0eb32ac4c69d4c54d383185013",
+  "size": 22110208,
+  "machine": {
+    "name": "The Lord of the Rings",
+    "manufacturer": "Stern",
+    "year": 2003,
+    "players": 4,
+    "designers": [
+      "George Gomez"
+    ]
+  },
+  "edition": {
+    "label": "JPSalas v6.0.0",
+    "author": "jpsalas",
+    "version": "6.0.0",
+    "release": "18.07.2025"
+  },
+  "firmware": "lotr",
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "3cxx1oTt",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=4858"
+  },
+  "notes": [],
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"backdrop"},"fit":"stretch"}
+  }
+}

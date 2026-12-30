@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "sha256": "482232a77dc7842dda54bebb2392c51c6b32117a4a3db7394f7239bc2debf672",
+  "size": 29745152,
+  "machine": {
+    "name": "Fireball",
+    "manufacturer": "Bally",
+    "year": 1972,
+    "players": 4,
+    "designers": [
+      "Ted Zale"
+    ]
+  },
+  "edition": {
+    "label": "pinball58 v1.1",
+    "author": "",
+    "version": "",
+    "release": ""
+  },
+  "firmware": null,
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "2v0eTaJ5",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=852"
+  },
+  "notes": [],
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"pffireball"},"crop":[0.03,0.16,0.94,0.39],"fit":"stretch"}
+  }
+}

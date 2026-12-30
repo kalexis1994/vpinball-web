@@ -24,7 +24,10 @@ fn catalog(m: &Model) -> Vec<Row> {
         let (status, ok) = m.catalog.status(&t.rom, None);
         let mut details = vec![bytes(t.file_size)];
         if let Some(machine) = &t.machine {
-            details.push(format!("{} {}", machine.manufacturer, machine.year));
+            let origin = machine.origin();
+            if !origin.is_empty() {
+                details.push(origin);
+            }
             details.extend(machine.designers.iter().cloned());
         }
         if let Some(s) = &t.author {

@@ -30,6 +30,51 @@ fn table_with_modern_physics() -> Vec<u8> {
 }
 
 #[test]
+fn portable_art_is_bound_to_the_vpx_even_when_the_bundle_and_table_are_renamed() {
+    use vpw_table::launcher::artwork::Surface;
+    let directory = std::env::temp_dir().join(format!("vpb-art-{}", std::process::id()));
+    fs::create_dir(&directory).unwrap();
+    let source = directory.join("renamed.vpx");
+    let metadata = directory.join("launcher.json");
+    let print = directory.join("panel-cabinetLeft.png");
+    let original = table_with_modern_physics();
+    fs::write(&source, &original).unwrap();
+    let ink = image::Rgba([22u8, 66, 99, 255]);
+    image::RgbaImage::from_pixel(4, 1, ink)
+        .save(&print)
+        .unwrap();
+    let render = |digest: String| {
+        let profile = serde_json::json!({
+            "schema": 2, "tableSha256": digest, "machine": {"name": "Original name"},
+            "panels": {
+                "cabinetLeft": {"source": {"kind": "asset", "id": "panel-cabinetLeft.png"}}
+            }
+        });
+        fs::write(&metadata, profile.to_string()).unwrap();
+        let mut bundle = Vec::new();
+        vpw_package::write_bundle(
+            &source,
+            &[metadata.clone(), print.clone()],
+            None,
+            &mut bundle,
+        )
+        .unwrap();
+        ParsedTable::from_bytes(&bundle)
+            .unwrap()
+            .into_player_scene()
+            .1
+            .cabinet_panels
+    };
+    let panels = render(vpw_package::table_digest(&original));
+    assert_eq!(panels.len(), 1);
+    assert_eq!(*panels[&Surface::CabinetLeft].get_pixel(0, 0), ink);
+    let mut other = original;
+    other[0] ^= 1;
+    assert!(render(vpw_package::table_digest(&other)).is_empty());
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn optional_card_is_bound_to_the_table_and_has_a_verified_photo() {
     let directory = std::env::temp_dir().join(format!("vpw-card-test-{}", std::process::id()));
     fs::create_dir(&directory).unwrap();

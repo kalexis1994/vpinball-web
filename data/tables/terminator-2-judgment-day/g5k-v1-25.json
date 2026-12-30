@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "sha256": "1a4e600f659b6969b35cf53f9b146de461cb00bd80efda275709268e56853ab6",
+  "size": 223133696,
+  "machine": {
+    "name": "Terminator 2 - Judgment Day",
+    "manufacturer": "Williams",
+    "year": 1991,
+    "players": 4,
+    "designers": [
+      "Steve Ritchie"
+    ]
+  },
+  "edition": {
+    "label": "g5k v1.25",
+    "author": "g5k / VPW",
+    "version": "2.0",
+    "release": "2 April 2018"
+  },
+  "firmware": "t2_l8",
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "BunvWvh9",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=2524"
+  },
+  "notes": [],
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"T2_BGLit"},"fit":"stretch"},
+    "cabinetRight": {"source":{"kind":"vpx","name":"Pincab_Cabinet"},"crop":[0.03,0.18,0.22,0.8],"clockwise":270,"fit":"stretch"},
+    "cabinetLeft": {"source":{"kind":"vpx","name":"Pincab_Cabinet"},"crop":[0.75,0.18,0.22,0.8],"clockwise":90,"fit":"stretch"},
+    "cabinetFront": {"source":{"kind":"vpx","name":"Pincab_Cabinet"},"crop":[0.29,0.01,0.4,0.3],"fit":"stretch"},
+    "backboxLeft": {"source":{"kind":"vpx","name":"Pincab_Backbox"},"crop":[0.02,0.02,0.26,0.41],"fit":"stretch"},
+    "backboxRight": {"source":{"kind":"vpx","name":"Pincab_Backbox"},"crop":[0.72,0.02,0.26,0.41],"fit":"stretch"},
+    "speakerPanel": {"source":{"kind":"vpx","name":"Pincab_Backbox"},"crop":[0.4,0.02,0.22,0.41],"clockwise":270,"fit":"stretch"}
+  }
+}

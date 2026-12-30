@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "sha256": "409502538ca60579df81ff0d3e706bcdec1547dd24df048ef84fc50dc5105d4b",
+  "size": 270319616,
+  "machine": {
+    "name": "Total Nuclear Annihilation",
+    "manufacturer": "Spooky",
+    "year": 2017
+  },
+  "edition": {
+    "label": "VPW 2.3",
+    "author": "VPW"
+  },
+  "firmware": null,
+  "artwork": "automatic",
+  "references": {},
+  "notes": [
+    "Use the tna PuP tree and keep DirectB2S separate."
+  ],
+  "panels": {}
+}

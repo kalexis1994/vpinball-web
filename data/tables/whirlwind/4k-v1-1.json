@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "sha256": "535fdce23929e70c243a2c46e086992257a6f8d8eccc4a42c15310a3087b3907",
+  "size": 309035008,
+  "machine": {
+    "name": "Whirlwind",
+    "manufacturer": "Williams",
+    "year": 1990,
+    "players": 4,
+    "designers": [
+      "Pat Lawlor"
+    ]
+  },
+  "edition": {
+    "label": "4K v1.1",
+    "author": "",
+    "version": "1.1",
+    "release": ""
+  },
+  "firmware": "whirl_l3",
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "JcJtmz2q",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=2765"
+  },
+  "notes": [],
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"Backglass4"},"fit":"stretch"},
+    "cabinetRight": {"source":{"kind":"vpx","name":"RightSideFinal"},"crop":[0,0,1,1],"fit":"stretch"},
+    "cabinetLeft": {"source":{"kind":"vpx","name":"RightSideFinal"},"crop":[0,0,1,1],"fit":"stretch"},
+    "cabinetFront": {"source":{"kind":"vpx","name":"NewCabFront3"},"fit":"stretch"},
+    "backboxLeft": {"source":{"kind":"vpx","name":"BBFinal1"},"crop":[0.05,0.05,0.38,0.88],"fit":"stretch"},
+    "backboxRight": {"source":{"kind":"vpx","name":"BBFinal1"},"crop":[0.55,0.05,0.38,0.88],"fit":"stretch"}
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "sha256": "b5904c56b10575649c406ea766aab8e04a104f8442e9b2f9add2a88d74f29704",
+  "size": 151650304,
+  "machine": {
+    "name": "South Park",
+    "manufacturer": "Sega",
+    "year": 1999,
+    "players": 6,
+    "designers": [
+      "Joe Balcer"
+    ]
+  },
+  "edition": {
+    "label": "Physics Sound Hybrid Mod v1.1.2",
+    "author": "Knorr",
+    "version": "1.2",
+    "release": "18.5.2016"
+  },
+  "firmware": "sprk_103",
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "FkkA7R0w",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=4444"
+  },
+  "notes": [],
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"BackglassImage"},"fit":"stretch"},
+    "backboxLeft": {"source":{"kind":"vpx","name":"TAFBackboxLeft2"},"fit":"stretch"},
+    "backboxRight": {"source":{"kind":"vpx","name":"TAFBackboxLeft2"},"fit":"stretch"}
+  }
+}

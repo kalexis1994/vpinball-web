@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "sha256": "4c014f270aba2bbb5286631a672cafab5ec1aefbe1681ee93f84c8b57e2e590f",
+  "size": 317202432,
+  "machine": {
+    "name": "Twilight Zone",
+    "manufacturer": "Bally",
+    "year": 1993,
+    "players": 4,
+    "designers": [
+      "Pat Lawlor"
+    ]
+  },
+  "edition": {
+    "label": "VPW v1.0",
+    "author": "VPW / Numerous (See Script)",
+    "version": "VPW Edition",
+    "release": "1.0"
+  },
+  "firmware": "tz_94h",
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "WMwkA7_p",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=2684"
+  },
+  "notes": [],
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"bgbright"},"fit":"stretch"},
+    "cabinetRight": {"source":{"kind":"vpx","name":"Pincab_Cabinet_TZ"},"crop":[0.03,0.18,0.22,0.8],"clockwise":270,"fit":"stretch"},
+    "cabinetLeft": {"source":{"kind":"vpx","name":"Pincab_Cabinet_TZ"},"crop":[0.75,0.18,0.22,0.8],"clockwise":90,"fit":"stretch"},
+    "cabinetFront": {"source":{"kind":"vpx","name":"Pincab_Cabinet_TZ"},"crop":[0.29,0.01,0.4,0.3],"fit":"stretch"},
+    "backboxLeft": {"source":{"kind":"vpx","name":"Pincab_Backbox_TZ"},"crop":[0.02,0.02,0.26,0.41],"fit":"stretch"},
+    "backboxRight": {"source":{"kind":"vpx","name":"Pincab_Backbox_TZ"},"crop":[0.72,0.02,0.26,0.41],"fit":"stretch"},
+    "speakerPanel": {"source":{"kind":"vpx","name":"Pincab_Backbox_TZ"},"crop":[0.4,0.02,0.22,0.41],"clockwise":270,"fit":"stretch"}
+  }
+}

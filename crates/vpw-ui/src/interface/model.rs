@@ -20,6 +20,15 @@ pub struct Machine {
     pub designers: Vec<String>,
 }
 
+impl Machine {
+    pub fn origin(&self) -> String {
+        match self.year {
+            0 => self.manufacturer.clone(),
+            year => format!("{} {year}", self.manufacturer).trim().to_owned(),
+        }
+    }
+}
+
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Table {

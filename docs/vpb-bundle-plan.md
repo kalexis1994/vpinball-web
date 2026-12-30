@@ -1,6 +1,6 @@
 # Visual Pinball Bundle implementation plan
 
-**Status** — Stages 0 and 1 complete. Stages 2 through 4 implemented in desktop
+**Status** — Stages 0 and 1 complete. Stages 2 through 5 implemented in desktop
 Chrome. Physical Samsung S24 Ultra validation remains open.
 
 **Goal** — From **Settings → Content**, choose **Export as Bundle** on a table,
@@ -72,15 +72,15 @@ Custom VR surface substitution remains a separate, paused task.
 - Keep the original playfield, coin door, lights, DMD windows and moving
   controls separate from printed art. Avoid baking live pixels into a skin.
 
-Example mapping derived from the Apollo 13 profile, in proposed VPB syntax.
+Example mapping from the Apollo 13 profile in VPB syntax.
 
 ```json
 {
   "cabinetRight": {
     "source": { "kind": "vpx", "name": "Cab" },
-    "crop": { "x": 0.05, "y": 0.19, "width": 0.20, "height": 0.79 },
+    "crop": [0.05, 0.19, 0.20, 0.79],
     "clockwise": 270,
-    "fit": "contain"
+    "fit": "stretch"
   }
 }
 ```
@@ -249,16 +249,25 @@ no media decoder errors. Scores vary with browser timing.
 
 ### 5. Implement the panel template and portable profiles
 
-- [ ] Migrate the 30 reviewed mappings by VPX digest. Keep the old reader
+- [x] Migrate the 30 reviewed mappings by VPX digest. Keep the old reader
   and test crop and rotation order against the original profiles.
-- [ ] Use one panel resolver for both renderers. Test asymmetric text,
+- [x] Use one panel resolver for both renderers. Test asymmetric text,
   two different sides, missing panels and authored VR cabinets.
-- [ ] Resolve permitted donor art during export and embed only the required
+- [x] Resolve permitted donor art during export and embed only the required
   asset with attribution. If unavailable, show the fallback before saving.
   Never serialize a local path or the donor table as a dependency.
 
 **Exit** — Preview and gameplay agree after a clean import without donor
 tables. Compare both sides, front and head against reference captures.
+
+The [edition catalog](../data/tables/README.md) initially covers 46 unique
+VPX digests. The 30 existing editions have reviewed mappings. Another 16
+use automatic artwork. Native round trips resolved 109 printed surfaces
+excluding backglass images. Four editions used local artwork from another
+edition, yielding 24 embedded PNGs including glass. Compare donor prints
+pixel for pixel with the local originals in the native verification tool.
+The Godzilla Pro S2V edition requires an unavailable Spike2Vpx controller.
+Its profile check does not establish gameplay compatibility.
 
 ### 6. Enrich and review artwork
 

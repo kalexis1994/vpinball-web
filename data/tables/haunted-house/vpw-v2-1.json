@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "sha256": "cea884a167365c02bfaa3520c2fbd844251317623194b3cc6c703180f55823d1",
+  "size": 227803136,
+  "machine": {
+    "name": "Haunted House",
+    "manufacturer": "Gottlieb",
+    "year": 1982,
+    "players": 4,
+    "designers": [
+      "John Osborne"
+    ]
+  },
+  "edition": {
+    "label": "VPW v2.1",
+    "author": "VPW",
+    "version": "2.1",
+    "release": null
+  },
+  "firmware": "hh",
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "q0RmE-GZ",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=1133"
+  },
+  "notes": [],
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"VR_Backglass_GIOn"},"fit":"stretch"},
+    "cabinetRight": {"source":{"kind":"vpx","name":"VR_Cab UV Map HH"},"crop":[0.14,0.39,0.72,0.21],"fit":"stretch"},
+    "cabinetLeft": {"source":{"kind":"vpx","name":"VR_Cab UV Map HH"},"crop":[0.14,0.14,0.72,0.21],"clockwise":180,"fit":"stretch"},
+    "backboxLeft": {"source":{"kind":"vpx","name":"VR_Back UV Map HH"},"crop":[0.01,0.01,0.29,0.41],"fit":"stretch"},
+    "backboxRight": {"source":{"kind":"vpx","name":"VR_Back UV Map HH"},"crop":[0.69,0.01,0.29,0.41],"fit":"stretch"}
+  }
+}

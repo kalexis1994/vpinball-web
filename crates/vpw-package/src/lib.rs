@@ -23,11 +23,15 @@ pub use writer::{append_assets, pack};
 
 pub use format::{Entry, Manifest};
 use format::{HEADER, invalid};
-#[cfg(feature = "pack")]
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
+
+/// Identity used by edition-specific artwork and the VPB index.
+pub fn table_digest(bytes: &[u8]) -> String {
+    hex::encode(Sha256::digest(bytes))
+}
 
 #[cfg(feature = "pack")]
 fn copy_exact(mut input: impl Read, mut output: impl Write, expected: u64) -> io::Result<String> {

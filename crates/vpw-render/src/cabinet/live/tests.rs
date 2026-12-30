@@ -35,6 +35,51 @@ fn primitive(min: [f32; 3], max: [f32; 3]) -> Mesh {
 }
 
 #[test]
+fn exterior_uv_corners_read_the_correct_panel_from_both_sides() {
+    let mut prints = Panels::default();
+    let surfaces = [
+        Surface::CabinetLeft,
+        Surface::CabinetRight,
+        Surface::CabinetFront,
+        Surface::BackboxLeft,
+        Surface::BackboxRight,
+        Surface::SpeakerPanel,
+    ];
+    for (i, surface) in surfaces.into_iter().enumerate() {
+        let (w, h) = surface.dimensions().unwrap();
+        prints.insert(
+            surface,
+            image::RgbaImage::from_fn(w, h, |x, y| {
+                image::Rgba([i as u8, (x == 0) as u8, (y == 0) as u8, 255])
+            }),
+        );
+    }
+    let fit = Fit::measure(field(), std::iter::empty()).unwrap();
+    let cabinet = GameCabinet::build(fit, Some(Backbox::for_playfield(field())), Some(&prints));
+    let atlas = cabinet.palette(&prints);
+    let pixels = atlas.rgba.unwrap();
+    for (i, surface) in surfaces.into_iter().enumerate() {
+        let uv = panels::uv(surface);
+        let quad = cabinet
+            .vertices
+            .windows(4)
+            .find(|v| v[0].uv == uv[0])
+            .unwrap();
+        for (j, corner) in quad.iter().enumerate() {
+            let [x, y] = corner.uv.map(|n| (n * 1024.) as usize);
+            let offset = 4 * (1024 * y + x);
+            assert_eq!(
+                &pixels[offset..offset + 3],
+                &[i as u8, (j == 0 || j == 3) as u8, (j < 2) as u8]
+            );
+        }
+        let horizontal = Vec3::from_array(quad[1].pos) - Vec3::from_array(quad[0].pos);
+        let normal = Vec3::from_array(quad[0].normal);
+        assert!(horizontal.dot(normal.cross(Vec3::Z)) > 0.);
+    }
+}
+
+#[test]
 fn a_complete_cabinet_replaces_the_shell_only_where_visible() {
     let mut shell = primitive([-10., -30., -580.], [1050., 2140., 120.]);
     assert!(Fit::measure(field(), [&shell].into_iter()).is_none());

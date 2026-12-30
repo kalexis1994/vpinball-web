@@ -1,5 +1,6 @@
 //! Read optional launcher companions without decoding the VPX or firmware.
-pub(crate) mod artwork;
+pub mod artwork;
+pub mod catalog;
 use image::{ImageDecoder, codecs::jpeg::JpegDecoder};
 use serde::{Deserialize, Serialize};
 use std::io::Cursor;
@@ -8,9 +9,13 @@ use vpw_package::Package;
 #[derive(Deserialize, Serialize)]
 pub struct Machine {
     name: String,
+    #[serde(default)]
     manufacturer: String,
+    #[serde(default)]
     year: u16,
+    #[serde(default)]
     players: u8,
+    #[serde(default)]
     designers: Vec<String>,
 }
 
@@ -45,7 +50,7 @@ pub fn read(bytes: &[u8]) -> Option<Card> {
         JpegDecoder::new(Cursor::new(data)).is_ok_and(|decoder| decoder.dimensions() == (960, 540))
     });
     let machine = profile.machine;
-    if profile.schema != 1
+    if !matches!(profile.schema, 1 | 2)
         || profile.table_sha256 != package.manifest().files[0].sha256
         || machine.name.is_empty()
         || machine.name.len() > 160

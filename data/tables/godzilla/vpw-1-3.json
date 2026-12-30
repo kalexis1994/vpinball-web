@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "sha256": "144919c2a8f787c08e81116417d9086e19a4c2d14e3abf621db0a08efdce8f1e",
+  "size": 317571072,
+  "machine": {
+    "name": "Godzilla",
+    "manufacturer": "Sega",
+    "year": 1998
+  },
+  "edition": {
+    "label": "VPW 1.3",
+    "author": "VPW"
+  },
+  "firmware": "godzilla",
+  "artwork": "automatic",
+  "references": {},
+  "notes": [
+    "Sega 1998 edition."
+  ],
+  "panels": {}
+}

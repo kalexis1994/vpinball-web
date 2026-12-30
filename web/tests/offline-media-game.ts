@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
+import { capturePreview } from './cabinet-captures';
 
 // Observe the production player's existing RPC channel. Test requests use
 // negative IDs, leaving the engine's positive sequence and the ROM untouched.
@@ -71,6 +72,7 @@ async function sample(page: Page, name: string) {
 
 export async function playOffline(page: Page, name: string, output: string) {
   await page.getByRole('button', { name: 'Library' }).click();
+  if (process.env.VPW_CABINET_SHOTS) await capturePreview(page, process.env.VPW_CABINET_SHOTS, name);
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(page.getByRole('button', { name: /^Pause/ })).toBeVisible({ timeout: 100000 });
   if (name !== 'tna') await expect.poll(async () => (await sample(page, name)).bright, { timeout: 40000 }).toBeGreaterThan(20);
