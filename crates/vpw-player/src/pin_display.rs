@@ -131,7 +131,9 @@ pub fn stats() -> String {
                 "clip":media.descriptor()["path"],"page":screen.as_ref().map(|s|s.page),
                 "labels":screen.as_ref().map(|s|s.labels.len()),
                 "captions":screentext(p),"imageFrames":media.image_frames,
-                "spriteFrames":p.scripted_score.as_ref().map(|s|s.display.revision)
+                "spriteFrames":p.scripted_score.as_ref().map(|s|s.display.revision),
+                "flex":t.flex_dmd().stats(),
+                "flexFrames":p.flex_score.as_ref().map(|s|s.revision)
             })
             .to_string(),
         )

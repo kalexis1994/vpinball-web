@@ -7,6 +7,7 @@
 // that `cargo test --workspace` and `cargo clippy` keep working on the rest.
 #![cfg(target_arch = "wasm32")]
 
+mod flex_score;
 mod interface;
 mod pin_display;
 mod rom_archive;
@@ -189,6 +190,7 @@ struct Player {
     /// when the machine says something new.
     display_segments: Vec<u16>,
     scripted_score: Option<scripted_score::ScriptedScore>,
+    flex_score: Option<flex_score::FlexScore>,
     backglass: Option<vpw_render::direct_b2s::Backglass>,
     /// The same, for the copy handed to the page, which asks at its own size
     /// and its own rate.
@@ -516,7 +518,9 @@ impl Player {
             {
                 self.renderer.update_backglass(glass);
             }
-            if let Some(score) = &mut self.scripted_score {
+            if let Some(score) = &mut self.flex_score {
+                score.update(table, &mut self.renderer);
+            } else if let Some(score) = &mut self.scripted_score {
                 score.update(&mut self.renderer);
             } else {
                 draw_display(table, &mut self.renderer, &mut self.display_segments);
@@ -996,6 +1000,9 @@ pub fn display_image(width: u32, height: u32, refresh: bool) -> Vec<u8> {
 }
 
 fn display_pixels(player: &mut Player, width: u32, height: u32, refresh: bool) -> Vec<u8> {
+    if let Some(score) = &mut player.flex_score {
+        return score.pixels(width, height, refresh);
+    }
     if let Some(score) = &mut player.scripted_score {
         return score.pixels(width, height, refresh);
     }
@@ -1295,6 +1302,12 @@ thread_local! {
 struct PageClock;
 
 impl Clock for PageClock {
+    fn seconds_after_midnight(&self) -> f64 {
+        let now = js_sys::Date::new_0();
+        (now.get_hours() * 3600 + now.get_minutes() * 60 + now.get_seconds()) as f64
+            + now.get_milliseconds() as f64 / 1000.
+    }
+
     fn now_millis(&self) -> f64 {
         js_sys::Date::now()
     }
@@ -1941,6 +1954,7 @@ fn install_and_run(renderer: TableRenderer, surface: Surface) {
         stats: FrameStats::default(),
         display_segments: Vec::new(),
         scripted_score: None,
+        flex_score: None,
         backglass: None,
         display_sent: None,
         last_ms: clock_ms(),
@@ -2280,6 +2294,7 @@ pub fn stop_table() {
     with_player(|player| {
         player.table = None;
         player.scripted_score = None;
+        player.flex_score = None;
         player.backglass = None;
         player.renderer.unload();
         player.display_segments.clear();
@@ -2365,15 +2380,21 @@ fn trace_load_memory(phase: &str) {
 /// milliseconds on a big table, so the UI had better show something before
 /// calling.
 #[wasm_bindgen(js_name = loadTable)]
-pub fn load_table(bytes: Vec<u8>, direct_b2s: Option<Vec<u8>>) -> Result<SceneStats, JsValue> {
+pub fn load_table(
+    bytes: Vec<u8>,
+    direct_b2s: Option<Vec<u8>>,
+    flex_media: Option<Vec<u8>>,
+) -> Result<SceneStats, JsValue> {
     let t0 = clock_ms();
     trace_load_memory("input");
     let mut parsed = vpw_table::ParsedTable::from_bytes(&bytes)
         .map_err(|e| JsValue::from_str(&format!("could not read the table: {e}")))?;
-    let direct_b2s = direct_b2s.or_else(|| vpw_table::embedded_backglass(&bytes).unwrap_or_else(|error| {
-        log::warn!("Skipping invalid packaged backglass: {error}");
-        None
-    }));
+    let direct_b2s = direct_b2s.or_else(|| {
+        vpw_table::embedded_backglass(&bytes).unwrap_or_else(|error| {
+            log::warn!("Skipping invalid packaged backglass: {error}");
+            None
+        })
+    });
     drop(bytes);
     let t1 = clock_ms();
     trace_load_memory("parsed");
@@ -2404,6 +2425,9 @@ pub fn load_table(bytes: Vec<u8>, direct_b2s: Option<Vec<u8>>) -> Result<SceneSt
         let glass = vpw_render::direct_b2s::Backglass::bind(&mut scene, direct_b2s.as_deref(), false);
         drop(direct_b2s);
         resources.backglass = glass.as_ref().map(|g| g.layout.clone());
+        if let Some(media) = flex_media && !resources.flex_dmd.load_media(media) {
+            return Err(JsValue::from_str("Invalid FlexDMD media bundle"));
+        }
         let mut table = Game::load(&vpx, &mut scene, resources)
             .map_err(|e| JsValue::from_str(&format!("the table's script failed: {e}")))?;
         let scripted_trough = vpw_table::rom::script_serves_balls(&vpx.gamedata.code.string);
@@ -2432,11 +2456,12 @@ pub fn load_table(bytes: Vec<u8>, direct_b2s: Option<Vec<u8>>) -> Result<SceneSt
         let t_script = clock_ms();
         trace_load_memory("script");
         player.scripted_score = scripted_score::ScriptedScore::bind(&table, &mut scene);
+        player.flex_score = table.flex_dmd().running().then(flex_score::FlexScore::default);
         let mechanical = table.backglass_signals().is_some_and(|s| s.reel_steps.is_some());
         player.backglass = glass.or_else(|| vpw_render::direct_b2s::Backglass::bind(&mut scene, None, mechanical));
         player.interface.state.model.integrated_score = player.backglass.as_ref().is_some_and(|g| g.has_score());
-        player.interface.state.model.score_window = player.scripted_score.as_ref()
-            .and_then(|_| scripted_score::generated_window(&scene));
+        player.interface.state.model.score_window = (player.scripted_score.is_some() || player.flex_score.is_some())
+            .then(|| scripted_score::generated_window(&scene)).flatten();
         player.interface.state.model.backglass_aspect = player.renderer.load_game(scene, table.parts());
         trace_load_memory("renderer");
         let t_gpu = clock_ms();

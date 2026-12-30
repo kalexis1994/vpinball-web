@@ -257,7 +257,7 @@ async function mainHost(): Promise<PlayerHost> {
         // parse locks this thread up. `setTimeout` and not rAF: rAF does not
         // fire in a background tab, and a table opened there would hang.
         await new Promise((r) => setTimeout(r, 0));
-        return sceneStats(wasm.loadTable(args[0] as Uint8Array, args[1] as Uint8Array | undefined)) as T;
+        return sceneStats(wasm.loadTable(args[0] as Uint8Array, args[1] as Uint8Array | undefined, args[2] as Uint8Array | undefined)) as T;
       }
       if (op === 'loopStats') {
         const l = wasm.loopStats();

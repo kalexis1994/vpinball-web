@@ -421,6 +421,24 @@ impl Parser {
             return Err(self.err("expected '=' after Set"));
         }
 
+        // A bare argument can continue after the closing parenthesis, as in
+        // SetAlignedPosition ((i-1)*25)+14,32,alignment. Finish its expression
+        // before collecting the other arguments.
+        if self.peek_binop().is_some()
+            && let Expr::Index { base, args } = &target
+            && let [Some(first)] = args.as_slice()
+        {
+            let first = self.binary_tail(first.clone(), 0)?;
+            let mut args = vec![Some(first)];
+            if self.eat_punct(Punct::Comma) {
+                args.extend(self.bare_args()?);
+            }
+            return Ok(StmtKind::Call(Expr::Index {
+                base: base.clone(),
+                args,
+            }));
+        }
+
         // `Foo (1), 2` — a call whose **first** argument happens to be
         // parenthesised.
         //
@@ -956,7 +974,7 @@ impl Parser {
         // That is not a corner case: `If Not cb Is Nothing Then cb state` is
         // how `core.vbs` dispatches every solenoid callback, so on a ROM table
         // it means no flipper, no popper and no kicker ever fires.
-        let mut lhs = if min_prec <= Self::NOT_PREC && self.at().is_kw("not") {
+        let lhs = if min_prec <= Self::NOT_PREC && self.at().is_kw("not") {
             self.bump();
             Expr::Unary {
                 op: UnOp::Not,
@@ -965,6 +983,10 @@ impl Parser {
         } else {
             self.unary()?
         };
+        self.binary_tail(lhs, min_prec)
+    }
+
+    fn binary_tail(&mut self, mut lhs: Expr, min_prec: u8) -> Result<Expr> {
         while let Some(op) = self.peek_binop() {
             let prec = op.precedence();
             if prec < min_prec {

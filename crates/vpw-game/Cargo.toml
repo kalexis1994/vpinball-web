@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+image = { version = "0.25", default-features = false, features = ["gif", "png", "bmp", "jpeg"] }
 serde_json = "1"
 vpw-at91 = { path = "../vpw-at91" }
 vpw-audio = { version = "0.1.0", path = "../vpw-audio" }

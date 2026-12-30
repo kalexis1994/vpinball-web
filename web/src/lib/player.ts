@@ -299,6 +299,7 @@ export function loadTable(
   fetchBytes: () => Promise<Uint8Array>,
   rom?: RomInfo,
   fetchBackglass?: () => Promise<Uint8Array | undefined>,
+  fetchFlexMedia?: () => Promise<Uint8Array | undefined>,
 ): Promise<LoadStats> {
   const cacheKey = `${key}|${rom?.name ?? ''}`;
   if (loaded?.key === cacheKey) return loaded.stats;
@@ -320,7 +321,9 @@ export function loadTable(
     const glass = await fetchBackglass?.();
     const transfer = [bytes.buffer as ArrayBuffer];
     if (glass) transfer.push(glass.buffer as ArrayBuffer);
-    const s = await h.call<SceneStats>('loadTable', [bytes, glass], transfer);
+    const media = await fetchFlexMedia?.();
+    if (media) transfer.push(media.buffer as ArrayBuffer);
+    const s = await h.call<SceneStats>('loadTable', [bytes, glass, media], transfer);
     return { ...s, bytes: size, fetchMs };
   })();
 

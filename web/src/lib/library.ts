@@ -174,7 +174,7 @@ function parseInWorker(bytes: ArrayBuffer): Promise<ParsedTable> {
  * Adds a table to the library. If there is already one with the same name and
  * size, it replaces it instead of duplicating it.
  */
-export async function addTable(file: File, known?: ParsedTable, glass?: File): Promise<TableEntry> {
+export async function addTable(file: File, known?: ParsedTable, glass?: File, flexMedia?: Blob): Promise<TableEntry> {
   // The `File` is stored as is; the ArrayBuffer is only for the parsing and is
   // transferred to the worker, so the 100+ MB are not duplicated on the heap.
   //
@@ -221,6 +221,7 @@ function newId(): string {
     tx.objectStore(STORE_TABLES).put(entry);
     tx.objectStore(STORE_FILES).put(file, id);
     if (glass) tx.objectStore(STORE_FILES).put(glass, 'directb2s:' + id);
+    if (flexMedia) tx.objectStore(STORE_FILES).put(flexMedia, 'flexdmd:' + id);
     tx.objectStore(STORE_THUMBS).delete(legacyPreviewKey(id));
     if (parsed.preview) {
       const photo = new Blob([parsed.preview as BlobPart], { type: 'image/jpeg' });
@@ -238,6 +239,7 @@ export async function removeTable(id: string): Promise<TableEntry[]> {
     tx.objectStore(STORE_TABLES).delete(id);
     tx.objectStore(STORE_FILES).delete(id);
     tx.objectStore(STORE_FILES).delete('directb2s:' + id);
+    tx.objectStore(STORE_FILES).delete('flexdmd:' + id);
     tx.objectStore(STORE_THUMBS).delete(legacyPreviewKey(id));
     tx.objectStore(STORE_THUMBS).delete(id);
     tx.objectStore(STORE_THUMBS).delete(previewKey(id));
@@ -280,9 +282,17 @@ export async function storeBackglass(id: string, file: File): Promise<void> {
   });
 }
 
-export async function readBackglass(id: string): Promise<Uint8Array | undefined> {
+export function readBackglass(id: string) {
+  return readCompanion('directb2s:' + id);
+}
+
+export function readFlexMedia(id: string) {
+  return readCompanion('flexdmd:' + id);
+}
+
+async function readCompanion(key: string): Promise<Uint8Array | undefined> {
   const blob = await transact([STORE_FILES], 'readonly', tx =>
-    promisify(tx.objectStore(STORE_FILES).get('directb2s:' + id) as IDBRequest<Blob | undefined>));
+    promisify(tx.objectStore(STORE_FILES).get(key) as IDBRequest<Blob | undefined>));
   return blob && new Uint8Array(await blob.arrayBuffer());
 }
 

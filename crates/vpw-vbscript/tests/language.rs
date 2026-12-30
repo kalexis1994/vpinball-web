@@ -55,6 +55,12 @@ fn truth(src: &str, name: &str) -> bool {
 // ------------------------------------------------------------ the basics ---
 
 #[test]
+fn bare_call_continues_the_first_argument_after_a_grouped_expression() {
+    let script = "Sub Position(x,y,a)\n result = x + y + a\nEnd Sub\nDim result, i\ni = 3\nPosition ((i-1)*25)+14,32,7";
+    assert_eq!(num(script, "result"), 103.);
+}
+
+#[test]
 fn assignment_and_arithmetic() {
     assert_eq!(num("a = 1 + 2 * 3", "a"), 7.0);
     assert_eq!(num("a = (1 + 2) * 3", "a"), 9.0);
@@ -961,8 +967,6 @@ fn an_unknown_host_name_is_reported() {
 
 #[test]
 fn rnd_is_repeatable_from_a_seed() {
-    // Not the original's sequence — that is undocumented — but repeatable,
-    // which is what makes a bug in a table's logic reproducible.
     let one = num(
         "Randomize 42\na = 0\nFor i = 1 To 5\n a = a + Rnd\nNext",
         "a",
@@ -973,6 +977,17 @@ fn rnd_is_repeatable_from_a_seed() {
     );
     assert_eq!(one, two);
     assert!(one > 0.0 && one < 5.0);
+}
+
+#[test]
+fn randomize_timer_advances_within_a_single_tick() {
+    let script = "Randomize Timer\nx = Rnd\nRandomize Timer\ny = Rnd\nchanged = (x <> y)";
+    assert!(truth(script, "changed"));
+    assert_eq!(num("a = Rnd", "a"), 11_837_123.0 / 16_777_216.0);
+    assert!(truth(
+        "x = Rnd(-1)\ny = Rnd\nz = Rnd(-1)\na = (x = z And x <> y)",
+        "a"
+    ));
 }
 
 #[test]

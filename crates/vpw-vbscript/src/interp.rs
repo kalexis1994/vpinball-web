@@ -168,8 +168,6 @@ pub struct Interpreter {
     /// `On Error Resume Next` at script level, outside any procedure.
     global_resume_next: RefCell<bool>,
     rng: RefCell<u32>,
-    /// The last number `Rnd` produced, for `Rnd` with a negative argument.
-    last_rnd: RefCell<f64>,
     /// The locale identifier `SetLocale` was last given. See the call.
     locale: std::cell::Cell<i32>,
 
@@ -205,9 +203,7 @@ impl Interpreter {
             depth: RefCell::new(0),
             option_explicit: RefCell::new(false),
             global_resume_next: RefCell::new(false),
-            // Any seed but zero; xorshift is stuck at zero forever.
-            rng: RefCell::new(0x2545_F491),
-            last_rnd: RefCell::new(0.0),
+            rng: RefCell::new(0x50000),
             locale: std::cell::Cell::new(US_ENGLISH),
             host,
         }
@@ -1573,15 +1569,16 @@ impl Interpreter {
                 Ok(Some(Value::Double(self.next_random(seed))))
             }
             "randomize" => {
-                // With an argument, seed from it; without, the real engine uses
-                // the system timer. Either way the sequence stays reproducible
-                // for a given seed, which is what makes a bug in a table's
-                // logic reproducible too.
+                // VBScript retains the low state byte across Randomize calls.
+                // Award selection loops often reseed several times in one tick.
                 let seed = match args.first() {
                     None | Some(Value::Empty) => self.host.seconds(),
                     Some(v) => v.to_number()?,
                 };
-                *self.rng.borrow_mut() = (seed.to_bits() as u32) | 1;
+                let high = (seed.to_bits() >> 32) as u32;
+                let folded = (high ^ (high >> 16)) & 0xffff;
+                let mut state = self.rng.borrow_mut();
+                *state = (folded << 8) | (*state & 255);
                 Ok(Some(Value::Empty))
             }
             "timer" => Ok(Some(Value::from_number(self.host.seconds()))),
@@ -1742,25 +1739,17 @@ impl Interpreter {
     /// repeats the last one; a negative argument restarts the sequence from a
     /// seed derived from it. Tables use `Rnd(0)` to look at what they just got
     /// without disturbing the sequence.
-    ///
-    /// The generator is ours and not the original's, so a table that leans on
-    /// the exact sequence will differ. That is unavoidable — the original's is
-    /// undocumented — and it does not matter: what tables need from `Rnd` is
-    /// that it be random and repeatable from a seed, and both hold.
     fn next_random(&self, arg: Option<f64>) -> f64 {
-        match arg {
-            Some(0.0) => return *self.last_rnd.borrow(),
-            Some(x) if x < 0.0 => *self.rng.borrow_mut() = (x.to_bits() as u32) | 1,
-            _ => {}
+        // Classic VB's 24-bit generator, as used by Wine's VBScript Global_Rnd.
+        let mut state = self.rng.borrow_mut();
+        let input = arg.unwrap_or(1.) as f32;
+        if input < 0. {
+            let bits = input.to_bits();
+            *state = bits.wrapping_add(bits >> 24);
         }
-        let mut s = self.rng.borrow_mut();
-        // xorshift32: cheap, and with a period far longer than a game.
-        *s ^= *s << 13;
-        *s ^= *s >> 17;
-        *s ^= *s << 5;
-        // Scaled into [0, 1), which is what `Rnd` promises.
-        let r = f64::from(*s) / f64::from(u32::MAX) * (1.0 - f64::EPSILON);
-        *self.last_rnd.borrow_mut() = r;
-        r
+        if input != 0. {
+            *state = state.wrapping_mul(0x43fd_43fd).wrapping_add(0xc39ec3) & 0xffffff;
+        }
+        f64::from(*state) / 16_777_216.
     }
 }

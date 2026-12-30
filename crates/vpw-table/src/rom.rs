@@ -77,7 +77,17 @@ pub fn detect(script: &str) -> RomRequirement {
     // table identifier. "Nudge Test and Calibration" declares
     // `Const cGameName = "dof_test"` and never touches PinMAME. A marker that
     // the table really does talk to the emulator is needed as well.
-    if !lower.lines().any(uses_pinmame) {
+    let mut display_scopes = Vec::new();
+    let uses_controller = lower.lines().any(|line| {
+        let statement = line.trim();
+        if let Some(receiver) = statement.strip_prefix("with ") {
+            display_scopes.push(receiver.trim() == "flexdmd");
+        } else if statement == "end with" {
+            display_scopes.pop();
+        }
+        uses_pinmame(statement, display_scopes.last() == Some(&true))
+    });
+    if !uses_controller {
         return RomRequirement::NotNeeded;
     }
 
@@ -90,16 +100,17 @@ pub fn detect(script: &str) -> RomRequirement {
     }
 }
 
-fn uses_pinmame(line: &str) -> bool {
+fn uses_pinmame(line: &str, in_display: bool) -> bool {
     PINMAME_MARKERS.iter().any(|&marker| match marker {
         // A B2S restart in a script-only table controls its backglass.
         "controller.run" => {
             line.contains(marker) && !line.trim_start().starts_with("if b2son then ")
         }
         // FlexDMD uses GameName to select display settings.
-        ".gamename" => line
-            .match_indices(marker)
-            .any(|(index, _)| !line[..index].trim_end().ends_with("flexdmd")),
+        ".gamename" => line.match_indices(marker).any(|(index, _)| {
+            let receiver = line[..index].trim_end();
+            !(receiver.ends_with("flexdmd") || (in_display && receiver.is_empty()))
+        }),
         _ => line.contains(marker),
     })
 }
@@ -287,6 +298,20 @@ mod tests {
             }
             other => panic!("expected Required, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_with_scope_distinguishes_display_settings_from_firmware() {
+        let script = "Const cGameName = \"demo\"\nWith FlexDMD\n.GameName = cGameName\n.Run = True\nEnd With";
+        assert_eq!(detect(script), RomRequirement::NotNeeded);
+        assert!(matches!(
+            detect(&script.replace("FlexDMD", "Controller")),
+            RomRequirement::Required { .. }
+        ));
+        assert!(matches!(
+            detect(&format!("{script}\nController.Run")),
+            RomRequirement::Required { .. }
+        ));
     }
 
     #[test]

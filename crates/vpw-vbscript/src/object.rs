@@ -26,7 +26,7 @@ use crate::error::{Error, Result};
 use crate::value::Value;
 
 /// Something a script can hold in a variable and send messages to.
-pub trait Object {
+pub trait Object: std::any::Any {
     /// What `TypeName` answers for this object.
     fn type_name(&self) -> &'static str;
 
@@ -150,9 +150,8 @@ pub trait Host {
     /// one.
     ///
     /// Kept apart from [`Self::seconds`], which is the *table's* clock: that
-    /// one starts at zero when the ball does and is what a script measures
-    /// intervals against. This is the one on the wall, and the only thing that
-    /// wants it is a table drawing a clock face.
+    /// one advances with simulation ticks and may start at local time.
+    /// This one supplies the calendar for date functions.
     ///
     /// `None` from a host with no clock, and the date functions then answer
     /// from the day VBScript counts from. A frozen clock is a clock whose

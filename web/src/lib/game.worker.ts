@@ -139,7 +139,7 @@ async function dispatch(op: string, args: unknown[]): Promise<unknown> {
     // The two answers that are wasm classes, flattened here because a class
     // instance does not survive postMessage.
     case 'loadTable': {
-      const s = wasm.loadTable(args[0] as Uint8Array, args[1] as Uint8Array | undefined);
+      const s = wasm.loadTable(args[0] as Uint8Array, args[1] as Uint8Array | undefined, args[2] as Uint8Array | undefined);
       return sceneStats(s);
     }
     // A photograph of the machine, for the library's card.

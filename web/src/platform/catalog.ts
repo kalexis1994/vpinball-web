@@ -58,7 +58,7 @@ export class Catalog {
       const plan = this.pending;
       this.pending = null;
       const failures = await applyPlan(plan, {
-        table: (file, parsed, glass) => storage.addTable(file, parsed ?? undefined, glass),
+        table: (file, parsed, glass, media) => storage.addTable(file, parsed ?? undefined, glass, media),
         backglass: storage.storeBackglass,
         rom: storage.addRom,
         pack: storage.storePack,

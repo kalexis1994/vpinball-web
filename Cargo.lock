@@ -2088,6 +2088,7 @@ dependencies = [
 name = "vpw-game"
 version = "0.1.0"
 dependencies = [
+ "image",
  "libloading",
  "log",
  "miniz_oxide",

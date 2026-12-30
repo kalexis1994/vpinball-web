@@ -35,6 +35,7 @@
 mod backglass_server;
 mod collection_events;
 pub mod controller;
+pub mod flex_dmd;
 pub mod grouping;
 pub mod items;
 mod light_sequence;
@@ -131,6 +132,8 @@ impl ScriptLibrary for LibraryDir {
 /// bytes, and both differ between a browser and a test, so they travel together
 /// rather than as two more arguments to [`Game::load`] that are easy to swap.
 pub struct Resources {
+    /// Prepared before top-level script statements can create actors.
+    pub flex_dmd: flex_dmd::FlexDmd,
     pub backglass: Option<vpw_table::backglass::BackglassLayout>,
     pub libraries: Rc<dyn ScriptLibrary>,
     pub roms: Rc<dyn RomSource>,
@@ -148,6 +151,12 @@ pub struct Resources {
 /// It is a seam rather than a call to the system because the machine this port
 /// runs on is a browser tab, which has no system clock to call.
 pub trait Clock {
+    /// Initial local time for VBScript Timer. Simulations can supply a fixed
+    /// start time while the browser samples its wall clock once per table.
+    fn seconds_after_midnight(&self) -> f64 {
+        0.0
+    }
+
     /// Milliseconds since the Unix epoch.
     fn now_millis(&self) -> f64;
 }
@@ -188,6 +197,7 @@ impl Default for Resources {
     fn default() -> Self {
         Self {
             libraries: Rc::new(NoLibraries),
+            flex_dmd: Default::default(),
             backglass: None,
             roms: Rc::new(NoRoms),
             clock: Rc::new(SystemClock),
@@ -309,6 +319,7 @@ impl Drop for Game {
 pub struct GameState {
     backglass: Option<Rc<backglass_server::BackglassServer>>,
     display: Rc<pin_display::PinDisplay>,
+    flex_dmd: Rc<flex_dmd::FlexDmd>,
     sequencers: Vec<Rc<items::Item>>,
     lighting: Cell<vpw_table::geometry::LightingSettings>,
     table_object: String,
@@ -335,7 +346,8 @@ pub struct GameState {
     /// The table's sound bank and the mixer playing it.
     pub audio: RefCell<Sounds>,
     pub messages: RefCell<Vec<String>>,
-    /// Table time, for `Timer`.
+    timer_start_seconds: f64,
+    /// Elapsed simulation time, for GameTime and Timer.
     clock_ms: Cell<f64>,
     /// Cached objects, so `LeftFlipper` costs a hash lookup once.
     resolved: RefCell<HashMap<Box<str>, Value>>,
@@ -498,7 +510,9 @@ impl Game {
             messages: RefCell::new(Vec::new()),
             sequencers: Vec::new(),
             display: Default::default(),
+            flex_dmd: Rc::new(resources.flex_dmd),
             clock_ms: Cell::new(0.0),
+            timer_start_seconds: resources.clock.seconds_after_midnight(),
             resolved: RefCell::new(HashMap::new()),
             size: ((g.right - g.left).max(1.0), (g.bottom - g.top).max(1.0)),
             collections: HashMap::new(),
@@ -743,6 +757,10 @@ impl Game {
 
     pub fn pin_display(&self) -> &pin_display::PinDisplay {
         &self.state.display
+    }
+
+    pub fn flex_dmd(&self) -> &flex_dmd::FlexDmd {
+        &self.state.flex_dmd
     }
 
     pub fn backglass_signals(&self) -> Option<vpw_table::backglass::Signals> {
@@ -2220,6 +2238,9 @@ impl Host for TableHost {
         if id == "pinupplayer.pindisplay" {
             return Ok(Value::Object(self.state.display.clone()));
         }
+        if id == "flexdmd.flexdmd" {
+            return Ok(Value::Object(self.state.flex_dmd.clone()));
+        }
         if id.contains("vpinmame") {
             return Ok(Value::Object(self.state.controller()));
         }
@@ -2253,7 +2274,7 @@ impl Host for TableHost {
     }
 
     fn seconds(&self) -> f64 {
-        self.state.clock_ms.get() / 1000.0
+        (self.state.timer_start_seconds + self.state.clock_ms.get() / 1000.0) % 86_400.0
     }
 
     fn now_millis(&self) -> Option<f64> {

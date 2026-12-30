@@ -1,6 +1,6 @@
 // Platform services required by a running table. All UI geometry lives in vpw-ui.
 import * as player from '../lib/player';
-import { readBackglass, readTableFile } from '../lib/library';
+import { readBackglass, readFlexMedia, readTableFile } from '../lib/library';
 import { startAudio, stopAudio } from '../lib/audio';
 import { settings } from '../lib/settings';
 import type { TableEntry } from '../lib/types';
@@ -42,7 +42,8 @@ export class Session {
     };
     try {
       await player.loadTable(table ? 'db:' + table.id : 'url:' + url, bytes, firmware,
-        table ? () => readBackglass(table.id) : undefined);
+        table ? () => readBackglass(table.id) : undefined,
+        table ? () => readFlexMedia(table.id) : undefined);
       await player.setTelemetry(true);
       const s = settings();
       void player.setEnvironment(s.environment);

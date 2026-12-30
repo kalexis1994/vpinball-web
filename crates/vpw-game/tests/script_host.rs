@@ -9,6 +9,55 @@ fn game(script: &str) -> Game {
 }
 
 #[test]
+fn flex_scene_positions_use_script_arithmetic_and_timer_wraps_at_midnight() {
+    struct LateClock;
+    impl vpw_game::Clock for LateClock {
+        fn now_millis(&self) -> f64 {
+            0.0
+        }
+        fn seconds_after_midnight(&self) -> f64 {
+            86_399.999
+        }
+    }
+    let mut table = vpin::vpx::VPX::default();
+    table.gamedata.code = r#"
+        Dim dmd, scene, before, after
+        Sub Table1_Init()
+            before = Timer()
+            Set dmd = CreateObject("FlexDMD.FlexDMD")
+            dmd.Run = True
+            Set scene = dmd.NewGroup("score")
+            scene.AddActor dmd.NewFrame("combo")
+            Dim i
+            i = 3
+            With scene.GetFrame("combo")
+                .SetBounds 0,0,4,4
+                .SetAlignedPosition ((i-1)*25)+14,32,7
+            End With
+            dmd.Stage.AddActor scene
+        End Sub
+        Sub Table1_KeyDown(key)
+            after = Timer()
+        End Sub
+    "#
+    .as_bytes()
+    .into();
+    let mut scene = vpw_table::geometry::extract(&table);
+    let resources = Resources::new(Rc::new(NoLibraries)).with_clock(Rc::new(LateClock));
+    let mut game = Game::load(&table, &mut scene, resources).unwrap();
+    game.start().unwrap();
+    game.step();
+    game.step();
+    game.key("KeyZ", true);
+    let read = |name| game.script().get_global(name).unwrap().to_number().unwrap();
+    assert!(read("before") > 86_399.);
+    assert!((read("after") - 0.001).abs() < 0.00001);
+    let image = game.flex_dmd().render(2).unwrap();
+    assert_eq!(image[(62, 28)][0], 255);
+    assert_eq!(image[(61, 28)][0], 0);
+}
+
+#[test]
 fn table_sound_volume_round_trips_independently_of_output_faders() {
     let mut game = game(
         r#"

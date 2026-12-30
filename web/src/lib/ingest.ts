@@ -21,10 +21,12 @@
 import { listZip, NotAZip, readZipEntry, isTableFile, isZip, type ZipEntry } from './archive';
 import { loadLibrary, listRoms, parseTable } from './library';
 import { playableRom } from './romCompatibility';
+import { collectFlexMedia, isFlexMedia } from './flexMedia';
 import type { ParsedTable, RomInfo, RomStatus, TableEntry } from './types';
 
 /** A table found somewhere in what was dropped. */
 export interface FoundTable {
+  flexMedia?: Blob;
   /** Stable key across preview and import. */
   id: string;
   /** Where it came from, written for a person: `pack.zip → tables/f14.vpx`. */
@@ -106,6 +108,7 @@ interface Candidate {
   origin: string;
   name: string;
   openFile: () => Promise<File>;
+  flexMedia?: () => Promise<Blob | undefined>;
 }
 
 /**
@@ -162,7 +165,7 @@ export async function planImport(
       packs.push({ key, file });
       continue;
     }
-    const inner = entries.filter((e) => isTableFile(e.name) || isZip(e.name) || isGlass(e.name));
+    const inner = entries.filter((e) => !isFlexMedia(e.path) && (isTableFile(e.name) || isZip(e.name) || isGlass(e.name)));
     if (inner.length === 0) {
       romFiles.push(fromFile(file));
       continue;
@@ -173,6 +176,7 @@ export async function planImport(
       const candidate: Candidate = {
         origin,
         name: entry.name,
+        flexMedia: () => collectFlexMedia(file, entry, entries),
         openFile: async () => new File([await readZipEntry(file, entry) as BlobPart], entry.name),
       };
       if (isGlass(entry.name)) glassFiles.push(candidate);
@@ -197,8 +201,10 @@ export async function planImport(
     });
 
     let file: File;
+    let flexMedia: Blob | undefined;
     try {
       file = await candidate.openFile();
+      flexMedia = await candidate.flexMedia?.();
     } catch (e) {
       errors.push(`${candidate.origin}: ${message(e)}`);
       continue;
@@ -218,6 +224,7 @@ export async function planImport(
       id: `t${i}`,
       origin: candidate.origin,
       fileName: candidate.name,
+      flexMedia,
       size: file.size,
       file,
       parsed,
@@ -367,7 +374,7 @@ export function packKey(entries: ZipEntry[]) {
 export async function applyPlan(
   plan: Plan,
   add: {
-    table: (file: File, parsed: ParsedTable | null, glass?: File) => Promise<unknown>;
+    table: (file: File, parsed: ParsedTable | null, glass?: File, flexMedia?: Blob) => Promise<unknown>;
     backglass?: (id: string, file: File) => Promise<void>;
     rom: (file: File) => Promise<unknown>;
     pack?: (key: string, file: File) => Promise<unknown>;
@@ -411,7 +418,7 @@ export async function applyPlan(
       continue;
     }
     try {
-      await add.table(table.file, table.parsed, plan.backglasses.find(g => g.tableId === table.id)?.file);
+      await add.table(table.file, table.parsed, plan.backglasses.find(g => g.tableId === table.id)?.file, table.flexMedia);
     } catch (e) {
       failures.push(`${table.origin}: ${message(e)}`);
     }
