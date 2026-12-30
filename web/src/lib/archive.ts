@@ -86,8 +86,8 @@ export async function listZip(blob: Blob): Promise<ZipEntry[]> {
     const offset = dir.getUint32(at + 42, true);
     const path = decoder.decode(new Uint8Array(dir.buffer, dir.byteOffset + at + 46, nameLen));
 
-    // Directories are entries too, and they are not files.
-    if (!path.endsWith('/')) {
+    // Finder's AppleDouble sidecars have the same extension as the real VPX.
+    if (!path.endsWith('/') && !/(^|\/)(__MACOSX\/|\._)/.test(path)) {
       entries.push({
         path,
         name: path.split('/').pop() ?? path,

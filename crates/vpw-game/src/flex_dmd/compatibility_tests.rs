@@ -82,6 +82,68 @@ fn nested_controller_modifies_only_the_active_scene_and_obeys_the_simulation_clo
 }
 
 #[test]
+fn script_environment_limits_preferences_and_resolves_companion_video() {
+    let d = FlexDmd::new();
+    let mut media = vec![];
+    record(&mut media, "Demo.UltraDMD/start.wmv.webm", b"clip");
+    assert!(d.load_media(media));
+    let files = d
+        .script_environment("scripting.filesystemobject")
+        .to_object()
+        .unwrap();
+    let root = files
+        .get("GetAbsolutePathName", &[Value::str(".")])
+        .unwrap();
+    let path = Value::str(format!(r"{}\Demo.UltraDMD", root.to_str().unwrap()));
+    assert!(
+        files
+            .get("FolderExists", std::slice::from_ref(&path))
+            .unwrap()
+            .to_bool()
+            .unwrap()
+    );
+    assert!(
+        !files
+            .get("FolderExists", &[Value::str("Demo")])
+            .unwrap()
+            .to_bool()
+            .unwrap()
+    );
+
+    let shell = d.script_environment("wscript.shell").to_object().unwrap();
+    let key = Value::str(r"HKCU\Software\UltraDMD\color");
+    shell
+        .get(
+            "RegWrite",
+            &[key.clone(), Value::str("Blue"), Value::str("REG_SZ")],
+        )
+        .unwrap();
+    assert_eq!(
+        shell
+            .get("RegRead", &[key])
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .as_ref(),
+        "Blue"
+    );
+    assert_eq!(d.color.get(), 0xff0000);
+    assert!(shell.get("Run", &[]).is_err());
+    assert!(shell.get("RegRead", &[Value::str(r"HKCU\Other")]).is_err());
+
+    d.set("ProjectFolder", &[], path, false).unwrap();
+    let video = d
+        .get("NewVideo", &[Value::str("v"), Value::str("START.WMV")])
+        .unwrap();
+    d.stage.get("AddActor", &[video]).unwrap();
+    d.set("Run", &[], Value::Bool(true), false).unwrap();
+    d.render(0).unwrap();
+    assert!(d.has_videos());
+    let id = d.video_requests()[0]["id"].as_u64().unwrap() as u32;
+    assert_eq!(d.video_bytes(id).unwrap(), b"clip");
+}
+
+#[test]
 fn external_video_rejects_invalid_frames_and_retired_actors() {
     let d = FlexDmd::new();
     let mut files = vec![];

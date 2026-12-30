@@ -7,6 +7,7 @@ mod compatibility_tests;
 mod font;
 mod media;
 mod resources;
+mod script_environment;
 #[cfg(test)]
 mod tests;
 mod ultra;
@@ -62,6 +63,7 @@ pub struct FlexDmd {
     shown: Cell<bool>,
     clear: Cell<bool>,
     color: Cell<i32>,
+    preferences: RefCell<HashMap<String, Rc<str>>>,
     mode: Cell<i32>,
     width: Cell<u32>,
     height: Cell<u32>,
@@ -84,6 +86,7 @@ impl FlexDmd {
             shown: Cell::new(true),
             clear: Cell::new(true),
             color: Cell::new(0x0058ff),
+            preferences: Default::default(),
             mode: Cell::new(1),
             width: Cell::new(128),
             height: Cell::new(32),

@@ -98,6 +98,30 @@ npm --prefix web test -- scripted-tables.spec -g tna
 Set `VPW_TNA_PACK` to the separate PuP pack ZIP to exercise both displays
 at once. TNA routes video through PinUp and uses UltraDMD for text and scores.
 
+### One Punch Man and Nirvana
+
+One Punch Man uses the `Diablo.UltraDMD` folder and references Windows
+Media video. Prepare a separate import ZIP with Python and FFmpeg (libvpx).
+The helper transcodes the picture track of each DMD WMV to a WebM companion
+such as `start.wmv.webm`. Rust resolves the original filename from VBScript.
+The VPX itself stays byte-identical. Existing output files are never replaced.
+Pass `--ffmpeg` with the executable path if needed.
+
+Nirvana uses PNG images from `NIRVANA.UltraDMD`. Use the original table ZIP
+for this regression. The separate PuP pack is outside the UltraDMD test.
+
+```powershell
+python tools/prepare_dmd_videos.py "$HOME/Downloads/One Punch Man Pinball.zip" target/one-punch-browser.zip
+$env:VPW_OPM_ZIP = (Resolve-Path target/one-punch-browser.zip).Path
+$env:VPW_NIRVANA_ZIP = "$HOME/Downloads/NIRVANA-TABLE.zip"
+$env:VPW_BROWSER_CHANNEL = 'chrome'
+npm --prefix web test -- ultra-tables.spec
+```
+
+The browser tests wait for attract mode before inserting credits, sample
+live balls and scores during all three turns, and check the final script
+state. Evidence is written to `target/scripted-tables`.
+
 ### UltraDMD video
 
 For video testing, generate the original blank VPX fixture with Rust. The

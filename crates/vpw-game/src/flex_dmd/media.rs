@@ -56,6 +56,10 @@ impl Media {
             ..Self::default()
         })
     }
+    pub(super) fn has_folder(&self, path: &str) -> bool {
+        let prefix = format!("{}/", normalize(path));
+        self.entries.keys().any(|key| key.starts_with(&prefix))
+    }
     fn key(&self, name: &str) -> String {
         if name.starts_with("flexdmd.resources.") {
             return name.to_owned();

@@ -126,6 +126,10 @@ impl Playback {
         let source = if path.contains('|') {
             let clips = Self::sequence(&mut media, path)?;
             Source::Sequence(clips, fps.clamp(1, 240) as u64)
+        } else if path.to_ascii_lowercase().ends_with(".wmv") {
+            // Keep the script's original name when a WebM companion is provided.
+            let range = media.range(&format!("{path}.webm"))?;
+            Source::Video(display.streams.borrow_mut().open(range))
         } else if is_video(&path.to_ascii_lowercase()) {
             let range = media.range(path)?;
             Source::Video(display.streams.borrow_mut().open(range))

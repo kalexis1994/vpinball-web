@@ -2254,11 +2254,9 @@ impl Host for TableHost {
                 vpw_vbscript::scripting::Dictionary::new(),
             )));
         }
-        // And a table that remembers a preference between sessions asks for a
-        // file system. There is none here, and saying so is what lets the
-        // table take the path it takes the first time it is ever run.
-        if id.contains("filesystemobject") {
-            return Ok(Value::Object(Rc::new(vpw_vbscript::scripting::FileSystem)));
+        // Resolve project folders and display preferences inside this table only.
+        if id == "scripting.filesystemobject" || id == "wscript.shell" {
+            return Ok(self.state.flex_dmd.script_environment(&id));
         }
         Err(VbError::new(
             429,
