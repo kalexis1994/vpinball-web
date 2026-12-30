@@ -1,0 +1,128 @@
+# Visual Pinball Bundle v1
+
+A VPB preserves one VPX and its selected companions byte for byte. The native
+CLI reads the files locally. No library access is needed to restore them.
+
+## Use the native CLI
+
+From the workspace root, choose a new output file and a new extraction directory.
+On Windows the executable has an `.exe` suffix.
+
+```sh
+cargo build --locked -p vpw-package
+target/debug/vpw-package pack Game.vpx Game.vpb --rom-zip example_01.zip --asset Game.directb2s --asset launcher.json --asset launcher.jpg
+target/debug/vpw-package list Game.vpb
+target/debug/vpw-package verify Game.vpb
+target/debug/vpw-package unpack Game.vpb Game-restored
+```
+
+Repeat `--asset` for each companion. Supply the exact ZIP with `--rom-zip`.
+For a script-only table omit the ROM option. Use `--rom example_01` alone
+to record a missing external set. Such a bundle still requires that firmware
+to play. Verification checks storage integrity. Script matching happens on
+table load and the board validates the firmware at boot.
+
+The CLI selects VPB when packing to a `.vpb` destination. Use `.vpw` for
+[legacy packages](table-packages.md). To migrate, unpack the VPW and pack
+its original VPX, ROM and every asset into a new VPB. Retain the source.
+The legacy `append` operation only supports VPW.
+
+## Container choice
+
+| Layout considered | Advantage | Cost |
+| --- | --- | --- |
+| ZIP with a VPXZ-style layout | Existing tools can browse and extract companion folders | A separate manifest and ZIP directory need consistent names, offsets, roles and integrity checks |
+| Indexed frames as in VPW | One authoritative index, bounded independent reads and existing Rust decompression on native and WASM | Requires a VPB reader and explicit versioning |
+
+VPB uses indexed frames. Stored payloads avoid recompressing firmware ZIPs
+and launcher JPEGs. The indexed layout permits a single forward write to a
+non-seekable sink and direct access to a particular companion. A reader needs
+the file length and random access. Renaming a VPW or ZIP does not convert it.
+
+## Byte layout
+
+All lengths and offsets count bytes. Offsets are absolute from the first byte.
+
+| Region in order | Encoding |
+| --- | --- |
+| Header | Eight bytes, hex `56 50 42 1a 01 00 00 00`. The last four bytes are little-endian version 1 |
+| Payloads | Contiguous in index order, starting at offset 8, with no padding |
+| Index | UTF-8 JSON, at most 1 MiB |
+| Index length | Little-endian unsigned 32-bit integer |
+| Index digest | 32 raw SHA-256 bytes over the exact JSON bytes |
+
+Read the final 36 bytes, check the length against the file size and limit,
+then verify the digest before deserializing. Unknown versions, fields,
+roles, firmware states and codecs are errors. SHA-256 detects corruption.
+It provides no proof of authorship.
+
+## Index
+
+The root object contains `firmware` and an ordered `files` array.
+
+| Firmware object | Meaning |
+| --- | --- |
+| `{"status":"undeclared"}` | No set supplied. The caller must still check the table script |
+| `{"status":"embedded","set":"example_01"}` | Exactly one matching ZIP present |
+| `{"status":"missing","set":"example_01"}` | External dependency declared, ZIP absent |
+
+A set uses 1–64 ASCII letters, digits or underscores. Compare its name with
+the ZIP stem ignoring ASCII case. Keep the original ZIP filename and bytes.
+
+Each file has the following fields.
+
+| Field | Rule |
+| --- | --- |
+| `path` | One relative UTF-8 basename, 1–255 bytes |
+| `role` | Must agree with the filename as described below |
+| `codec` | `stored` for exact bytes or `zstd` for one independent Zstandard frame |
+| `offset` | Unsigned 64-bit start, equal to the end of the previous payload |
+| `stored_size` | Unsigned 64-bit length on disk, at most 2 GiB plus 16 MiB |
+| `original_size` | Unsigned 64-bit decoded length, at most 2 GiB |
+| `sha256` | 64 lowercase hexadecimal characters over the original bytes |
+
+The first entry is a required, nonempty `table` ending in `.vpx`. Only
+`firmware` may use `.zip`. Optional roles are `backglass` for one
+`.directb2s`, `profile` for `launcher.json`, `preview` for `launcher.jpg`
+and `asset` for other files. Extension and launcher matches ignore ASCII
+case. Nested VPB and VPW files are rejected. This version preserves file
+contents and names. Directory hierarchies, timestamps and permissions are
+outside v1. Future multimedia layouts require a compatible reader or a new
+version.
+
+The last payload ends exactly at the index. Stored lengths must match the
+original lengths. A Zstandard frame must have a nonzero stored size, a window
+of at most 16 MiB and no trailing bytes. Validate the decoded length, digest
+and any frame checksum. Limit the bundle to 512 entries and 4 GiB decoded.
+Reject duplicate lowercase names, separators, Windows reserved names and
+characters, control characters and trailing periods or spaces. Extraction
+creates a new directory with exclusively created files and attempts to remove
+partial output on failure.
+
+## Rust entry points
+
+- `pack_bundle` creates a new file. `write_bundle` accepts any `Write` sink
+  and reads local source paths. Discard unfinished streams after an error.
+- `Package::open` recognizes VPW and VPB by signature and checks the index.
+  `bundle_index` exposes VPB metadata. `manifest` exposes the common view.
+- `copy_entry`, `verify` and `unpack` stream payloads. Treat output as
+  provisional until verification returns success. `read_entry` and the current
+  player may allocate the whole requested entry. Browser export and memory
+  budgets belong to [stage 2](vpb-bundle-plan.md).
+
+## Reproduce the native checks
+
+```sh
+cargo test --locked -p vpw-package -p vpw-table
+cargo build --locked -p vpw-package
+cargo build --locked -p vpw-table --example dump
+python tools/verify_bundle_roundtrip.py tables --rom "Loose Game.vpx" roms/example_01.zip --report target/bundle-check.jsonl
+```
+
+Use a fresh report path. Repeat `--rom` for each loose VPX needing firmware.
+The [verifier](../tools/verify_bundle_roundtrip.py) takes all entries in each VPW.
+For loose tables it includes the specified ZIP and a same-stem DirectB2S.
+It uses temporary directories, runs each CLI operation in a fresh process,
+checks filenames, sizes, SHA-256 and every byte, and opens the bundle in the
+Rust table summary reader to check the selected firmware. This scope excludes
+board boot, gameplay and browser performance.

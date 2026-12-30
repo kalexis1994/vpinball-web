@@ -107,47 +107,11 @@ impl Manifest {
         Ok(())
     }
 
-    #[cfg(feature = "pack")]
-    pub(crate) fn write(&self, output: &mut impl io::Write) -> io::Result<()> {
-        let bytes = serde_json::to_vec(self)?;
-        if bytes.len() > MAX_MANIFEST_BYTES as usize {
-            return Err(invalid("manifest too large"));
-        }
-        output.write_all(&bytes)?;
-        output.write_all(&(bytes.len() as u32).to_le_bytes())?;
-        output.write_all(&Sha256::digest(bytes))
-    }
-
-    pub(crate) fn read(input: &mut (impl Read + Seek)) -> io::Result<Self> {
-        input.rewind()?;
-        let mut header = [0; HEADER.len()];
-        input.read_exact(&mut header)?;
-        if header != *HEADER {
-            return Err(invalid("unknown package format or version"));
-        }
-
-        let footer_offset = input.seek(SeekFrom::End(-(FOOTER_BYTES as i64)))?;
-        let mut length = [0; 4];
-        let mut checksum = [0; 32];
-        input.read_exact(&mut length)?;
-        input.read_exact(&mut checksum)?;
-        let length = u32::from_le_bytes(length);
-        if length > MAX_MANIFEST_BYTES || u64::from(length) + HEADER.len() as u64 > footer_offset {
-            return Err(invalid("invalid manifest length"));
-        }
-        let manifest_offset = footer_offset - u64::from(length);
-        input.seek(SeekFrom::Start(manifest_offset))?;
-        let mut bytes = vec![0; length as usize];
-        input.read_exact(&mut bytes)?;
-        if Sha256::digest(&bytes)[..] != checksum {
-            return Err(invalid("manifest checksum mismatch"));
-        }
-        let manifest: Self = serde_json::from_slice(&bytes)?;
-        manifest.validate_sources()?;
+    pub(crate) fn validate_payloads(&self, manifest_offset: u64) -> io::Result<()> {
+        self.validate_sources()?;
         let mut end = HEADER.len() as u64;
-        for file in &manifest.files {
-            if file.compressed_size == 0
-                || file.compressed_size > MAX_FILE_BYTES + (16 << 20)
+        for file in &self.files {
+            if file.compressed_size > MAX_FILE_BYTES + (16 << 20)
                 || file.sha256.len() != 64
                 || !file
                     .sha256
@@ -161,6 +125,55 @@ impl Manifest {
         if end != manifest_offset {
             return Err(invalid("payload lengths do not match package size"));
         }
-        Ok(manifest)
+        Ok(())
     }
+}
+
+#[cfg(feature = "pack")]
+pub(crate) fn write_index(index: &impl Serialize, output: &mut impl io::Write) -> io::Result<()> {
+    let bytes = serde_json::to_vec(index)?;
+    if bytes.len() > MAX_MANIFEST_BYTES as usize {
+        return Err(invalid("manifest too large"));
+    }
+    output.write_all(&bytes)?;
+    output.write_all(&(bytes.len() as u32).to_le_bytes())?;
+    output.write_all(&Sha256::digest(bytes))
+}
+
+pub(crate) fn read_index(
+    input: &mut (impl Read + Seek),
+) -> io::Result<(Manifest, Option<crate::BundleIndex>)> {
+    input.rewind()?;
+    let mut header = [0; HEADER.len()];
+    input.read_exact(&mut header)?;
+    if header != *HEADER && header != *crate::bundle::HEADER {
+        return Err(invalid("unknown package format or version"));
+    }
+
+    let footer_offset = input.seek(SeekFrom::End(-(FOOTER_BYTES as i64)))?;
+    let mut length = [0; 4];
+    let mut checksum = [0; 32];
+    input.read_exact(&mut length)?;
+    input.read_exact(&mut checksum)?;
+    let length = u32::from_le_bytes(length);
+    if length > MAX_MANIFEST_BYTES || u64::from(length) + HEADER.len() as u64 > footer_offset {
+        return Err(invalid("invalid manifest length"));
+    }
+    let manifest_offset = footer_offset - u64::from(length);
+    input.seek(SeekFrom::Start(manifest_offset))?;
+    let mut bytes = vec![0; length as usize];
+    input.read_exact(&mut bytes)?;
+    if Sha256::digest(&bytes)[..] != checksum {
+        return Err(invalid("manifest checksum mismatch"));
+    }
+    if header == *crate::bundle::HEADER {
+        let index: crate::BundleIndex = serde_json::from_slice(&bytes)?;
+        return Ok((index.validate(manifest_offset)?, Some(index)));
+    }
+    let manifest: Manifest = serde_json::from_slice(&bytes)?;
+    manifest.validate_payloads(manifest_offset)?;
+    if manifest.files.iter().any(|file| file.compressed_size == 0) {
+        return Err(invalid("empty compressed frame"));
+    }
+    Ok((manifest, None))
 }

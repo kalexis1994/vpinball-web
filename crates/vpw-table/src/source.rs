@@ -120,6 +120,9 @@ impl<'a> TableInput<'a> {
                 alternates,
             } => {
                 game_name.eq_ignore_ascii_case(&rom.set)
+                    || vpw_spike1::find(game_name)
+                        .and_then(vpw_spike1::Game::compatible_parent)
+                        .is_some_and(|set| set.eq_ignore_ascii_case(&rom.set))
                     || alternates
                         .iter()
                         .any(|name| name.eq_ignore_ascii_case(&rom.set))
@@ -145,6 +148,31 @@ impl<'a> TableInput<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn embedded_spike_firmware_uses_only_the_documented_parent() {
+        for (requested, parent) in [("primus_103", "primus_104"), ("pabst_101", "pabst_102")] {
+            let input = TableInput {
+                bytes: Cow::Borrowed(&[]),
+                artwork: Default::default(),
+                rom: Some(EmbeddedRom {
+                    set: parent.into(),
+                    sha256: String::new(),
+                    bytes: vec![],
+                }),
+            };
+            let script = format!("Const cGameName = \"{requested}\"\nController.Run");
+            assert_eq!(
+                input.requirement(&script).unwrap().zip_file_name(),
+                Some(format!("{parent}.zip"))
+            );
+            assert!(
+                input
+                    .requirement("cGameName = \"wnbjm_155\"\nController.Run")
+                    .is_err()
+            );
+        }
+    }
 
     #[test]
     fn script_alternatives_are_valid_but_unrelated_embedded_sets_are_rejected() {

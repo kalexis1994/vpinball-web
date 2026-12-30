@@ -28,13 +28,25 @@ pub fn pack(
     rom_set: Option<String>,
     destination: &Path,
 ) -> io::Result<Manifest> {
+    let manifest = source_manifest(table, assets, rom_set)?;
+    let paths = std::iter::once(table).chain(assets.iter().map(PathBuf::as_path));
+    write_package(destination, manifest, 0, paths, |output| {
+        output.write_all(HEADER)
+    })
+}
+
+pub(crate) fn source_manifest(
+    table: &Path,
+    assets: &[PathBuf],
+    rom_set: Option<String>,
+) -> io::Result<Manifest> {
     if assets.len() >= MAX_FILES {
         return Err(invalid("too many assets"));
     }
     let paths = std::iter::once(table).chain(assets.iter().map(PathBuf::as_path));
     let manifest = Manifest {
         rom_set,
-        files: paths.clone().map(source_entry).collect::<io::Result<_>>()?,
+        files: paths.map(source_entry).collect::<io::Result<_>>()?,
     };
     manifest.validate_sources()?;
     if let Some(index) = manifest.rom_index() {
@@ -44,9 +56,7 @@ pub fn pack(
             return Err(invalid("expected a nonempty ROM ZIP"));
         }
     }
-    write_package(destination, manifest, 0, paths, |output| {
-        output.write_all(HEADER)
-    })
+    Ok(manifest)
 }
 
 /// Preserve every existing compressed frame, including embedded firmware.
@@ -59,7 +69,15 @@ pub fn append_assets(
     let crate::Package {
         mut reader,
         mut manifest,
+        bundle,
     } = crate::Package::open(File::open(source)?)?;
+    if bundle.is_some()
+        || destination
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("vpb"))
+    {
+        return Err(invalid("append supports only VPW packages"));
+    }
     let prefix = HEADER.len() as u64
         + manifest
             .files
@@ -97,20 +115,26 @@ fn write_package<'a>(
     paths: impl Iterator<Item = &'a Path>,
     write_prefix: impl FnOnce(&mut File) -> io::Result<()>,
 ) -> io::Result<Manifest> {
-    let mut output = File::create_new(destination)?;
-    let result = (|| {
-        write_prefix(&mut output)?;
+    create_output(destination, |output| {
+        write_prefix(output)?;
         for (path, entry) in paths.zip(&mut manifest.files[preserved_count..]) {
             let start = output.stream_position()?;
-            let mut encoder = zstd::stream::write::Encoder::new(&mut output, 6)?;
+            let mut encoder = zstd::stream::write::Encoder::new(&mut *output, 6)?;
             entry.sha256 = copy_exact(File::open(path)?, &mut encoder, entry.original_size)?;
             encoder.finish()?;
             entry.compressed_size = output.stream_position()? - start;
         }
-        manifest.write(&mut output)?;
-        output.flush()?;
+        crate::format::write_index(&manifest, output)?;
         Ok(manifest)
-    })();
+    })
+}
+
+pub(crate) fn create_output<T>(
+    destination: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<T>,
+) -> io::Result<T> {
+    let mut output = File::create_new(destination)?;
+    let result = write(&mut output).and_then(|value| output.flush().map(|()| value));
     if result.is_err() {
         drop(output);
         let _ = fs::remove_file(destination);

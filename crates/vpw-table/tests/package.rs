@@ -105,6 +105,63 @@ fn package_and_vpx_share_summary_script_profile_and_scene() {
 }
 
 #[test]
+fn bundle_loads_the_selected_firmware_backglass_and_original_physics() {
+    let directory = std::env::temp_dir().join(format!("vpb-load-{}", std::process::id()));
+    fs::create_dir(&directory).unwrap();
+    let source = directory.join("test.vpx");
+    let glass = directory.join("test.directB2S");
+    let archive = directory.join("example_01.zip");
+    let bundle = directory.join("test.vpb");
+    let firmware = b"PK\x03\x04opaque test firmware";
+    let original = table_with_modern_physics();
+    fs::write(&source, &original).unwrap();
+    fs::write(&glass, b"backglass").unwrap();
+    fs::write(&archive, firmware).unwrap();
+    vpw_package::pack_bundle(
+        &source,
+        &[archive, glass],
+        Some("example_01".into()),
+        &bundle,
+    )
+    .unwrap();
+
+    let bytes = fs::read(&bundle).unwrap();
+    assert_eq!(
+        vpw_table::embedded_backglass(&bytes).unwrap().unwrap(),
+        b"backglass"
+    );
+    assert!(summarize(&bytes).unwrap().rom_embedded);
+    assert_eq!(
+        summarize(&bytes).unwrap().rom,
+        summarize(&original).unwrap().rom
+    );
+    for parsed in [
+        ParsedTable::from_path(&bundle),
+        ParsedTable::from_bytes(&bytes),
+    ] {
+        let table = parsed.unwrap();
+        let rom = table.embedded_rom.as_ref().unwrap();
+        assert_eq!(rom.read("EXAMPLE_01").unwrap(), firmware);
+        assert!(rom.read("unrelated").is_none());
+        let (vpx, scene, profile) = table.into_scene(None);
+        assert_eq!(profile, PhysicsProfile::V10_9);
+        assert_eq!(scene.physics.profile, profile);
+        assert_eq!(
+            vpx.gamedata.code.string,
+            parse_for_play(&original).unwrap().gamedata.code.string
+        );
+    }
+
+    let other = directory.join("unrelated.zip");
+    fs::write(&other, firmware).unwrap();
+    let mut mismatch = Vec::new();
+    vpw_package::write_bundle(&source, &[other], Some("unrelated".into()), &mut mismatch).unwrap();
+    assert!(summarize(&mismatch).is_err());
+    assert!(ParsedTable::from_bytes(&mismatch).is_err());
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn unsupported_package_is_not_retried_as_vpx() {
     let error = summarize(b"VPW\x1a\x02\0\0\0").unwrap_err();
     assert!(error.to_string().contains("package format or version"));

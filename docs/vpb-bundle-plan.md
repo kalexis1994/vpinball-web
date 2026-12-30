@@ -1,7 +1,7 @@
 # Visual Pinball Bundle implementation plan
 
-**Status** — Baseline reviewed. The next change is a small Rust round trip.
-All VPB behavior below is proposed until its acceptance checks pass.
+**Status** — Stages 0 and 1 complete. Native packaging and extraction are
+available. Browser memory measurements and streaming are next.
 
 **Goal** — From **Settings → Content**, choose **Export as Bundle** on a table,
 save one `.vpb` locally, then import it into an empty library and play offline.
@@ -92,24 +92,32 @@ under `target/` and keep local tables, firmware and artwork out of Git.
 
 ### 1. Specify VPB v1 and prove the Rust round trip
 
-- [ ] Write the binary and manifest specification in `docs/vpb-format.md`.
+- [x] Write the [binary and manifest specification](vpb-format.md).
   Define a distinct signature and version, a bounded index, relative paths,
   roles, codecs, byte offsets, sizes and SHA-256 for each logical payload.
   Compare ZIP-compatible storage with the existing indexed VPW frames
   before committing to a container.
-- [ ] Implement the smallest native reader and sequential writer in
+- [x] Implement the smallest native reader and sequential writer in
   [vpw-package](../crates/vpw-package/src/lib.rs). Support one exact VPX,
   optional firmware ZIP, DirectB2S, launcher profile and preview. Model
   required, optional and missing dependencies explicitly.
-- [ ] Test stream output without seeking. Reject unsafe paths, duplicate
+- [x] Test stream output without seeking. Reject unsafe paths, duplicate
   case-folded names, overlapping ranges, oversized reads, truncated content,
   unknown required codecs and digest mismatches.
-- [ ] Use synthetic fixtures in CI. Locally test a script-only table, a
+- [x] Use synthetic fixtures in CI. Locally test a script-only table, a
   ROM table and a package with DirectB2S. Compare every original entry
   byte for byte after extraction, including the ZIP. Keep originals untouched.
 
 **Exit** — A fresh process reads each bundle, verifies every entry and
 loads the same table and firmware. Existing VPW tests pass. No UI required.
+
+**Local evidence** — The [round-trip verifier](../tools/verify_bundle_roundtrip.py)
+checked 30 VPW sources and three loose VPX files. All 128 payloads matched
+byte for byte, including 30 firmware ZIPs, four DirectB2S files, 30 profiles,
+30 previews and one PDF. The Rust summary reader selected the expected ROM
+for all 30 firmware tables and reported three script-only tables. This run
+checked selection and integrity. Full games remain a later acceptance check.
+The local report is `target/vpb-stage1.jsonl`.
 
 ### 2. Bound memory on import and export
 

@@ -1,7 +1,8 @@
 # Lossless table packages
 
-For the proposed **Export as Bundle** workflow and cabinet artwork convention,
-see the [VPB implementation plan](vpb-bundle-plan.md).
+For native VPB packaging and extraction, see [VPB v1](vpb-format.md).
+The [implementation plan](vpb-bundle-plan.md) covers the proposed
+**Export as Bundle** workflow and cabinet artwork convention.
 
 `vpw-package` provides a Rust reader and a native CLI. A VPW v1 package preserves one
 VPX and optional loose assets byte for byte. It never parses or rewrites the
@@ -33,8 +34,8 @@ Version 1 identifies the optional ROM by a single case-insensitive match
 between the filename and `<rom_set>.zip`. Readers predating embedded firmware
 reject ZIP entries. Packages written before this extension remain readable.
 The engine accepts declared script alternatives and rejects unrelated sets,
-with the existing compatibility
-exception for Theatre of Magic's `tom_13` parent. Board initialization still
+with compatibility exceptions for Theatre of Magic's `tom_13` parent
+and the documented SPIKE parents for Primus and Pabst. Board initialization still
 validates firmware contents. Only package ROMs you can use and distribute
 packages only when you have permission for all their contents.
 

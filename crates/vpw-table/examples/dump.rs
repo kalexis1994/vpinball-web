@@ -1,11 +1,11 @@
-//! Dumps the summary of one or more `.vpx` files. A development tool.
+//! Print table summaries from VPX, VPW or VPB files for local diagnostics.
 //!
 //!     cargo run -p vpw-table --example dump -- table.vpx [other.vpx ...]
 
 fn main() {
     let paths: Vec<String> = std::env::args().skip(1).collect();
     if paths.is_empty() {
-        eprintln!("usage: dump <file.vpx> [...]");
+        eprintln!("usage: dump <table.vpx|package.vpw|bundle.vpb> [...]");
         std::process::exit(2);
     }
 

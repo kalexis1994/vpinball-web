@@ -6,6 +6,7 @@ __pycache__/
 *.tsbuildinfo
 *.vpx
 *.vpw
+*.vpb
 web/.env.local
 web/debug-assets/
 /sound.wav

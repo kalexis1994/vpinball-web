@@ -2259,6 +2259,7 @@ dependencies = [
  "vpw-math",
  "vpw-package",
  "vpw-physics",
+ "vpw-spike1",
 ]
 
 [[package]]

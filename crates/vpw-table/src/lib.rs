@@ -1,4 +1,4 @@
-//! Read VPX tables and VPW packages for the menu and game.
+//! Read VPX tables, VPW packages and VPB bundles for the menu and game.
 //!
 //! Parsing the container (OLE Compound File + BIFF records) is done by the
 //! [`vpin`] crate, so all we do here is build the summary the UI consumes.

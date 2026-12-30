@@ -6,11 +6,11 @@ use std::process::ExitCode;
 use vpw_package::{Package, pack};
 
 const USAGE: &str = "Usage:
-  vpw-package pack TABLE.vpx OUTPUT.vpw [--rom SET | --rom-zip SET.zip] [--asset FILE]...
-  vpw-package list PACKAGE.vpw
+  vpw-package pack TABLE.vpx OUTPUT.{vpb|vpw} [--rom SET | --rom-zip SET.zip] [--asset FILE]...
+  vpw-package list PACKAGE.{vpb|vpw}
   vpw-package append PACKAGE.vpw OUTPUT.vpw ASSET...
-  vpw-package verify PACKAGE.vpw
-  vpw-package unpack PACKAGE.vpw NEW_DIRECTORY";
+  vpw-package verify PACKAGE.{vpb|vpw}
+  vpw-package unpack PACKAGE.{vpb|vpw} NEW_DIRECTORY";
 
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);
@@ -58,7 +58,15 @@ fn run() -> Result<(), Box<dyn Error>> {
                 return Err(USAGE.into());
             }
         }
-        pack(Path::new(&source), &assets, rom, Path::new(&destination))?;
+        let destination = Path::new(&destination);
+        if destination
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("vpb"))
+        {
+            vpw_package::pack_bundle(Path::new(&source), &assets, rom, destination)?;
+        } else {
+            pack(Path::new(&source), &assets, rom, destination)?;
+        }
         return Ok(());
     }
 
@@ -68,7 +76,13 @@ fn run() -> Result<(), Box<dyn Error>> {
     }
     let mut package = Package::open(File::open(source)?)?;
     match (operation.to_str(), destination) {
-        (Some("list"), None) => println!("{}", serde_json::to_string_pretty(package.manifest())?),
+        (Some("list"), None) => {
+            let json = match package.bundle_index() {
+                Some(index) => serde_json::to_string_pretty(index)?,
+                None => serde_json::to_string_pretty(package.manifest())?,
+            };
+            println!("{json}");
+        }
         (Some("verify"), None) => package.verify()?,
         (Some("unpack"), Some(path)) => package.unpack(Path::new(&path))?,
         _ => return Err(USAGE.into()),

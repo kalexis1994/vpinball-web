@@ -16,7 +16,7 @@ fn parse_vpx(bytes: &[u8]) -> io::Result<VPX> {
     Ok(vpx)
 }
 
-/// Parse a loose table or the primary table frame of a VPW package.
+/// Parse a loose table or the primary table in a VPW or VPB container.
 pub fn parse_for_play(bytes: &[u8]) -> io::Result<VPX> {
     parse_vpx(&TableInput::from_bytes(bytes)?.bytes)
 }

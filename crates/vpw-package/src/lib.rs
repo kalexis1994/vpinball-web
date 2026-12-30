@@ -1,5 +1,11 @@
-//! Streaming, lossless VPW packages with optional embedded firmware.
+//! Streaming, lossless VPW packages and VPB bundles with optional embedded firmware.
 
+mod bundle;
+pub use bundle::{BundleFile, BundleIndex, Codec, FileRole, Firmware};
+#[cfg(feature = "pack")]
+mod bundle_writer;
+#[cfg(feature = "pack")]
+pub use bundle_writer::{pack_bundle, write_bundle};
 mod format;
 #[cfg(feature = "pack")]
 mod writer;
@@ -39,19 +45,29 @@ fn copy_exact(mut input: impl Read, mut output: impl Write, expected: u64) -> io
 /// Sniff the signature separately from the version so unsupported versions
 /// produce a package error instead of falling through to the VPX parser.
 pub fn is_package(prefix: &[u8]) -> bool {
-    prefix.starts_with(&HEADER[..4])
+    prefix.starts_with(&HEADER[..4]) || prefix.starts_with(&bundle::HEADER[..4])
 }
 
 pub struct Package<R> {
     reader: R,
     manifest: Manifest,
+    bundle: Option<BundleIndex>,
 }
 
 impl<R: Read + Seek> Package<R> {
     /// Validate the index without decompressing payloads.
     pub fn open(mut reader: R) -> io::Result<Self> {
-        let manifest = Manifest::read(&mut reader)?;
-        Ok(Self { reader, manifest })
+        let (manifest, bundle) = format::read_index(&mut reader)?;
+        Ok(Self {
+            reader,
+            manifest,
+            bundle,
+        })
+    }
+
+    /// VPB-specific layout. Legacy VPW files have only the common manifest.
+    pub fn bundle_index(&self) -> Option<&BundleIndex> {
+        self.bundle.as_ref()
     }
 
     pub fn manifest(&self) -> &Manifest {
@@ -65,22 +81,51 @@ impl<R: Read + Seek> Package<R> {
 
     /// Read a verified file by its position in the validated manifest.
     pub fn read_entry(&mut self, index: usize) -> io::Result<Vec<u8>> {
-        let files = &self.manifest.files;
-        let entry = files
+        let entry = self
+            .manifest
+            .files
             .get(index)
             .ok_or_else(|| invalid("entry index out of bounds"))?;
-        let offset = files[..index]
-            .iter()
-            .fold(HEADER.len() as u64, |offset, file| {
-                offset + file.compressed_size
-            });
-        self.reader.seek(SeekFrom::Start(offset))?;
         let mut bytes = Vec::new();
         bytes
             .try_reserve_exact(entry.original_size as usize)
             .map_err(io::Error::other)?;
-        decode_frame(&mut self.reader, entry, &mut bytes)?;
+        self.copy_entry(index, &mut bytes)?;
         Ok(bytes)
+    }
+
+    /// Stream one entry. Discard the output if verification fails.
+    pub fn copy_entry(&mut self, index: usize, output: impl Write) -> io::Result<()> {
+        let files = &self.manifest.files;
+        if index >= files.len() {
+            return Err(invalid("entry index out of bounds"));
+        }
+        let offset = if let Some(bundle) = &self.bundle {
+            bundle.files[index].offset
+        } else {
+            files[..index]
+                .iter()
+                .fold(HEADER.len() as u64, |offset, file| {
+                    offset + file.compressed_size
+                })
+        };
+        self.reader.seek(SeekFrom::Start(offset))?;
+        self.decode_entry(index, output)
+    }
+
+    fn decode_entry(&mut self, index: usize, mut output: impl Write) -> io::Result<()> {
+        let entry = &self.manifest.files[index];
+        if let Some(bundle) = &self.bundle
+            && bundle.files[index].codec == Codec::Stored
+        {
+            let mut input = (&mut self.reader).take(entry.compressed_size);
+            let digest = copy_exact(&mut input, &mut output, entry.original_size)?;
+            if digest != entry.sha256 {
+                return Err(invalid(&format!("checksum mismatch for {}", entry.name)));
+            }
+            return output.flush();
+        }
+        decode_frame(&mut self.reader, entry, output)
     }
 
     pub fn verify(&mut self) -> io::Result<()> {
@@ -111,8 +156,8 @@ impl<R: Read + Seek> Package<R> {
         mut output: impl FnMut(&Entry) -> io::Result<W>,
     ) -> io::Result<()> {
         self.reader.seek(SeekFrom::Start(HEADER.len() as u64))?;
-        for entry in &self.manifest.files {
-            decode_frame(&mut self.reader, entry, output(entry)?)?;
+        for index in 0..self.manifest.files.len() {
+            self.decode_entry(index, output(&self.manifest.files[index])?)?;
         }
         Ok(())
     }
