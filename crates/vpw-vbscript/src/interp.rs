@@ -43,6 +43,8 @@ use crate::parser;
 use crate::value::{Array, Value};
 
 mod arguments;
+mod generated;
+mod locals;
 
 /// How deep procedure calls may nest.
 ///
@@ -53,7 +55,7 @@ const MAX_CALL_DEPTH: u32 = 256;
 
 /// One procedure's activation.
 struct Frame {
-    locals: Vars,
+    locals: locals::Locals,
     consts: Vars,
     /// The instance whose method is running, if this is one.
     me: Option<Rc<Instance>>,
@@ -66,9 +68,9 @@ struct Frame {
 }
 
 impl Frame {
-    fn new() -> Self {
+    fn new(locals: locals::Locals) -> Self {
         Self {
-            locals: Vars::new(),
+            locals,
             consts: Vars::new(),
             me: None,
             result: None,
@@ -145,6 +147,7 @@ impl Object for ErrObject {
 
 /// A parsed and running script.
 pub struct Interpreter {
+    generated: generated::GeneratedCode,
     globals: RefCell<Vars>,
     procs: RefCell<NameMap<Rc<Proc>>>,
     classes: RefCell<NameMap<Rc<ClassDef>>>,
@@ -189,6 +192,7 @@ impl Default for Interpreter {
 impl Interpreter {
     pub fn new(host: Rc<dyn Host>) -> Self {
         Self {
+            generated: generated::GeneratedCode::default(),
             globals: RefCell::new(Vars::new()),
             #[cfg(not(target_arch = "wasm32"))]
             stmts: std::cell::Cell::new(0),
@@ -244,8 +248,13 @@ impl Interpreter {
         let Some(p) = self.lookup_proc(name) else {
             return Ok(None);
         };
-        let args: Vec<Slot> = args.iter().map(|v| slot(v.clone())).collect();
-        self.invoke(&p, &args, None).map(Some)
+        self.call_resolved(&p, args).map(Some)
+    }
+
+    /// Invoke the procedure whose signature the host just inspected.
+    pub fn call_resolved(&self, procedure: &Rc<Proc>, args: &[Value]) -> Result<Value> {
+        let slots = args.iter().map(|v| slot(v.clone())).collect();
+        self.invoke(procedure, slots, None)
     }
 
     /// Whether the script declared a procedure with this name.
@@ -382,7 +391,8 @@ impl Interpreter {
         (self.stmts.replace(0), self.exprs.replace(0))
     }
 
-    fn lookup_proc(&self, name: &str) -> Option<Rc<Proc>> {
+    /// Resolve afresh for each event because ExecuteGlobal can replace a handler.
+    pub fn lookup_proc(&self, name: &str) -> Option<Rc<Proc>> {
         // Every call a script makes comes through here, so it folds on the
         // stack: see [`fold_into`].
         let mut buf = [0u8; MAX_NAME];
@@ -781,7 +791,7 @@ impl Interpreter {
                     Some(cell) => cell,
                     None => {
                         if let Some((p, me)) = self.me_setter(name) {
-                            self.invoke(&p, &[slot(v)], Some(me))?;
+                            self.invoke(&p, vec![slot(v)], Some(me))?;
                             return Ok(());
                         }
                         self.declare_checked(name)?
@@ -810,15 +820,25 @@ impl Interpreter {
             // `a(1) = x` — a subscript, or a parameterised property on an
             // object, or a `Property Let` with an index.
             Expr::Index { base, args } => {
-                let subs = self.eval_args(args)?;
+                // Evaluate once, before resolving the target. Index expressions
+                // can run script and change which array the name refers to.
+                let single;
+                let multiple;
+                let subs: &[Value] = if let [Some(index)] = args.as_slice() {
+                    single = [self.eval(index)?];
+                    &single
+                } else {
+                    multiple = self.eval_args(args)?;
+                    &multiple
+                };
                 match &**base {
                     Expr::Member { base: b, name } => {
                         let obj = self.eval(b)?;
-                        self.set_member(&obj, name, &subs, v)
+                        self.set_member(&obj, name, subs, v)
                     }
                     Expr::WithMember { name } => {
                         let obj = self.current_with()?;
-                        self.set_member(&obj, name, &subs, v)
+                        self.set_member(&obj, name, subs, v)
                     }
                     Expr::Ident(name) => {
                         // A parameterised `Property Let` of the class we are
@@ -833,14 +853,14 @@ impl Interpreter {
                             let mut slots: Vec<Slot> =
                                 subs.iter().map(|a| slot(a.clone())).collect();
                             slots.push(slot(v));
-                            self.invoke(&p, &slots, Some(me))?;
+                            self.invoke(&p, slots, Some(me))?;
                             return Ok(());
                         }
                         let cell = cell.ok_or_else(|| Error::undefined_variable(name))?;
-                        self.set_indexed(read(&cell), &subs, v, set)
+                        self.set_indexed(read(&cell), subs, v, set)
                     }
                     // jagged(i)(j): keep the inner array as an lvalue, not a copy.
-                    Expr::Index { .. } => self.set_indexed(self.eval(base)?, &subs, v, set),
+                    Expr::Index { .. } => self.set_indexed(self.eval(base)?, subs, v, set),
                     _ => Err(Error::type_mismatch()),
                 }
             }
@@ -852,13 +872,21 @@ impl Interpreter {
     fn set_indexed(&self, target: Value, args: &[Value], v: Value, set: bool) -> Result<()> {
         match target {
             Value::Array(a) => {
-                let subs = ints(args)?;
+                let single;
+                let multiple;
+                let subs: &[i32] = if let [index] = args {
+                    single = [index.to_int()?];
+                    &single
+                } else {
+                    multiple = ints(args)?;
+                    &multiple
+                };
                 let value = if set && v.is_object() {
                     v
                 } else {
                     self.devalue(v)?
                 };
-                a.borrow_mut().set(&subs, value)
+                a.borrow_mut().set(subs, value)
             }
             obj if obj.is_object() => self.set_member(&obj, "", args, v),
             _ => Err(Error::type_mismatch()),
@@ -889,7 +917,7 @@ impl Interpreter {
         }) {
             let mut slots: Vec<Slot> = args.iter().map(|a| slot(a.clone())).collect();
             slots.push(slot(v));
-            self.invoke(&p, &slots, Some(inst.clone()))?;
+            self.invoke(&p, slots, Some(inst.clone()))?;
             return Ok(());
         }
         if let Some(cell) = inst.field(name) {
@@ -976,10 +1004,10 @@ impl Interpreter {
             return Ok(Value::Instance(me));
         }
         if let Some((p, me)) = self.me_member(name) {
-            return self.invoke(&p, &[], Some(me));
+            return self.invoke(&p, Vec::new(), Some(me));
         }
         if let Some(p) = self.lookup_proc(name) {
-            return self.invoke(&p, &[], self.current_me());
+            return self.invoke(&p, Vec::new(), self.current_me());
         }
         if let Some(v) = self.builtin_value(name)? {
             return Ok(v);
@@ -1034,7 +1062,7 @@ impl Interpreter {
                     // A variable holding what `GetRef` returned.
                     Value::Proc(p) => {
                         let slots = self.eval_arg_slots(&p, args)?;
-                        return self.invoke(&p, &slots, self.current_me());
+                        return self.invoke(&p, slots, self.current_me());
                     }
                     v if v.is_object() => {
                         return self.invoke_member_args(&v, "", args, false);
@@ -1051,12 +1079,12 @@ impl Interpreter {
             // the same name.
             if let Some((p, me)) = self.me_member(name) {
                 let slots = self.eval_arg_slots(&p, args)?;
-                return self.invoke(&p, &slots, Some(me));
+                return self.invoke(&p, slots, Some(me));
             }
             // Then a procedure the script declared.
             if let Some(p) = self.lookup_proc(name) {
                 let slots = self.eval_arg_slots(&p, args)?;
-                return self.invoke(&p, &slots, self.current_me());
+                return self.invoke(&p, slots, self.current_me());
             }
             // Plan explicit host outputs before evaluating any subscripts.
             let host = self.host_global(name);
@@ -1097,10 +1125,10 @@ impl Interpreter {
             && self.lookup(name).is_none()
         {
             if let Some((p, me)) = self.me_member(name) {
-                return self.invoke(&p, &[], Some(me));
+                return self.invoke(&p, Vec::new(), Some(me));
             }
             if let Some(p) = self.lookup_proc(name) {
-                return self.invoke(&p, &[], self.current_me());
+                return self.invoke(&p, Vec::new(), self.current_me());
             }
         }
         // A variable holding a procedure reference, called with no arguments.
@@ -1165,7 +1193,7 @@ impl Interpreter {
             return Err(Error::object_required());
         };
         let slots: Vec<Slot> = args.iter().map(|a| slot(a.clone())).collect();
-        self.invoke(p, &slots, self.current_me())
+        self.invoke(p, slots, self.current_me())
     }
 
     fn call_member(&self, obj: &Value, name: &str, args: &[Value]) -> Result<Value> {
@@ -1185,7 +1213,7 @@ impl Interpreter {
     ) -> Result<Value> {
         if let Some(p) = arguments::readable_member(inst, name) {
             let slots: Vec<Slot> = args.iter().map(|a| slot(a.clone())).collect();
-            return self.invoke(&p, &slots, Some(inst.clone()));
+            return self.invoke(&p, slots, Some(inst.clone()));
         }
         if let Some(cell) = inst.field(name) {
             let v = read(&cell);
@@ -1228,7 +1256,7 @@ impl Interpreter {
         // `Class_Initialize` is the constructor. It takes no arguments, which
         // is why VBScript classes so often have an `Init` method as well.
         if let Some(p) = find_member(&def, "Class_Initialize", |_| true) {
-            self.invoke(&p, &[], Some(inst.clone()))?;
+            self.invoke(&p, Vec::new(), Some(inst.clone()))?;
         }
         Ok(Value::Instance(inst))
     }
@@ -1236,7 +1264,7 @@ impl Interpreter {
     // -- calling -----------------------------------------------------------
 
     /// Runs a procedure.
-    fn invoke(&self, p: &Rc<Proc>, args: &[Slot], me: Option<Rc<Instance>>) -> Result<Value> {
+    fn invoke(&self, p: &Rc<Proc>, args: Vec<Slot>, me: Option<Rc<Instance>>) -> Result<Value> {
         // Too many arguments is an error; too few is not. VBScript leaves the
         // missing ones `Empty`, and tables call handlers with fewer arguments
         // than declared all the time.
@@ -1259,17 +1287,8 @@ impl Interpreter {
         // and the other way round.
         let _rule = self.with_option_explicit(p.option_explicit);
 
-        let mut frame = Frame::new();
+        let mut frame = Frame::new(locals::Locals::bind(p, args));
         frame.me = me;
-        for (i, param) in p.params.iter().enumerate() {
-            let cell = match args.get(i) {
-                // `ByVal` copies into a cell of its own; `ByRef` aliases.
-                Some(a) if param.by_val => slot(read(a).copy_variant()),
-                Some(a) => a.clone(),
-                None => slot(Value::Empty),
-            };
-            frame.locals.set_slot(&param.name, cell);
-        }
         if p.is_function {
             // A function returns whatever it assigned to its own name, and
             // `Empty` if it assigned nothing.
@@ -1667,13 +1686,16 @@ impl Interpreter {
             // re-enter the parser, which is why they live here.
             "eval" => {
                 let src = arg(0).to_str()?;
-                let e = parser::parse_expression(&src)?;
+                let e = self.generated.expression(&src)?;
                 let _relaxed = self.without_option_explicit();
                 self.eval(&e).map(Some)
             }
             "execute" => {
                 let src = arg(0).to_str()?;
-                let program = parser::parse(&src).map_err(|e| blame_generated(e, &src))?;
+                let program = self
+                    .generated
+                    .statements(&src)
+                    .map_err(|e| blame_generated(e, &src))?;
                 let _relaxed = self.without_option_explicit();
                 self.hoist(&program.body);
                 // Blamed on the way out: the line number belongs to *this*

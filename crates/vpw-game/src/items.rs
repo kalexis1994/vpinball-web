@@ -382,8 +382,7 @@ pub struct Item {
     kick_scatter: f32,
     visual: Visual,
     engine: Rc<RefCell<Engine>>,
-    /// Shared by every item: set whenever any timer is armed, disarmed or
-    /// given a new interval. See [`Items::armed`].
+    /// Shared by every item. Set when a timer enters or leaves the armed list.
     timers_changed: Rc<Cell<bool>>,
 }
 
@@ -880,30 +879,12 @@ impl Item {
             }
             "isdropped" => self.set_dropped(value.to_bool()?),
 
-            "enabled" if self.kind == Kind::Timer => {
-                self.timer.enabled.set(value.to_bool()?);
-                self.timer.due_ms.set(f64::NAN);
-                self.timers_changed.set(true);
-            }
-            "timerenabled" => {
-                self.timer.enabled.set(value.to_bool()?);
-                // Switching a timer on restarts its countdown: the original
-                // runs the whole of `SetInterval` here, and that sets the next
-                // fire to *now plus one interval*
-                // (`Player::TimerStateChange`, `player.cpp:1361`). It does not
-                // fire on the next tick — a table that arms a one-second timer
-                // gets it in a second, not immediately. `NaN` is that "not
-                // scheduled yet" state; the loop, which is the only code that
-                // knows what time it is, fills it in.
-                self.timer.due_ms.set(f64::NAN);
-                self.timers_changed.set(true);
-            }
+            "enabled" if self.kind == Kind::Timer => self.enable_timer(value.to_bool()?),
+            "timerenabled" => self.enable_timer(value.to_bool()?),
             "timerinterval" | "interval" => {
+                // The armed list stores every enabled timer. Each phase reads
+                // the live interval, including changes made by earlier handlers.
                 self.timer.interval.set(clamp_interval(value.to_number()?));
-                // The interval decides *which* list this timer belongs to —
-                // the clock's, the frame's, or neither — so a change to it
-                // invalidates the cache just as arming it does.
-                self.timers_changed.set(true);
             }
             "rotx" => set_placement(&v.rot_and_tra, 0, value.to_number()?),
             "roty" => set_placement(&v.rot_and_tra, 1, value.to_number()?),
@@ -917,6 +898,15 @@ impl Item {
             _ => return Ok(false),
         }
         Ok(true)
+    }
+
+    fn enable_timer(&self, enabled: bool) {
+        // Player::TimerStateChange restarts even an already enabled timer.
+        // Only a membership change requires rebuilding the ordered list.
+        self.timer.due_ms.set(f64::NAN);
+        if self.timer.enabled.replace(enabled) != enabled {
+            self.timers_changed.set(true);
+        }
     }
 
     /// Drops a target out of the playfield, or raises it back.
@@ -1738,6 +1728,9 @@ fn set_placement(cell: &Cell<[f32; 9]>, i: usize, v: f64) {
 pub struct Items {
     pub(super) ball_refs: Rc<crate::BallRefs>,
     lamps: Vec<Rc<Item>>,
+    pub(super) drop_targets: Vec<Rc<Item>>,
+    shape_owners: Vec<usize>,
+    trigger_owners: Vec<usize>,
     by_name: HashMap<Box<str>, Rc<Item>>,
     /// Meshes and light maps refer to original file indices. Leave a vacant
     /// slot for each unnamed item so frame sync can use direct indexing.
@@ -1794,7 +1787,8 @@ impl Items {
             }
         }
         // The engine stores enabled triggers in file order.
-        let mut trigger_index = 0usize;
+        let mut trigger_owners = Vec::new();
+        let mut drop_targets = Vec::new();
         let ball_refs = Rc::new(crate::BallRefs::new(
             engine.clone(),
             vpx.gamedata
@@ -1814,8 +1808,8 @@ impl Items {
 
             let trigger = match item {
                 vpin::vpx::gameitem::GameItemEnum::Trigger(t) if t.is_enabled => {
-                    let i = trigger_index;
-                    trigger_index += 1;
+                    let i = trigger_owners.len();
+                    trigger_owners.push(index);
                     Some(i)
                 }
                 _ => None,
@@ -1907,11 +1901,22 @@ impl Items {
                 entry.visual.collidable.set(false);
                 entry.set_collidable(false);
             }
+            if entry.drops() {
+                drop_targets.push(entry.clone());
+            }
             by_name.insert(name.to_ascii_lowercase().into_boxed_str(), entry.clone());
             by_file_index[index] = Some(entry);
             named_count += 1;
         }
         Self {
+            drop_targets,
+            // Anonymous colliders use the same out-of-range lookup as a
+            // missing file item. Keep one machine word per shape.
+            shape_owners: owners
+                .iter()
+                .map(|owner| owner.unwrap_or(usize::MAX))
+                .collect(),
+            trigger_owners,
             lamps: by_file_index
                 .iter()
                 .flatten()
@@ -1992,12 +1997,12 @@ impl Items {
 
     /// The item that owns a given collision shape.
     pub fn by_shape(&self, shape: usize) -> Option<&Rc<Item>> {
-        self.iter().find(|i| i.shapes.contains(&shape))
+        self.by_index(*self.shape_owners.get(shape)?)
     }
 
     /// The item that is a given trigger.
     pub fn by_trigger(&self, trigger: usize) -> Option<&Rc<Item>> {
-        self.iter().find(|i| i.trigger == Some(trigger))
+        self.by_index(*self.trigger_owners.get(trigger)?)
     }
 }
 

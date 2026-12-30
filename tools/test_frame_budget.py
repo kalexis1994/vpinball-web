@@ -1,6 +1,8 @@
 """Regression cases for frame pacing and comparison validity."""
 import unittest
-from frame_budget import compare, summarize
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from frame_budget import compare, summarize, verify_replays
 
 
 def capture():
@@ -14,6 +16,37 @@ def capture():
 
 
 class FrameBudgetTests(unittest.TestCase):
+    def test_replays_require_live_rom_complete_ticks_and_matching_visuals(self):
+        with TemporaryDirectory() as root:
+            before, after = Path(root) / "a", Path(root) / "b"
+            trace = "board running   true\n" + "".join(
+                f"trace {tick} 2 abc def 123\n" for tick in range(17, 1001, 17)
+            ) + "survived 1s of bad pinball\n"
+            for directory in (before, after):
+                directory.mkdir()
+                (directory / "demo.trace").write_text(trace)
+            self.assertEqual(verify_replays(after, before, ["demo"]), 58)
+            for invalid in (trace.replace("true", "false"), trace.replace("trace 17 ", ""),
+                            trace.replace("def 123", "def 456")):
+                (after / "demo.trace").write_text(invalid)
+                with self.assertRaises(ValueError):
+                    verify_replays(after, before, ["demo"])
+
+    def test_script_phases_are_already_in_step_time(self):
+        data = capture()
+        for frame in data["frames"]:
+            frame.update(events=.1, tickTimers=.5, gameSync=.2, animation=.1, frameTimers=.1)
+        baseline = summarize(data)
+        for frame in data["frames"]:
+            frame["tickTimers"] -= .25
+            frame["step"] -= .25
+        current = summarize(data)
+        compare(current, baseline)
+        self.assertAlmostEqual(current["scriptPhasesMs"], .75)
+        self.assertAlmostEqual(current["scriptPhasesMsDelta"], -.25)
+        self.assertEqual(current["cpuMsDelta"], -.25)
+        self.assertEqual(current["tickTimersMsDelta"], -.25)
+
     def test_gaps_include_skipped_callbacks_and_gpu_is_sampled_separately(self):
         data = capture()
         data["frames"][1]["gpu"] = dict(total=2, scene=1, reflection=.5, post=.5)

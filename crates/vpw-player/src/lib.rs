@@ -468,8 +468,8 @@ impl Player {
         self.elapsed_ticks += u64::from(ticks);
 
         let (mut step_ms, mut sync_ms) = (0.0f32, 0.0f32);
-        let mut physics_ms = 0.;
-        let mut board_ms = 0.;
+        let mut tick_timings = vpw_game::TickTimings::default();
+        let (mut game_sync_ms, mut animation_ms, mut frame_timers_ms) = (0., 0., 0.);
         let capturing = self.stats.capture.is_some();
         if let Some(table) = &mut self.table {
             // The physics runs at a fixed 1000 Hz, decoupled from the frame
@@ -481,25 +481,29 @@ impl Player {
             }
             for _ in 0..ticks {
                 if capturing {
-                    let (physics, board) = table.step_with_phase_clock(clock_ms);
-                    physics_ms += physics;
-                    board_ms += board;
+                    table.step_with_phase_clock(clock_ms, &mut tick_timings);
                 } else if profile {
-                    board_ms += table.step_with_board_clock(clock_ms);
+                    tick_timings.board_ms += table.step_with_board_clock(clock_ms);
                 } else {
                     table.step();
                 }
                 self.touch_switches.tick(table);
             }
             if profile {
-                self.stats.board_ms_total += board_ms;
+                self.stats.board_ms_total += tick_timings.board_ms;
             }
             // The physics has caught up, so the script may sync with the ROM:
             // `FireTimers(-2)` sits at exactly this point of the original's
             // loop, right after `UpdatePhysics` (`player.cpp:1848`). This is
             // what drives `PinMameTimer`, and it is a per-frame event — not a
             // per-millisecond one.
-            table.game_sync();
+            if capturing {
+                let start = clock_ms();
+                table.game_sync();
+                game_sync_ms = clock_ms() - start;
+            } else {
+                table.game_sync();
+            }
             // Losing the ball to a tilt has to release the flippers, and the
             // `keyup` that would do it may never come.
             if table.controls.check_tilt(&mut table.engine.borrow_mut()) {
@@ -517,7 +521,11 @@ impl Player {
             // parts have been brought up to date — the original's order
             // (`player.cpp:2132`). It is script work like `game_sync` above,
             // so it is timed with the steps and not with the sync.
-            table.new_frame();
+            if capturing {
+                (animation_ms, frame_timers_ms) = table.new_frame_with_clock(clock_ms);
+            } else {
+                table.new_frame();
+            }
             let t1 = clock_ms();
             // And only now, once per frame, the state reaches the GPU. The
             // lamps are told how much *table* time the frame was worth so they
@@ -594,8 +602,10 @@ impl Player {
                 presented,
                 ticks,
                 step_ms,
-                physics_ms,
-                board_ms,
+                tick_timings,
+                game_sync_ms,
+                animation_ms,
+                frame_timers_ms,
                 sync_ms,
                 render_ms,
                 gpu: self.renderer.take_gpu_sample(),

@@ -32,6 +32,20 @@ fn indexed_parts_match_file_order_and_the_linear_reference() {
         }
         assert!(count > 0);
         assert_eq!(count, items.len());
+        for (shape, owner) in collision.owners.iter().enumerate() {
+            let reference = owner.and_then(|index| items.by_index(index));
+            assert_eq!(
+                items.by_shape(shape).map(|item| item.index),
+                reference.map(|item| item.index)
+            );
+        }
+        for item in items.iter() {
+            if let Some(trigger) = item.trigger {
+                assert!(Rc::ptr_eq(item, items.by_trigger(trigger).unwrap()));
+            }
+        }
+        assert!(items.by_shape(usize::MAX).is_none());
+        assert!(items.by_trigger(usize::MAX).is_none());
         assert!(items.iter().map(|item| item.index).is_sorted());
         println!(
             "{path} matched {count} named items across {} slots",

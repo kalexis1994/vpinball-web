@@ -622,6 +622,55 @@ fn collection_events_use_member_indices_and_respect_individual_suppression() {
 }
 
 #[test]
+fn timer_phase_changes_and_replaced_animation_handlers_apply_immediately() {
+    use vpin::vpx::gameitem::{GameItemEnum, timer::Timer};
+    let mut table = vpin::vpx::VPX::default();
+    let mut timer = Timer {
+        name: "Pulse".into(),
+        ..Timer::default()
+    };
+    timer.timer.interval = -2;
+    timer.timer.is_enabled = true;
+    table.gameitems.push(GameItemEnum::Timer(timer));
+    table.gamedata.code = br#"
+        Dim trace
+        Sub Pulse_Animate
+            trace = trace & "A"
+        End Sub
+        Sub Pulse_Timer
+            If Me.Interval = -2 Then
+                trace = trace & "S"
+                Me.Interval = -1
+            Else
+                trace = trace & "F"
+                Me.Interval = -2
+            End If
+        End Sub
+    "#
+    .as_slice()
+    .into();
+    let mut scene = vpw_table::geometry::extract(&table);
+    let mut game = Game::load(&table, &mut scene, Resources::new(Rc::new(NoLibraries))).unwrap();
+    game.start().unwrap();
+    game.game_sync();
+    game.new_frame();
+    game.script_mut()
+        .load(r#"Sub Pulse_Animate: trace = trace & "B": End Sub"#)
+        .unwrap();
+    game.game_sync();
+    game.new_frame();
+    assert_eq!(
+        game.script()
+            .get_global("trace")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .as_ref(),
+        "SAFSBF"
+    );
+}
+
+#[test]
 fn rearming_a_timer_does_not_replay_the_previous_batch() {
     use vpin::vpx::gameitem::{GameItemEnum, timer::Timer};
 

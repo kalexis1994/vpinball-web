@@ -1,5 +1,6 @@
 """Build a standalone comparison of frame intervals and CPU work over time."""
 import json
+import math
 from html import escape
 from pathlib import Path
 from statistics import fmean
@@ -12,11 +13,20 @@ article{padding:18px 0;border-top:1px solid #344264}
 h2{font-size:17px;margin:0 0 14px}summary{font-weight:700;cursor:pointer;padding:18px 0}
 section{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
 figure{margin:0;background:#151e36;border-radius:8px;padding:12px}
-figcaption{display:flex;justify-content:space-between;gap:6px;font-weight:600}
+figcaption{display:flex;justify-content:space-between;gap:6px;font-weight:600;flex-wrap:wrap}
 svg{display:block;width:100%;margin-top:12px}text{font:10px system-ui;fill:#aebbd4}
 .old{color:#ff89a8}.new{color:#63e4ce}
 @media(max-width:840px){section{grid-template-columns:1fr}header{position:static}}
 """
+
+
+SCRIPT_PANELS = [
+    ("events", "Events and targets", "eventsMs"),
+    ("tickTimers", "Tick timers", "tickTimersMs"),
+    ("gameSync", "ROM sync timers", "gameSyncMs"),
+    ("animation", "Animations", "animationMs"),
+    ("frameTimers", "Frame timers", "frameTimersMs"),
+]
 
 
 def series(path: Path):
@@ -24,6 +34,9 @@ def series(path: Path):
     start = frames[0]["now"]
     previous = None
     samples = {key: {} for key in ("interval", "cpu", "sync")}
+    if "events" in frames[0]:
+        samples.update({name: {} for name, _, _ in SCRIPT_PANELS})
+        samples["scriptPhases"] = {}
     for frame in frames:
         bucket = int((frame["now"] - start) / 100)
         if frame["presented"]:
@@ -33,12 +46,21 @@ def series(path: Path):
         work = frame["step"] + frame["sync"] + frame["render"]
         samples["cpu"].setdefault(bucket, []).append(work)
         samples["sync"].setdefault(bucket, []).append(frame["sync"])
+        if "scriptPhases" in samples:
+            total = 0
+            for name, _, _ in SCRIPT_PANELS:
+                samples[name].setdefault(bucket, []).append(frame[name])
+                total += frame[name]
+            samples["scriptPhases"].setdefault(bucket, []).append(total)
     return {key: [(t, fmean(group)) for t, group in data.items()] for key, data in samples.items()}
 
 
 def panel(label, old, new, old_mean, new_mean):
     end = max(old[-1][0], new[-1][0], 1)
-    top = int(max(v for _, v in old + new)) + 1
+    peak = max(v for _, v in old + new)
+    unit = .02 if peak < .2 else .1 if peak < 1 else 1
+    top = max(1, math.ceil(peak / unit)) * unit
+    precision = 3 if max(old_mean, new_mean) < .1 else 2
     svg = ['<svg viewBox="0 0 320 118" role="img">',
            f'<title>{label} in milliseconds over time</title>']
     for y, value in [(10, top), (53, top / 2), (96, 0)]:
@@ -47,8 +69,8 @@ def panel(label, old, new, old_mean, new_mean):
     for color, samples in [("#ff89a8", old), ("#63e4ce", new)]:
         points = " ".join(f"{26+282*t/end:.1f},{96-86*v/top:.2f}" for t, v in samples)
         svg.append(f'<polyline points="{points}" fill="none" stroke="{color}" stroke-width="1.8"/>')
-    return (f'<figure><figcaption>{label}<span><b class="old">{old_mean:.2f}</b> → '
-            f'<b class="new">{new_mean:.2f}</b> ms</span></figcaption>' + "".join(svg) + '</svg></figure>')
+    return (f'<figure><figcaption>{label}<span><b class="old">{old_mean:.{precision}f}</b> → '
+            f'<b class="new">{new_mean:.{precision}f}</b> ms</span></figcaption>' + "".join(svg) + '</svg></figure>')
 
 
 def chart_report(directory, baseline, rows, previous):
@@ -69,8 +91,11 @@ def chart_report(directory, baseline, rows, previous):
             filename = f"{key[0]}.{phase}.json"
             first, second = series(baseline / filename), series(directory / filename)
             html.append(f'<article><h2>{escape(key[0])}</h2><section>')
-            for name, label, metric in [("interval", "Frame interval", "meanMs"),
-                                        ("cpu", "CPU work", "cpuMs"), ("sync", "Scene sync", "syncMs")]:
+            panels = [("interval", "Frame interval", "meanMs"),
+                      ("cpu", "CPU work", "cpuMs"), ("sync", "Scene sync", "syncMs")]
+            if "scriptPhases" in first and "scriptPhases" in second:
+                panels += [("scriptPhases", "Script phases", "scriptPhasesMs"), *SCRIPT_PANELS]
+            for name, label, metric in panels:
                 html.append(panel(label, first[name], second[name], old[metric], row[metric]))
             html.append(f'</section><p>FPS {old["fps"]:.1f} → {row["fps"]:.1f} · '
                         f'P95 {old["p95Ms"]:.2f} → {row["p95Ms"]:.2f} ms · '

@@ -12,6 +12,8 @@
 use std::path::Path;
 use std::rc::Rc;
 
+#[path = "support/script_trace.rs"]
+mod script_trace;
 mod support;
 use vpw_game::{Game, LibraryDir, Resources, ScriptLibrary};
 
@@ -43,6 +45,7 @@ fn main() {
     // more than the game being measured, which is how this harness once
     // framed an innocent table for a thirty-second crime.
     let physprof = std::env::var("VPW_PHYSPROF").is_ok();
+    let trace = std::env::var_os("VPW_SCRIPT_TRACE").is_some();
     for t in 0..seconds * 1000 {
         // Coin, start, and a fresh ball straight in front of the plunger.
         if t == 2_000 {
@@ -93,6 +96,9 @@ fn main() {
             game.game_sync();
             game.new_frame();
             sync_ns += ts.elapsed().as_nanos() as u64;
+            if trace {
+                script_trace::print_frame(t + 1, &game);
+            }
         }
         // The audio pump too: in the browser it runs beside the frame loop
         // and its borrow is part of the same story.
@@ -132,6 +138,13 @@ fn main() {
                 .count();
             println!("{:>3}s  balls {balls}  lit segments {lit}", t / 1000);
         }
+    }
+    if trace && !physprof {
+        let timing = game.take_profile();
+        println!(
+            "timing events_ns={} timers_ns={} timers_fired={} frame_sync_ns={sync_ns}",
+            timing.events_ns, timing.timers_ns, timing.timers_fired
+        );
     }
     println!("survived {seconds}s of bad pinball");
 }

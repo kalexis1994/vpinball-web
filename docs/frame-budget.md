@@ -54,6 +54,80 @@ shaders. Repeat the measurement on mobile hardware before prioritizing mobile
 work. Native renders matched exactly at all 18 fixed positions. The live
 item parity test matched 6,666 named objects and two empty slots.
 
+## Second experiment — VBScript and event dispatch
+
+Use `e04e6df` with the extra phase clocks as the baseline. The clocks are
+opt-in. They run in both measurements and add some overhead at 1,000 Hz.
+Compare the two builds with the same clocks rather than mixing results
+with the first experiment.
+
+The five new columns are disjoint portions of `otherStepMs`. Each one
+includes the VBScript handlers it invokes, so the sum `scriptPhasesMs`
+also includes host work such as lamp fades. The remainder of `otherStepMs`
+includes controls, clock reads, display updates and telemetry.
+
+| Phase | Work covered | Change under test |
+| --- | --- | --- |
+| `eventsMs` | Physics event dispatch, target slides and announcements | Index collision owners and triggers once. Visit only drop targets, in file order. The owner index costs one machine word per shape. |
+| `tickTimersMs` | Checking the table clock and firing due handlers | Rebuild the ordered timer list only on membership changes. Rearming restarts the countdown even when membership stays the same. |
+| `gameSyncMs` | Timer interval −2 after physics | Read the live interval each phase. Keep the snapshot of due timers stable while callbacks run. |
+| `animationMs` | Light sequences, lamp updates and Animate handlers | Prepare event names and collection arguments once. Resolve the current procedure on every dispatch so a later script can replace it. |
+| `frameTimersMs` | Timer interval −1 before rendering | Share the timer and procedure dispatch paths while preserving the original call order. |
+
+Short procedure calls reuse their evaluated argument vector for up to six
+distinct parameters. The existing map handles longer or repeated parameter
+names. ByRef storage, ByVal copies, array locks and local scope still apply.
+Single-index array writes use stack storage. The interpreter caches parsed
+expressions and simple generated calls or assignments, with separate limits
+of 128 entries of up to 256 source bytes each. It always evaluates the syntax
+in the current scope and leaves generated definitions uncached.
+
+### Browser results
+
+The same desktop and settings as the first experiment produced 25,367 frames
+and 3,851 GPU samples across both builds and phases. All six ROMs ran at
+about 1,000 simulation ticks per second. Each table needed the same number
+of launch attempts in both builds. Values below are launch means in ms.
+Events are included in script phases, which are included in CPU work.
+
+| Table | Events and targets | Script phases | CPU work | Frame interval | P95 interval |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Apollo 13 | 0.025 → 0.006 | 1.271 → 1.287 | 2.813 → 2.759 | 6.067 → 6.067 | 6.2 → 6.2 |
+| Attack from Mars | 0.015 → 0.003 | 0.678 → 0.823 | 2.225 → 2.410 | 6.067 → 6.066 | 6.2 → 6.1 |
+| Circus | 0.038 → 0.005 | 1.163 → 0.989 | 2.621 → 2.065 | 6.124 → 6.138 | 6.2 → 6.2 |
+| F-14 Tomcat VPW Mod | 0.061 → 0.005 | 2.301 → 1.562 | 4.525 → 2.937 | 7.257 → 6.129 | 12.2 → 6.2 |
+| Medieval Madness | 0.026 → 0.004 | 1.858 → 1.837 | 3.837 → 3.814 | 6.104 → 6.129 | 6.2 → 6.1 |
+| Terminator 2 | 0.017 → 0.005 | 0.706 → 0.706 | 2.082 → 2.042 | 6.067 → 6.067 | 6.2 → 6.2 |
+
+The equal-weight mean for events and targets fell from 0.0302 to 0.0047 ms,
+with savings on every table. Script phases fell from 1.330 to 1.201 ms.
+F-14 accounts for most of that difference. Its board time also fell from
+0.698 to 0.474 ms without board changes. Attack from Mars showed the opposite
+pattern during launch, including a 0.140 ms increase in board time. Its
+attract script phases fell from 0.814 to 0.768 ms. Repeat alternating browser
+runs to isolate smaller effects, especially the tick timers on Attack from Mars.
+The current comparison measures the combined changes and cannot assign a
+speedup to each interpreter optimization individually.
+
+### Fixed native replay
+
+To control for variable motion and callback cadence, the two release binaries
+also ran the same 21-second soak schedule back to back per table. The first
+build alternated by table. Both runs reproduced all 7,410 recorded samples,
+including timer deadlines, handler counts and visual state. The totals below
+combine the native event, tick timer and game sync plus new frame clocks
+over 21,000 ticks and 1,235 simulated frames. They exclude replay hashing.
+These are CPU totals for the native workload, independent of browser pacing.
+
+| Table | Before (ms) | After (ms) | Reduction |
+| --- | ---: | ---: | ---: |
+| Apollo 13 | 594.26 | 539.13 | 9.3% |
+| Attack from Mars | 162.80 | 105.04 | 35.5% |
+| Circus | 655.96 | 555.80 | 15.3% |
+| F-14 Tomcat VPW Mod | 570.97 | 456.96 | 20.0% |
+| Medieval Madness | 548.29 | 423.85 | 22.7% |
+| Terminator 2 | 354.82 | 271.32 | 23.5% |
+
 ## Reproduce a run
 
 Build the release player with the project's WASM toolchain. Use the same
@@ -82,6 +156,13 @@ foreach ($table in $tables) {
     & target/release/examples/soak.exe $table.FullName . 21 2>&1 | Out-File -LiteralPath "$stem.physics.log"
     & target/release/examples/renderbench.exe $table.FullName 160 2>&1 | Out-File -LiteralPath "$stem.render.log"
 }
+Remove-Item Env:VPW_PHYSPROF
+$env:VPW_SCRIPT_TRACE = '1'
+foreach ($table in $tables) {
+    $stem = "target/frame-budget/$run/" + $table.BaseName
+    & target/release/examples/soak.exe $table.FullName . 21 | Out-File -LiteralPath "$stem.trace"
+}
+Remove-Item Env:VPW_SCRIPT_TRACE
 cargo test --locked -p vpw-game --test render_indices -- --ignored --nocapture
 python tools/frame_budget.py "target/frame-budget/$run"
 ```
@@ -91,7 +172,7 @@ change with `$run = 'candidate'`. To compare both captures and require identical
 RGBA pixels, run the following with Pillow installed.
 
 ```powershell
-python tools/frame_budget.py target/frame-budget/candidate --baseline target/frame-budget/baseline --check-images
+python tools/frame_budget.py target/frame-budget/candidate --baseline target/frame-budget/baseline --check-images --check-replays
 python tools/test_frame_budget.py
 ```
 
@@ -169,6 +250,15 @@ inputs, ordered collision and switch events, drain times and ball trajectories.
 Keep the fixed step, tolerances, candidate order and tie handling intact.
 
 ## Visual controls
+
+The native soak replay records the cumulative number of part handlers,
+armed timer deadlines, ball positions and visibility, lamp levels, drop offsets,
+flashers, moving part transforms, image overrides and material parameters every
+17 ticks. Run both sides with the same Rust toolchain and platform. The
+digests use Rust's local default hasher and are intended for paired runs.
+Each 21-second replay yields 1,235 samples. These are sampled inputs to
+rendering. They cannot detect every transient between samples or prove
+equality of every live browser pixel.
 
 Browser PNGs capture live scenes after each window. ROM timing and input
 delivery vary between runs, so use those images for inspection. For automated

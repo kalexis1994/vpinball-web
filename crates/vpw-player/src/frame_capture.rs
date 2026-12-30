@@ -11,8 +11,10 @@ pub(super) struct Sample {
     pub presented: bool,
     pub ticks: u32,
     pub step_ms: f32,
-    pub physics_ms: f64,
-    pub board_ms: f64,
+    pub tick_timings: vpw_game::TickTimings,
+    pub game_sync_ms: f64,
+    pub animation_ms: f64,
+    pub frame_timers_ms: f64,
     pub sync_ms: f32,
     pub render_ms: f32,
     pub moving_y: Option<f32>,
@@ -40,7 +42,9 @@ impl Capture {
             .map(|s| {
                 json!({
                     "now": s.now_ms, "presented": s.presented, "ticks": s.ticks,
-                    "step": s.step_ms, "physics": s.physics_ms, "board": s.board_ms,
+                    "step": s.step_ms, "physics": s.tick_timings.physics_ms, "board": s.tick_timings.board_ms,
+                    "events": s.tick_timings.events_ms, "tickTimers": s.tick_timings.timers_ms,
+                    "gameSync": s.game_sync_ms, "animation": s.animation_ms, "frameTimers": s.frame_timers_ms,
                     "sync": s.sync_ms, "render": s.render_ms, "movingY": s.moving_y,
                     // GPU times are asynchronous. This is the frame when the result arrived.
                     "gpu": s.gpu.map(|g| json!({"total":g.total_ms, "scene":g.scene_ms,

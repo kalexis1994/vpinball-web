@@ -6,6 +6,8 @@ import math
 from pathlib import Path
 from statistics import fmean
 
+SCRIPT_PHASES = ("events", "tickTimers", "gameSync", "animation", "frameTimers")
+
 
 def percentile(values, fraction):
     ordered = sorted(values)
@@ -58,6 +60,10 @@ def summarize(trace):
         "reflectionMs": fmean(g["reflection"] for g in gpu) if gpu else None,
         "postMs": fmean(g["post"] for g in gpu) if gpu else None,
     }
+    if any(key in frames[0] for key in SCRIPT_PHASES):
+        for key in SCRIPT_PHASES:
+            row[key + "Ms"] = fmean(frame[key] for frame in frames)
+        row["scriptPhasesMs"] = sum(row[key + "Ms"] for key in SCRIPT_PHASES)
     return row
 
 
@@ -66,6 +72,8 @@ def read_run(directory):
     for path in sorted(directory.glob("*.json")):
         trace = json.loads(path.read_text(encoding="utf-8"))
         row = summarize(trace)
+        if rows and row.keys() != next(iter(rows.values())).keys():
+            raise ValueError("Mixed capture formats in the same run")
         rows[(row["table"], row["phase"])] = row
     if not rows or {phase for _, phase in rows} != {"attract", "launch"}:
         raise ValueError("Need both attract and launch captures")
@@ -80,6 +88,10 @@ def compare(row, previous):
                 "physicsProfile", "transient", "phase"):
         if row[key] != previous[key]:
             raise ValueError(f"Incompatible {key} for {row['table']}")
+    if "scriptPhasesMs" in row and "scriptPhasesMs" in previous:
+        for phase in (*SCRIPT_PHASES, "scriptPhases"):
+            key = phase + "Ms"
+            row[key + "Delta"] = row[key] - previous[key]
     for key in ("meanMs", "p95Ms", "p99Ms", "cpuMs", "physicsMs", "boardMs",
                 "otherStepMs", "syncMs", "renderCpuMs", "gpuMs", "sceneMs", "reflectionMs", "postMs"):
         row[key + "Delta"] = (row[key] - previous[key]
@@ -106,12 +118,47 @@ def verify_reference(directory, baseline, tables):
         raise ValueError("Fixed renders changed\n" + "\n".join(changed))
 
 
+def read_replay(path):
+    lines = path.read_text(encoding="utf-8").splitlines()
+    if not any(line.split() == ["board", "running", "true"] for line in lines):
+        raise ValueError(f"No active ROM in {path}")
+    if not lines or not lines[-1].startswith("survived "):
+        raise ValueError(f"Incomplete replay in {path}")
+    seconds = int(lines[-1].split()[1].removesuffix("s"))
+    records = [line.split()[1:] for line in lines if line.startswith("trace ")]
+    if not records or len(records) != seconds * 1000 // 17:
+        raise ValueError(f"Missing replay frames in {path}")
+    for frame, record in enumerate(records, 1):
+        if len(record) != 5 or int(record[0]) != frame * 17:
+            raise ValueError(f"Malformed replay frame {frame} in {path}")
+    return records
+
+
+def verify_replays(directory, baseline, tables):
+    count = 0
+    for table in sorted(tables):
+        name = f"{table}.trace"
+        before, after = read_replay(baseline / name), read_replay(directory / name)
+        if len(before) != len(after):
+            raise ValueError(f"Replay lengths differ for {table}")
+        for old, new in zip(before, after):
+            if old != new:
+                fields = ("tick", "handlers", "timers", "balls", "visuals")
+                changed = [label for label, a, b in zip(fields, old, new) if a != b]
+                raise ValueError(f"{table} changed {changed} at tick {old[0]}")
+        count += len(before)
+    return count
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--check-images", action="store_true")
+    parser.add_argument("--check-replays", action="store_true")
     args = parser.parse_args()
+    if (args.check_images or args.check_replays) and not args.baseline:
+        parser.error("Reference checks require --baseline")
     rows = read_run(args.directory)
     if args.baseline:
         previous = read_run(args.baseline)
@@ -128,10 +175,12 @@ def main():
             writer.writerow({k: round(v, 5) if isinstance(v, float) else v for k, v in row.items()})
             print(f"{row['romName']:12} {row['phase']:8} {row['fps']:6.1f} fps  "
                   f"{row['meanMs']:6.2f} ms  p95 {row['p95Ms']:6.2f}  p99 {row['p99Ms']:6.2f}")
+    tables = {table for table, _ in rows}
+    if args.check_replays:
+        count = verify_replays(args.directory, args.baseline, tables)
+        print(f"All {count} replay samples matched.")
     if args.check_images:
-        if not args.baseline:
-            parser.error("--check-images requires --baseline")
-        verify_reference(args.directory, args.baseline, {table for table, _ in rows})
+        verify_reference(args.directory, args.baseline, tables)
         print("All fixed renders matched pixel for pixel.")
 
 

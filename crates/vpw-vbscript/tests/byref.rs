@@ -8,6 +8,42 @@ fn number(script: &Interpreter, name: &str) -> f64 {
 }
 
 #[test]
+fn short_and_long_signatures_keep_their_scope_and_argument_aliases() {
+    let script = Interpreter::default();
+    script
+        .load(
+            r#"
+        Option Explicit
+        Const amount = 100
+        Dim total, source, nested, missing
+        Sub Small(ByRef count, ByVal amount, optionalValue)
+            Dim COUNT
+            Execute "count = COUNT + amount"
+            AMOUNT = 9
+            missing = IsEmpty(optionalValue)
+        End Sub
+        Sub Many(a, b, c, d, e, f, ByRef Count)
+            Count = Count + a + b + c + d + e + f
+        End Sub
+        Function Sum(n)
+            If n = 0 Then Sum = 0 Else Sum = n + Sum(n - 1)
+        End Function
+        total = 1
+        source = 3
+        Small total, source
+        Many 1, 2, 3, 4, 5, 6, total
+        nested = Sum(5)
+    "#,
+        )
+        .unwrap();
+    assert_eq!(number(&script, "source"), 3.);
+    assert_eq!(number(&script, "amount"), 100.);
+    assert_eq!(number(&script, "total"), 25.);
+    assert_eq!(number(&script, "nested"), 15.);
+    assert!(script.get_global("missing").unwrap().to_bool().unwrap());
+}
+
+#[test]
 fn parentheses_group_the_argument_unless_they_belong_to_call() {
     let script = Interpreter::default();
     script

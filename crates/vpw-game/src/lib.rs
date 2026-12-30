@@ -275,6 +275,20 @@ pub struct Profile {
     pub timers_fired: u64,
 }
 
+/// Wall time accumulated over the fixed ticks of one rendered frame.
+#[derive(Default)]
+pub struct TickTimings {
+    pub physics_ms: f64,
+    pub board_ms: f64,
+    pub events_ms: f64,
+    pub timers_ms: f64,
+}
+
+struct AnimationRoute {
+    item: Rc<Item>,
+    handlers: Vec<(String, Vec<Value>)>,
+}
+
 /// A table, loaded and playable.
 pub struct Game {
     /// The simulation. Shared because the script's objects write into it.
@@ -295,7 +309,7 @@ pub struct Game {
     fired: Cell<u64>,
     /// Which parts have an `_Animate` handler, worked out once. See
     /// [`Game::animate`].
-    animated: Option<Vec<Rc<Item>>>,
+    animated: Option<Vec<AnimationRoute>>,
     /// Set once the script has been told the table is starting.
     started: bool,
     touch_plunger_held: bool,
@@ -904,11 +918,11 @@ impl Game {
             .map(|i| format!("{}_Init", i.name))
             .collect();
         for name in names {
-            if !self.script.has_proc(&name) {
+            let Some(handler) = self.script.lookup_proc(&name) else {
                 continue;
-            }
+            };
             let part = name.trim_end_matches("_Init").to_string();
-            if let Err(e) = self.call_as(&name, self.state.items.get(&part), &[]) {
+            if let Err(e) = self.call_as(&handler, self.state.items.get(&part), &[]) {
                 log::warn!("{name}: {e}");
             }
         }
@@ -934,24 +948,25 @@ impl Game {
     /// Return wall milliseconds spent running the machine and mixing its audio.
     /// Hosts can supply a monotonic clock only when profiling is enabled.
     pub fn step_with_board_clock(&mut self, now_ms: impl Fn() -> f64) -> f64 {
-        self.step_measured(now_ms, || 0.).1
+        self.step_measured(now_ms, || 0., &mut TickTimings::default())
     }
 
-    /// Returns (physics, board and mixer) in milliseconds for a profiled tick.
-    pub fn step_with_phase_clock(&mut self, now_ms: impl Fn() -> f64) -> (f64, f64) {
-        self.step_measured(&now_ms, &now_ms)
+    /// Accumulate each phase with the host clock only during a capture.
+    pub fn step_with_phase_clock(&mut self, now_ms: impl Fn() -> f64, timings: &mut TickTimings) {
+        self.step_measured(&now_ms, &now_ms, timings);
     }
 
     fn step_measured(
         &mut self,
         now_ms: impl Fn() -> f64,
-        physics_clock: impl Fn() -> f64,
-    ) -> (f64, f64) {
+        phase_clock: impl Fn() -> f64,
+        timings: &mut TickTimings,
+    ) -> f64 {
         #[cfg(not(target_arch = "wasm32"))]
         let mut mark = std::time::Instant::now();
-        let before_physics = physics_clock();
+        let before_physics = phase_clock();
         self.engine.borrow_mut().step();
-        let physics_ms = physics_clock() - before_physics;
+        timings.physics_ms += phase_clock() - before_physics;
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.profile.physics_ns += mark.elapsed().as_nanos() as u64;
@@ -974,6 +989,7 @@ impl Game {
             .machine
             .mix_board_audio(&mut self.state.audio.borrow_mut().mixer);
         let board_ms = now_ms() - before_board;
+        timings.board_ms += board_ms;
 
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -981,6 +997,7 @@ impl Game {
             mark = std::time::Instant::now();
         }
 
+        let before_events = phase_clock();
         self.dispatch_events();
         // The targets' slide, before the announcements: a target that reaches
         // the bottom of its travel on this step leaves its `Dropped` in the
@@ -992,14 +1009,17 @@ impl Game {
             self.profile.events_ns += mark.elapsed().as_nanos() as u64;
             mark = std::time::Instant::now();
         }
+        let before_timers = phase_clock();
+        timings.events_ms += before_timers - before_events;
         self.run_timers();
+        timings.timers_ms += phase_clock() - before_timers;
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.profile.timers_ns += mark.elapsed().as_nanos() as u64;
             self.profile.ticks += 1;
         }
         self.record();
-        (physics_ms, board_ms)
+        board_ms
     }
 
     /// How far the shooter rod is drawn back, from 0 to 1, if there is one.
@@ -1277,10 +1297,10 @@ impl Game {
                     if let Some(item) = self.state.items.by_shape(shape) {
                         let suffix = if end { "EOS" } else { "BOS" };
                         let handler = format!("{}_{suffix}", item.name);
-                        if self.script.procedure_arity(&handler).is_some() {
+                        if let Some(procedure) = self.script.lookup_proc(&handler) {
                             self.fired.set(self.fired.get() + 1);
                             if let Err(error) = self.call_as(
-                                &handler,
+                                &procedure,
                                 self.state.items.get(&item.name),
                                 &[Value::Double(speed.into())],
                             ) {
@@ -1362,7 +1382,7 @@ impl Game {
     /// itself gets this wrong — `UpdateAnimation` is handed the frame's
     /// elapsed time — so its drop targets fall faster on a faster machine.
     fn animate_targets(&self) {
-        for item in self.state.items.iter() {
+        for item in &self.state.items.drop_targets {
             item.animate_drop(STEP_MS as f32);
         }
     }
@@ -1378,8 +1398,8 @@ impl Game {
         let names: Vec<(Rc<str>, bool)> = self
             .state
             .items
+            .drop_targets
             .iter()
-            .filter(|i| i.drops())
             .filter_map(|i| i.take_announcement().map(|down| (i.name.clone(), down)))
             .collect();
         for (name, down) in names {
@@ -1406,16 +1426,24 @@ impl Game {
         }
         self.state.collection_events.visit(name, |target, args| {
             let handler = format!("{target}_{suffix}");
-            if let Some(arity) = self.script.procedure_arity(&handler) {
-                // Some collections handle all members with a single action
-                // and omit the member index (e.g. TargetBounce on T2).
-                let args = if arity == 0 { &[][..] } else { args };
-                self.fired.set(self.fired.get() + 1);
-                if let Err(e) = self.call_as(&handler, self.state.items.get(name), args) {
-                    log::error!("{handler}: {e}");
-                }
-            }
+            self.fire_handler(name, &handler, args);
         });
+    }
+
+    fn fire_handler(&self, name: &str, handler: &str, args: &[Value]) {
+        let Some(procedure) = self.script.lookup_proc(handler) else {
+            return;
+        };
+        // Some collections omit the member index (e.g. TargetBounce on T2).
+        let args = if procedure.params.is_empty() {
+            &[][..]
+        } else {
+            args
+        };
+        self.fired.set(self.fired.get() + 1);
+        if let Err(e) = self.call_as(&procedure, self.state.items.get(name), args) {
+            log::error!("{handler}: {e}");
+        }
     }
 
     /// Calls a handler with `Me` bound to the part it belongs to.
@@ -1425,14 +1453,14 @@ impl Game {
     /// survive the inner one returning.
     fn call_as(
         &self,
-        handler: &str,
+        handler: &Rc<vpw_vbscript::ast::Proc>,
         item: Option<Rc<Item>>,
         args: &[Value],
-    ) -> Result<Option<Value>, VbError> {
+    ) -> Result<Value, VbError> {
         let previous = self.state.current_item.replace(item);
-        let outcome = self.script.call(handler, args);
+        let outcome = self.script.call_resolved(handler, args);
         if outcome.is_ok() {
-            log::trace!(target: "vpw_game::part_event", "{handler}");
+            log::trace!(target: "vpw_game::part_event", "{}", handler.name);
         }
         *self.state.current_item.borrow_mut() = previous;
         outcome
@@ -1533,6 +1561,12 @@ impl Game {
     /// parts have been animated and before anything is drawn
     /// (`player.cpp:2132`).
     pub fn new_frame(&mut self) {
+        self.new_frame_with_clock(|| 0.);
+    }
+
+    /// Return the animation and -1 timer costs separately in milliseconds.
+    pub fn new_frame_with_clock(&mut self, clock_ms: impl Fn() -> f64) -> (f64, f64) {
+        let start = clock_ms();
         for item in &self.state.sequencers {
             let completed = item
                 .sequence
@@ -1549,7 +1583,9 @@ impl Game {
             .advance_lamps((self.clock_ms - self.last_frame_ms) as f32);
         self.last_frame_ms = self.clock_ms;
         self.animate();
+        let animated = clock_ms();
         self.fire_frame_timers(-1.0);
+        (animated - start, clock_ms() - animated)
     }
 
     /// Tells every moving part that a frame is about to be drawn.
@@ -1578,14 +1614,31 @@ impl Game {
                 self.state
                     .items
                     .iter()
-                    .filter(|i| self.has_part_handler(&i.name, ANIMATE))
-                    .cloned()
+                    .filter_map(|item| {
+                        if !self.has_part_handler(&item.name, ANIMATE) {
+                            return None;
+                        }
+                        // Membership and order are fixed. Keep all names on this
+                        // route so later script definitions still take effect.
+                        let mut handlers = Vec::new();
+                        self.state
+                            .collection_events
+                            .visit(&item.name, |target, args| {
+                                handlers.push((format!("{target}_{ANIMATE}"), args.to_vec()));
+                            });
+                        Some(AnimationRoute {
+                            item: item.clone(),
+                            handlers,
+                        })
+                    })
                     .collect(),
             );
         }
-        for item in self.animated.iter().flatten() {
+        for AnimationRoute { item, handlers } in self.animated.iter().flatten() {
             if item.kind != items::Kind::Light || item.light_changed.get() {
-                self.fire(&item.name, ANIMATE, None);
+                for (handler, args) in handlers {
+                    self.fire_handler(&item.name, handler, args);
+                }
             }
         }
     }

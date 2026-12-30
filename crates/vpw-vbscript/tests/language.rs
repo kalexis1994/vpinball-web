@@ -750,6 +750,31 @@ fn without_option_explicit_a_typo_is_silently_empty() {
 // ----------------------------------------------------- eval and execute ---
 
 #[test]
+fn repeated_generated_code_observes_live_scope_and_new_definitions() {
+    let interpreter = Interpreter::default();
+    interpreter
+        .load(
+            r#"
+        Dim result
+        Function Factor(): Factor = 2: End Function
+        Sub Apply(value)
+            Execute "result = result + Eval(""value * Factor()"")"
+        End Sub
+        Apply 3
+        Apply 5
+    "#,
+        )
+        .unwrap();
+    interpreter
+        .load("Function Factor(): Factor = 7: End Function\nApply 2")
+        .unwrap();
+    assert_eq!(
+        interpreter.get_global("result").unwrap().to_int().unwrap(),
+        30
+    );
+}
+
+#[test]
 fn eval_evaluates_an_expression() {
     assert_eq!(num("a = Eval(\"1 + 2\")", "a"), 3.0);
 }

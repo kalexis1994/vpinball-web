@@ -93,7 +93,7 @@ impl Interpreter {
             && let Some(p) = readable_member(inst, name)
         {
             let slots = self.eval_arg_slots(&p, args)?;
-            return self.invoke(&p, &slots, Some(inst.clone()));
+            return self.invoke(&p, slots, Some(inst.clone()));
         }
         if let Some(result) = self.invoke_output_member(obj, name, args) {
             return result;
