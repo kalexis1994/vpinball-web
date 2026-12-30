@@ -10,13 +10,15 @@ pub enum Kind {
     Group,
     Frame,
     Label(Rc<Font>, String),
-    Picture(Rc<Clip>, bool),
+    Picture(Rc<Clip>),
+    Video(video::Playback),
 }
 impl Kind {
     fn preferred(&self) -> [i32; 2] {
         match self {
             Self::Label(font, text) => font.measure(text),
-            Self::Picture(clip, _) => {
+            Self::Video(playback) => playback.preferred(),
+            Self::Picture(clip) => {
                 let image = clip.frame(0);
                 [image.width() as i32, image.height() as i32]
             }
@@ -30,8 +32,8 @@ impl Kind {
                 | ("getgroup", Self::Group)
                 | ("getframe", Self::Frame)
                 | ("getlabel", Self::Label(..))
-                | ("getimage", Self::Picture(_, false))
-                | ("getvideo", Self::Picture(_, true))
+                | ("getimage", Self::Picture(_))
+                | ("getvideo", Self::Video(_))
         )
     }
 }
@@ -153,7 +155,10 @@ impl Actor {
         let on = parent_visible && *visible;
         let [x, y, w, h] = *bounds;
         let (x, y) = (x + offset[0], y + offset[1]);
-        match &props.kind {
+        let thickness = props.thickness;
+        let color = props.color;
+        match &mut props.kind {
+            Kind::Video(video) => video.draw(image, now, [x, y, w, h], on),
             Kind::Group => {
                 for child in self.children.borrow().iter() {
                     child.draw(image, now, [x, y], on)
@@ -161,8 +166,8 @@ impl Actor {
             }
             _ if !on => (),
             Kind::Label(font, text) => font.draw(image, text, [x, y, w, h]),
-            Kind::Picture(clip, _) => {
-                image::imageops::overlay(image, clip.frame(elapsed), x.into(), y.into());
+            Kind::Picture(clip) => {
+                video::blit(image, clip.frame(elapsed), [x, y, w, h], 0);
             }
             Kind::Frame => {
                 for row in y.max(0)..(y + h).min(image.height() as i32) {
@@ -171,9 +176,9 @@ impl Actor {
                             .min(y + h - 1 - row)
                             .min(col - x)
                             .min(x + w - 1 - col)
-                            < props.thickness
+                            < thickness
                         {
-                            image.put_pixel(col as u32, row as u32, rgb(props.color));
+                            image.put_pixel(col as u32, row as u32, rgb(color));
                         }
                     }
                 }
@@ -213,6 +218,12 @@ impl Object for Actor {
                     .map_or(Value::Nothing, |a| Value::Object(a)));
             }
             "actionfactory" => return Ok(Value::Object(Rc::new(Factory))),
+            "seek" | "length" | "loop" | "paused" | "playspeed" => {
+                if let Kind::Video(video) = &mut self.props.borrow_mut().kind {
+                    return video.get(&key, args);
+                }
+                return Err(Error::no_such_member(name));
+            }
             "addaction" => {
                 let action = object(args, 0)?;
                 let mut props = self.props.borrow_mut();
@@ -284,6 +295,12 @@ impl Object for Actor {
         match key.as_str() {
             "name" => p.name = value.to_str()?.to_string(),
             "visible" => p.visible = value.to_bool()?,
+            "loop" | "paused" | "playspeed" => {
+                if let Kind::Video(video) = &mut p.kind {
+                    return video.set(&key, value);
+                }
+                return Err(Error::no_such_member(name));
+            }
             "bordercolor" => p.color = value.to_number()? as i32,
             "thickness" => p.thickness = value.to_number()? as i32,
             "x" | "y" | "width" | "height" => {

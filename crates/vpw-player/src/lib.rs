@@ -8,6 +8,7 @@
 #![cfg(target_arch = "wasm32")]
 
 mod flex_score;
+mod flex_video;
 mod interface;
 mod pin_display;
 mod rom_archive;

@@ -1,7 +1,7 @@
 import { readZipEntry, type ZipEntry } from './archive';
 
 export function isFlexMedia(path: string): boolean {
-  return /(?:^|\/)[^/]+\.flexdmd\//i.test(path);
+  return /(?:^|\/)[^/]+\.(flex|ultra)dmd\//i.test(path);
 }
 
 // Keep the project folder relative to its VPX. Rust resolves ProjectFolder
@@ -14,7 +14,7 @@ export async function collectFlexMedia(zip: File, table: ZipEntry, entries: ZipE
   for (const entry of entries) {
     if (!entry.path.startsWith(directory)) continue;
     const relative = entry.path.slice(directory.length);
-    if (!/^[^/]+\.flexdmd\/.+\.(png|bmp|gif|fnt|jpe?g)$/i.test(relative) || relative.split('/').includes('..')) continue;
+    if (!/^[^/]+\.(flex|ultra)dmd\/.+\.(png|bmp|gif|fnt|jpe?g|mp4|m4v|webm|ogv|mov)$/i.test(relative) || relative.split('/').includes('..')) continue;
     const path = encoder.encode(relative);
     total += 6 + path.length + entry.size;
     if (path.length > 1024 || entry.size > 32 * 1024 ** 2 || total > 128 * 1024 ** 2 || parts.length >= 3 * 16384)

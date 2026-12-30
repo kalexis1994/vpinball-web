@@ -6,9 +6,11 @@ import { settings } from '../lib/settings';
 import type { TableEntry } from '../lib/types';
 import type { Dispatch } from './surface';
 import { PinUpDecoder } from './pinUpDecoder';
+import { FlexVideoDecoder } from './flexVideoDecoder';
 
 export class Session {
   private pinUp?: PinUpDecoder;
+  private flexVideo?: FlexVideoDecoder;
   private disconnect?: () => void;
   private timer?: number;
   private running = false;
@@ -56,11 +58,14 @@ export class Session {
         console.warn('PinUp pack unavailable', error);
         return undefined;
       });
+      this.flexVideo = await FlexVideoDecoder.open();
       await this.dispatch('game');
+      this.flexVideo?.visibility(this.visible);
       this.pinUp?.visibility(this.visible);
       this.timer = window.setInterval(() => void this.poll(), 250);
     } catch (error) {
       this.pinUp?.close();
+      this.flexVideo?.close();
       await player.stopTable();
       throw error;
     }
@@ -83,6 +88,7 @@ export class Session {
     if (this.visible === live) return;
     this.visible = live;
     this.pinUp?.visibility(live);
+    this.flexVideo?.visibility(live);
     if (!live && this.running) {
       void player.releaseAllKeys();
       player.releasePlunger();
@@ -97,6 +103,8 @@ export class Session {
   }
 
   async quit() {
+    this.flexVideo?.close();
+    this.flexVideo = undefined;
     this.pinUp?.close();
     this.pinUp = undefined;
     await player.saveMachineState();

@@ -15,6 +15,7 @@ pub struct Media {
     resident: Rc<Cell<usize>>,
     pub folder: String,
     pub loaded: usize,
+    pub has_videos: bool,
 }
 
 fn normalize(path: &str) -> String {
@@ -49,15 +50,38 @@ impl Media {
             offset += size;
         }
         Some(Self {
+            has_videos: entries.keys().any(|key| super::video::is_video(key)),
             blob,
             entries,
             ..Self::default()
         })
     }
     fn key(&self, name: &str) -> String {
-        normalize(&format!("{}/{}", self.folder, name))
+        if name.starts_with("flexdmd.resources.") {
+            return name.to_owned();
+        }
+        let folder = normalize(&self.folder);
+        // VPX scripts may pass an absolute Windows path. Keep the project
+        // directory and any subdirectories, never the host filesystem prefix.
+        let mut project = folder.as_str();
+        while let Some((part, rest)) = project.split_once('/') {
+            if part.ends_with(".flexdmd") || part.ends_with(".ultradmd") {
+                break;
+            }
+            project = rest;
+        }
+        normalize(&format!("{project}/{name}"))
+    }
+    pub fn range(&self, name: &str) -> Option<Range<usize>> {
+        self.entries.get(&self.key(name)).cloned()
+    }
+    pub fn bytes(&self, range: Range<usize>) -> Option<&[u8]> {
+        self.blob.get(range)
     }
     pub fn data(&self, name: &str) -> Option<&[u8]> {
+        if let Some(face) = name.strip_prefix("flexdmd.resources.") {
+            return super::resources::builtin(face);
+        }
         self.blob.get(self.entries.get(&self.key(name))?.clone())
     }
     pub fn clip(&mut self, name: &str) -> Option<Rc<Clip>> {
@@ -109,6 +133,9 @@ pub struct Clip {
     size: usize,
 }
 impl Clip {
+    pub fn duration_ms(&self) -> u64 {
+        self.duration
+    }
     fn push(&mut self, image: RgbaImage, delay: u32) -> Option<()> {
         let total = self.resident.get() + image.len();
         if total > 96 << 20 || self.frames.len() >= 4096 {

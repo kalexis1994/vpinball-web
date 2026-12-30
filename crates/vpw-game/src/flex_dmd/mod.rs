@@ -2,10 +2,15 @@
 //! simulation clock, so pausing the game also freezes display animations.
 mod actions;
 mod actor;
+#[cfg(test)]
+mod compatibility_tests;
 mod font;
 mod media;
+mod resources;
 #[cfg(test)]
 mod tests;
+mod ultra;
+mod video;
 
 use actor::{Actor, Kind};
 use font::Font;
@@ -47,6 +52,9 @@ fn rgb(value: i32) -> Rgba<u8> {
 type FontKey = (String, i32, i32, i32);
 
 pub struct FlexDmd {
+    this: std::rc::Weak<Self>,
+    ultra: RefCell<ultra::Queue>,
+    streams: RefCell<video::Streams>,
     stage: Rc<Actor>,
     media: RefCell<Media>,
     fonts: RefCell<HashMap<FontKey, Rc<Font>>>,
@@ -61,11 +69,14 @@ pub struct FlexDmd {
     surface: RefCell<RgbaImage>,
     missing_fonts: Cell<u32>,
 }
-impl Default for FlexDmd {
-    fn default() -> Self {
+impl FlexDmd {
+    pub fn new() -> Rc<Self> {
         let stage = Actor::new("Stage".into(), Kind::Group);
         stage.set_size(128, 32);
-        Self {
+        Rc::new_cyclic(|this| Self {
+            this: this.clone(),
+            ultra: Default::default(),
+            streams: Default::default(),
             stage,
             media: Default::default(),
             fonts: Default::default(),
@@ -79,7 +90,7 @@ impl Default for FlexDmd {
             locks: Cell::new(0),
             surface: Default::default(),
             missing_fonts: Cell::new(0),
-        }
+        })
     }
 }
 impl FlexDmd {
@@ -97,8 +108,11 @@ impl FlexDmd {
     pub fn stats(&self) -> serde_json::Value {
         let mut labels = Vec::new();
         self.stage.visible_text(&mut labels);
+        let queue = self.ultra.borrow();
+        let scene = queue.describe(&mut labels).or_else(|| self.stage.scene());
         serde_json::json!({
-            "running": self.running(), "scene": self.stage.scene(), "labels": labels,
+            "running": self.running(), "scene": scene, "labels": labels,
+            "videoFrames": self.streams.borrow().frames,
             "clips": self.media.borrow().loaded, "fonts": self.fonts.borrow().len(),
             "missingFonts": self.missing_fonts.get()
         })
@@ -117,7 +131,9 @@ impl FlexDmd {
                 *pixel = rgb(0)
             }
         }
+        self.streams.borrow_mut().begin_frame();
         self.stage.draw(&mut canvas, now, [0, 0], true);
+        self.ultra.borrow_mut().draw(&mut canvas, now);
         let mut output = canvas.clone();
         let color = rgb(self.color.get());
         let mode = self.mode.get();
@@ -142,21 +158,26 @@ impl FlexDmd {
             arg(args, 2)?.to_number()? as i32,
             number(args, 3)?,
         );
+        Ok(self
+            .resolve_font(key)
+            .map_or(Value::Nothing, |font| Value::Object(font)))
+    }
+    fn resolve_font(&self, key: FontKey) -> Option<Rc<Font>> {
         let mut fonts = self.fonts.borrow_mut();
         if let Some(font) = fonts.get(&key) {
-            return Ok(Value::Object(font.clone()));
+            return Some(font.clone());
         }
         let Some(font) = Font::load(&mut self.media.borrow_mut(), &key.0, key.1, key.2, key.3)
         else {
             log::warn!("Missing FlexDMD font {}", key.0);
             self.missing_fonts.set(self.missing_fonts.get() + 1);
-            return Ok(Value::Nothing);
+            return None;
         };
         let font = Rc::new(font);
         if fonts.len() < 256 {
             fonts.insert(key, font.clone());
         }
-        Ok(Value::Object(font))
+        Some(font)
     }
 }
 impl Object for FlexDmd {
@@ -166,6 +187,7 @@ impl Object for FlexDmd {
     fn get(&self, name: &str, args: &[Value]) -> Result<Value> {
         let key = name.to_ascii_lowercase();
         let kind = match key.as_str() {
+            "newultradmd" => return self.ultra_object(),
             "stage" => return Ok(Value::Object(self.stage.clone())),
             "run" => return Ok(Value::Bool(self.running())),
             "show" => return Ok(Value::Bool(self.shown.get())),
@@ -185,12 +207,19 @@ impl Object for FlexDmd {
             "newgroup" => Kind::Group,
             "newframe" => Kind::Frame,
             "newlabel" => Kind::Label(object(args, 1)?, label_text(arg(args, 2)?)?),
-            "newimage" | "newvideo" => {
+            "newvideo" => {
+                let Some(playback) = video::Playback::open(self, &arg(args, 1)?.to_str()?, 30)
+                else {
+                    return Ok(Value::Nothing);
+                };
+                Kind::Video(playback)
+            }
+            "newimage" => {
                 let path = arg(args, 1)?.to_str()?;
                 let Some(clip) = self.media.borrow_mut().clip(&path) else {
                     return Ok(Value::Nothing);
                 };
-                Kind::Picture(clip, key == "newvideo")
+                Kind::Picture(clip)
             }
             _ => return Err(Error::no_such_member(name)),
         };

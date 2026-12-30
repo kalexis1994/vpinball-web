@@ -8,6 +8,8 @@ Tables/Example.vpx
 Tables/example.FlexDMD/intro.gif
 Tables/example.FlexDMD/fonts/score.fnt
 Tables/example.FlexDMD/fonts/score.png
+Tables/Another.vpx
+Tables/another.UltraDMD/movie.mp4
 ```
 
 A previous import of just the VPX needs the complete ZIP imported again. The
@@ -25,13 +27,38 @@ use the nine Layout anchors. GIF frame delays and visibility actions advance
 with simulation time. The player sends changed frames to the score surface
 and the cabinet.
 
-The supported subset includes groups, labels, frames, static images,
-animated GIFs, and sequences of wait, show, repeat and move actions. The
-renderer supports RGB and tinted two-bit and four-bit grayscale. It uses the
-table's own bitmap fonts as sized substitutes for missing built-in FlexDMD
-faces when available. Exact stock fonts, video codecs beyond GIF, UltraDMD,
-external device output and general VPX resource URLs remain outside this
-subset. FlexDMD project files currently use the ZIP import path.
+The actor API includes groups, labels, frames, static images, animated GIFs,
+image sequences and wait, show, repeat and move actions. The renderer supports
+RGB and tinted two-bit and four-bit grayscale.
+
+## Fonts
+
+The seven `FlexDMD.Resources.udmd-*` faces ship with their original descriptors
+and bitmap pages. See [font provenance and license](../crates/vpw-game/assets/flexdmd/README.md).
+The browser build emits the license in `licenses/flexdmd.txt`. The additional
+faces `teeny_tiny_pixls-5`, `bm_army-12` and `zx_spectrum-7` use local BMFont
+files from the project folder if supplied. If absent, they fall back to the
+closest bundled face or the project's `tiny3by5` font.
+
+## UltraDMD and video
+
+Both `CreateObject("UltraDMD.DMDObject")` and `FlexDMD.NewUltraDMD` use the
+Rust scene queue. It supports static text, up to four scores, one- and
+two-line scenes, marquee text, scrolling credits, registered media, fades,
+scroll transitions, modification and cancellation by ID. A negative hold
+time keeps a scene active until cancellation. Times are measured in simulated
+milliseconds. Like the VPX plugin, zoom transition codes have no effect.
+Windows registry settings and physical DMD output are outside this player.
+
+The ZIP importer accepts MP4, M4V, WebM, MOV and OGV. Playback depends on
+browser codec support. As in the original video actor, only picture frames
+are used. Rust requests up to four active streams and handles the playback
+clock, loop, speed, pause, seek, stretching and clipping. The browser
+decodes local blobs and uploads RGBA frames limited to 512 pixels on the
+longer axis. Video length becomes available after the first decoded frame.
+GIFs and image sequences are handled entirely in Rust. Native applications
+can implement the same decoder interface using `video_requests`,
+`video_bytes` and `video_frame`.
 
 ## Browser regression
 
@@ -50,3 +77,15 @@ script state, visible label text, lit pixel counts and changed display frames
 in `target/scripted-tables/got-game.json`. Screenshots in that directory
 cover attract mode, scoring and the end of the game. Scores and scenes
 vary with game time and the ball path.
+
+For video testing, generate the original blank VPX fixture with Rust. The
+test uses Chrome MediaRecorder and Python's standard zipfile module to create
+short local clips with alternating colors. It checks the composited DMD,
+pause and resume, cancellation and the two-player scoreboard.
+
+```powershell
+cargo test -p vpw-game --test ultra_display -- --include-ignored
+$env:VPW_BROWSER_CHANNEL = 'chrome'
+$env:VPW_ULTRA_VIDEO = '1'
+npm --prefix web test -- ultra-video.spec --workers=1
+```

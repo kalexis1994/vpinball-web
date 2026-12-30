@@ -133,7 +133,7 @@ impl ScriptLibrary for LibraryDir {
 /// rather than as two more arguments to [`Game::load`] that are easy to swap.
 pub struct Resources {
     /// Prepared before top-level script statements can create actors.
-    pub flex_dmd: flex_dmd::FlexDmd,
+    pub flex_dmd: Rc<flex_dmd::FlexDmd>,
     pub backglass: Option<vpw_table::backglass::BackglassLayout>,
     pub libraries: Rc<dyn ScriptLibrary>,
     pub roms: Rc<dyn RomSource>,
@@ -197,7 +197,7 @@ impl Default for Resources {
     fn default() -> Self {
         Self {
             libraries: Rc::new(NoLibraries),
-            flex_dmd: Default::default(),
+            flex_dmd: flex_dmd::FlexDmd::new(),
             backglass: None,
             roms: Rc::new(NoRoms),
             clock: Rc::new(SystemClock),
@@ -510,7 +510,7 @@ impl Game {
             messages: RefCell::new(Vec::new()),
             sequencers: Vec::new(),
             display: Default::default(),
-            flex_dmd: Rc::new(resources.flex_dmd),
+            flex_dmd: resources.flex_dmd,
             clock_ms: Cell::new(0.0),
             timer_start_seconds: resources.clock.seconds_after_midnight(),
             resolved: RefCell::new(HashMap::new()),
@@ -2240,6 +2240,9 @@ impl Host for TableHost {
         }
         if id == "flexdmd.flexdmd" {
             return Ok(Value::Object(self.state.flex_dmd.clone()));
+        }
+        if id == "ultradmd.dmdobject" {
+            return self.state.flex_dmd.ultra_object();
         }
         if id.contains("vpinmame") {
             return Ok(Value::Object(self.state.controller()));

@@ -178,6 +178,11 @@ function pwa(): Plugin {
     apply: 'build',
 
     generateBundle(_options, bundle) {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'licenses/flexdmd.txt',
+        source: readFileSync(resolve(__dirname, '../crates/vpw-game/assets/flexdmd/LICENSE')),
+      });
       // The shell: everything the page needs before it can show anything. The
       // table images and the ROMs are not here and never will be — they are the
       // player's own files and they live in IndexedDB.

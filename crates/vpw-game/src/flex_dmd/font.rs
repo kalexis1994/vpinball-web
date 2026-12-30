@@ -39,25 +39,23 @@ impl Font {
         outline: i32,
         border: i32,
     ) -> Option<Self> {
-        // Bundled FlexDMD fonts are external to VPX. Use a project-supplied
-        // alphabet at the requested pixel size when the stock face is absent.
         let lower = name.to_ascii_lowercase();
         let mut scale = [1., 1.];
-        let mut path = lower.strip_prefix("flexdmd.resources.").unwrap_or(&lower);
-        if path != lower && media.data(path).is_none() {
-            let (width, height) = path
-                .strip_prefix("udmd-f")
-                .and_then(|s| s.strip_suffix(".fnt"))
-                .and_then(|s| s.split_once("by"))
-                .and_then(|(x, y)| Some((x.parse::<u16>().ok()?, y.parse::<u16>().ok()?)))
-                .unwrap_or((3, 5));
-            let (face, w, h) = match height {
-                0..=5 => ("tiny3by5.fnt", 3., 5.),
-                6..=8 => ("udmd-f6by8.fnt", 6., 8.),
-                _ => ("udmd-f7by10.fnt", 7., 10.),
-            };
-            path = face;
-            scale = [width.min(64) as f32 / w, height.min(64) as f32 / h];
+        let mut path = lower.as_str();
+        if let Some(face) = lower.strip_prefix("flexdmd.resources.")
+            && media.data(path).is_none()
+        {
+            path = match face {
+                _ if media.data(face).is_some() => face,
+                "teeny_tiny_pixls-5.fnt" if media.data("tiny3by5.fnt").is_some() => "tiny3by5.fnt",
+                "teeny_tiny_pixls-5.fnt" => {
+                    scale[0] = 0.8;
+                    "flexdmd.resources.udmd-f4by5.fnt"
+                }
+                "bm_army-12.fnt" => "flexdmd.resources.udmd-f6by12.fnt",
+                "zx_spectrum-7.fnt" => "flexdmd.resources.udmd-f5by7.fnt",
+                _ => return None,
+            }
         }
         let descriptor = std::str::from_utf8(media.data(path)?).ok()?;
         let mut glyphs = HashMap::new();
@@ -92,7 +90,12 @@ impl Font {
             );
         }
         let directory = path.rsplit_once(['/', '\\']).map_or("", |(dir, _)| dir);
-        let page = media.clip(&format!("{directory}/{}", file?))?;
+        let file = file?;
+        let page = if path.starts_with("flexdmd.resources.") {
+            media.clip(&format!("flexdmd.resources.{file}"))?
+        } else {
+            media.clip(&format!("{directory}/{file}"))?
+        };
         Some(Self {
             page,
             glyphs,

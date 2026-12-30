@@ -8,8 +8,8 @@ fn record(data: &mut Vec<u8>, path: &str, file: &[u8]) {
     data.extend_from_slice(path.as_bytes());
     data.extend_from_slice(file);
 }
-fn display() -> FlexDmd {
-    let d = FlexDmd::default();
+fn display() -> Rc<FlexDmd> {
+    let d = FlexDmd::new();
     d.set("Run", &[], Value::Bool(true), false).unwrap();
     d.set("Color", &[], Value::Long(0x102cff), false).unwrap();
     d.set(
