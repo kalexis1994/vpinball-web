@@ -7,6 +7,7 @@
 pub mod bake;
 mod cabinet;
 pub mod camera;
+pub mod direct_b2s;
 pub mod dot_matrix;
 pub mod dynamic;
 pub mod env;

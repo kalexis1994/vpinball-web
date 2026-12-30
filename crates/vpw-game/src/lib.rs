@@ -32,6 +32,7 @@
 //! the physics can be tested, and run, with no script at all — which is how
 //! this port got a playable table before it had a script engine.
 
+mod backglass_server;
 mod collection_events;
 pub mod controller;
 pub mod grouping;
@@ -304,6 +305,7 @@ impl Drop for Game {
 /// It is behind an `Rc` because the host, every game item and the `Table1`
 /// object all need it, and they outlive any single call.
 pub struct GameState {
+    backglass: Option<Rc<backglass_server::BackglassServer>>,
     display: Rc<pin_display::PinDisplay>,
     sequencers: Vec<Rc<items::Item>>,
     lighting: Cell<vpw_table::geometry::LightingSettings>,
@@ -466,6 +468,14 @@ impl Game {
             }
         }
         let state = Rc::new(GameState {
+            // VPMALT keeps the real ROM controller and starts a separate
+            // display server. Never replace the primary VPinMAME controller.
+            backglass: g
+                .code
+                .string
+                .to_ascii_lowercase()
+                .contains("loadvpmalt")
+                .then(Default::default),
             lighting: Cell::new(vpw_table::geometry::LightingSettings::from_table(g)),
             table_object: table_object_name(&vpx.gamedata.name),
             tints: RefCell::new(HashMap::new()),
@@ -727,6 +737,12 @@ impl Game {
 
     pub fn pin_display(&self) -> &pin_display::PinDisplay {
         &self.state.display
+    }
+
+    pub fn backglass_signals(&self) -> Option<vpw_table::backglass::Signals> {
+        let mut signals = self.state.backglass.as_ref()?.signals();
+        signals.reel_steps = self.machine().score_reel_steps();
+        Some(signals)
     }
 
     pub fn sequence_counts(&self) -> (u64, u64) {
@@ -1859,14 +1875,10 @@ fn vp_global(name: &str) -> Option<Value> {
 
 /// `Setting(section, key)`: what the player has configured.
 ///
-/// It decides more than it looks. `controller.vbs` reads
-/// `Setting("Controller", "ForceDisableB2S")` and, if it comes back zero, goes
-/// looking for a B2S backglass server before it will consider loading
-/// VPinMAME. There is no B2S here and there is not going to be one, so saying
-/// so plainly is what puts the table on the path that ends with a controller.
-/// Left unanswered, the setting reads as `Empty`, `Empty = 0` is true, and the
-/// table waits for a backglass that never arrives.
-struct SettingLookup;
+/// Only enable the auxiliary display path in controller.vbs.
+struct SettingLookup {
+    auxiliary_backglass: bool,
+}
 
 impl Object for SettingLookup {
     fn type_name(&self) -> &'static str {
@@ -1879,8 +1891,7 @@ impl Object for SettingLookup {
             None => return Ok(Value::str("0")),
         };
         Ok(match &*key {
-            // No backglass server.
-            "forcedisableb2s" => Value::str("1"),
+            "forcedisableb2s" => Value::str(if self.auxiliary_backglass { "0" } else { "1" }),
             // No force feedback either. Two means "the table decides", which
             // for a DOF effect means "do nothing".
             _ if key.starts_with("dof") => Value::str("2"),
@@ -2122,7 +2133,9 @@ impl TableHost {
             }))),
             // Functions, not values.
             "vpxactionkey" => Some(Value::Object(Rc::new(ActionKey))),
-            "setting" => Some(Value::Object(Rc::new(SettingLookup))),
+            "setting" => Some(Value::Object(Rc::new(SettingLookup {
+                auxiliary_backglass: self.state.backglass.is_some(),
+            }))),
             _ => vp_global(&name.to_ascii_lowercase()),
         }
     }
@@ -2168,6 +2181,11 @@ impl Host for TableHost {
         // is a real System 11 board. Every caller gets the same one — see
         // [`GameState::controller`].
         let id = prog_id.to_ascii_lowercase();
+        if id == "b2s.server"
+            && let Some(glass) = &self.state.backglass
+        {
+            return Ok(Value::Object(glass.clone()));
+        }
         if id == "pinupplayer.pindisplay" {
             return Ok(Value::Object(self.state.display.clone()));
         }

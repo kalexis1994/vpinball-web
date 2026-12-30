@@ -22,11 +22,17 @@ for (const [name, table, rom, expectedSet, troughCoil] of tables) {
     test.setTimeout(300_000);
     mkdirSync(output, { recursive: true });
     const errors: string[] = [];
+    const backglass = name === 'whoa-nellie' ? process.env.VPW_WHOA_NELLIE_BACKGLASS : undefined;
+    let panel = '';
     const loadMemoryMiB: Record<string, number> = {};
     page.on('pageerror', error => errors.push(error.message));
     page.on('crash', () => console.error('Renderer crashed'));
     page.on('console', message => {
       const text = message.text();
+      if (/DirectB2S loaded|Mechanical backglass loaded/.test(text)) {
+        panel = text;
+        console.log(text);
+      }
       const memory = /^WASM load (\S+) ([\d.]+) MiB$/.exec(text);
       if (memory) {
         loadMemoryMiB[memory[1]] = Number(memory[2]);
@@ -41,7 +47,9 @@ for (const [name, table, rom, expectedSet, troughCoil] of tables) {
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: 'Content' }).click();
     const start = Date.now();
-    await page.locator('input[type=file]').setInputFiles([resolve(table!), resolve(rom!)]);
+    const inputs = [resolve(table!), resolve(rom!)];
+    if (backglass) inputs.push(resolve(backglass));
+    await page.locator('input[type=file]').setInputFiles(inputs);
     const review = page.getByRole('dialog');
     await review.getByRole('button', { name: /Add all/ }).click({timeout: 90_000});
     await expect(review).toHaveCount(0, {timeout: 60_000});
@@ -58,7 +66,7 @@ for (const [name, table, rom, expectedSet, troughCoil] of tables) {
       const host = await (await import('/src/lib/host.ts')).getHost();
       const dump = JSON.parse(await host.call('telemetryDump', [0.25, 'benchmark']));
       const reels = checkReels ? await Promise.all(
-        ['ShownCredits', 'ShownBall', 'ShownScore', 'ShownGameOver'].map(key => host.call<number>('scriptNumber', [key])),
+        ['ShownCredits', 'ShownBall', 'ShownScore', 'ShownGameOver', 'B2SOnALT'].map(key => host.call<number>('scriptNumber', [key])),
       ) : undefined;
       return { wallMs: performance.now(), simMs: dump.tableTimeMs, host: host.kind, reels, ...loop };
     }, hasReels);
@@ -80,11 +88,23 @@ for (const [name, table, rom, expectedSet, troughCoil] of tables) {
         await page.waitForTimeout(Math.min(500, deadline - frame.simMs));
       }
     };
+    // A wall-clock press can collapse into a single frame when the
+    // simulation falls behind. Hold cabinet switches on the board clock.
+    const pressForTicks = async (key: string, ticks: number) => {
+      await page.keyboard.down(key);
+      try {
+        const held = await read();
+        if (!held) throw new Error('ROM stopped during key press');
+        await waitForTime(held.simMs + ticks);
+      } finally {
+        await page.keyboard.up(key);
+      }
+    };
     const insertCredit = async (atMs: number) => {
       await waitForTime(atMs);
       for (let i = 0; i < 4; ++i) {
-        await page.keyboard.press('5', {delay: 140});
-        await page.waitForTimeout(460);
+        await pressForTicks('5', 140);
+        await waitForTime(samples.at(-1)!.simMs + 460);
       }
       await waitForTime(atMs + 4000);
       if (!hasReels) return;
@@ -97,7 +117,7 @@ for (const [name, table, rom, expectedSet, troughCoil] of tables) {
       expect(credited(), 'credit on the reel before Start').toBe(true);
     };
     await insertCredit(10000);
-    await page.keyboard.press('1', {delay: 350});
+    await pressForTicks('1', 350);
     await waitForTime(16000);
     for (let i = 0; i < 10; ++i) {
       if (i % 3 === 0) await page.keyboard.press('Space', {delay: 800});
@@ -143,6 +163,8 @@ for (const [name, table, rom, expectedSet, troughCoil] of tables) {
       telemetry.samples.t[index] > serve.t &&
       balls.some(([, y, , vx, vy]) => y < 1000 && Math.hypot(vx, vy) > 3))).toBe(true);
     if (!hasReels) return;
+    expect(panel).toContain(backglass ? 'DirectB2S loaded: 5 reels' : 'Mechanical backglass loaded');
+    expect(samples.some(s => Math.abs(s.reels?.[4] ?? 0) === 1), 'B2S.Server active').toBe(true);
     for (const coil of [1, 2, 3, 4]) {
       expect(telemetry.events.some((event: {kind: string; n: number; on: boolean; t: number}) =>
         event.t > serve.t && event.kind === 'solenoid' && event.n === coil && event.on),
@@ -180,7 +202,7 @@ for (const [name, table, rom, expectedSet, troughCoil] of tables) {
     const idleUntil = history.at(-1)!.ms + 25000;
     await insertCredit(idleUntil);
     const startMs = samples.at(-1)!.simMs;
-    await page.keyboard.press('1', { delay: 350 });
+    await pressForTicks('1', 350);
     // The reels must return to zero before a new game. Wait for the
     // ball-in-play lamp instead of guessing the duration of the reset.
     const ready = () => samples.at(-1)!.reels?.[1] === 1 && samples.at(-1)!.reels?.[3] === 0;

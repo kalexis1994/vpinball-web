@@ -31,6 +31,7 @@ export class Catalog {
       const plan = await planImport(files, p => void this.dispatch('progress', p));
       this.pending = plan;
       await this.dispatch('review', {
+        backglasses: plan.backglasses.map(({ file, tableName }) => ({ name: file.name, size: file.size, origin: tableName })),
         packs: plan.packs.map(({ key, file }) => ({ name: key, size: file.size, origin: file.name })),
         tables: plan.tables.map(t => ({
           name: t.parsed?.meta.tableName || t.fileName, size: t.size, origin: t.origin,
@@ -57,7 +58,8 @@ export class Catalog {
       const plan = this.pending;
       this.pending = null;
       const failures = await applyPlan(plan, {
-        table: (file, parsed) => storage.addTable(file, parsed ?? undefined),
+        table: (file, parsed, glass) => storage.addTable(file, parsed ?? undefined, glass),
+        backglass: storage.storeBackglass,
         rom: storage.addRom,
         pack: storage.storePack,
       }, progress => void this.dispatch('progress', progress));

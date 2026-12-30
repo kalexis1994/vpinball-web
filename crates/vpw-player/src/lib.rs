@@ -189,6 +189,7 @@ struct Player {
     /// when the machine says something new.
     display_segments: Vec<u16>,
     scripted_score: Option<scripted_score::ScriptedScore>,
+    backglass: Option<vpw_render::direct_b2s::Backglass>,
     /// The same, for the copy handed to the page, which asks at its own size
     /// and its own rate.
     display_sent: Option<(Vec<u16>, u32, u32)>,
@@ -507,6 +508,14 @@ impl Player {
             // can fade by it: the physics runs at a fixed 1000 Hz, so a tick is
             // a millisecond and the count is the answer.
             sync(table, &mut self.renderer, ticks as f32);
+            if let Some(glass) = &mut self.backglass
+                && glass.update(
+                    &table.backglass_signals().unwrap_or_default(),
+                    table.pin_display().now_ms(),
+                )
+            {
+                self.renderer.update_backglass(glass);
+            }
             if let Some(score) = &mut self.scripted_score {
                 score.update(&mut self.renderer);
             } else {
@@ -1932,6 +1941,7 @@ fn install_and_run(renderer: TableRenderer, surface: Surface) {
         stats: FrameStats::default(),
         display_segments: Vec::new(),
         scripted_score: None,
+        backglass: None,
         display_sent: None,
         last_ms: clock_ms(),
         finished_ms: clock_ms(),
@@ -2270,6 +2280,7 @@ pub fn stop_table() {
     with_player(|player| {
         player.table = None;
         player.scripted_score = None;
+        player.backglass = None;
         player.renderer.unload();
         player.display_segments.clear();
         player.display_sent = None;
@@ -2354,7 +2365,7 @@ fn trace_load_memory(phase: &str) {
 /// milliseconds on a big table, so the UI had better show something before
 /// calling.
 #[wasm_bindgen(js_name = loadTable)]
-pub fn load_table(bytes: Vec<u8>) -> Result<SceneStats, JsValue> {
+pub fn load_table(bytes: Vec<u8>, direct_b2s: Option<Vec<u8>>) -> Result<SceneStats, JsValue> {
     let t0 = clock_ms();
     trace_load_memory("input");
     let mut parsed = vpw_table::ParsedTable::from_bytes(&bytes)
@@ -2414,6 +2425,9 @@ pub fn load_table(bytes: Vec<u8>) -> Result<SceneStats, JsValue> {
         let t_script = clock_ms();
         trace_load_memory("script");
         player.scripted_score = scripted_score::ScriptedScore::bind(&table, &mut scene);
+        let mechanical = table.backglass_signals().is_some_and(|s| s.reel_steps.is_some());
+        player.backglass = vpw_render::direct_b2s::Backglass::bind(&mut scene, direct_b2s.as_deref(), mechanical);
+        drop(direct_b2s);
         player.interface.state.model.score_window = player.scripted_score.as_ref()
             .and_then(|_| scripted_score::generated_window(&scene));
         player.interface.state.model.backglass_aspect = player.renderer.load_game(scene, table.parts());

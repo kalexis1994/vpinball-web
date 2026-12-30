@@ -92,6 +92,14 @@ fn review(m: &Model) -> Vec<Row> {
             true,
         );
     }
+    for glass in &plan.backglasses {
+        add(
+            glass.name.clone(),
+            format!("{} · {}", bytes(glass.size), glass.origin),
+            "DirectB2S".into(),
+            true,
+        );
+    }
     for pack in &plan.packs {
         add(
             pack.name.clone(),
@@ -153,7 +161,7 @@ pub(super) fn draw(p: &mut Page, m: &Model, index: usize) {
     let mut y = 98.;
     if reviewing {
         let plan = m.review.as_ref().unwrap();
-        let count = plan.tables.len() + plan.roms.len() + plan.packs.len();
+        let count = plan.tables.len() + plan.roms.len() + plan.packs.len() + plan.backglasses.len();
         p.button("cancel", "Cancel", Rect::new(x, y, w * 0.36, 42.), false);
         if count > 0 {
             p.button(

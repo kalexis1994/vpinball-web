@@ -118,6 +118,7 @@ impl Catalog {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 pub struct Review {
+    pub backglasses: Vec<Incoming>,
     pub packs: Vec<Incoming>,
     pub tables: Vec<Incoming>,
     pub roms: Vec<Incoming>,

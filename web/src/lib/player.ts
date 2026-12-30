@@ -298,6 +298,7 @@ export function loadTable(
   key: string,
   fetchBytes: () => Promise<Uint8Array>,
   rom?: RomInfo,
+  fetchBackglass?: () => Promise<Uint8Array | undefined>,
 ): Promise<LoadStats> {
   const cacheKey = `${key}|${rom?.name ?? ''}`;
   if (loaded?.key === cacheKey) return loaded.stats;
@@ -316,7 +317,10 @@ export function loadTable(
     // What this table saved last time, before it is loaded: a table reads its
     // own values inside `Init`, which runs as part of the load.
     await h.call('restoreTableValues', [await readTableValues(key)]);
-    const s = await h.call<SceneStats>('loadTable', [bytes], [bytes.buffer as ArrayBuffer]);
+    const glass = await fetchBackglass?.();
+    const transfer = [bytes.buffer as ArrayBuffer];
+    if (glass) transfer.push(glass.buffer as ArrayBuffer);
+    const s = await h.call<SceneStats>('loadTable', [bytes, glass], transfer);
     return { ...s, bytes: size, fetchMs };
   })();
 

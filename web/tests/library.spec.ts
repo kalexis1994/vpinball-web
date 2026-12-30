@@ -1,6 +1,31 @@
 import { expect, test } from '@playwright/test';
 import { playableRom } from '../src/lib/romCompatibility';
 
+test('DirectB2S can arrive after its table and follows the lifetime of that edition', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const storage = await import('/src/lib/library.ts');
+    const { planImport, applyPlan } = await import('/src/lib/ingest.ts');
+    const table = await storage.addTable(new File(['test'], 'Reels.vpx'), {
+      meta: { rom: { name: null, status: 'none', alternates: [] } }, screenshot: null,
+    });
+    const plan = await planImport([new File(['<DirectB2SData/>'], 'reels.directB2S')]);
+    const errors = await applyPlan(plan, {
+      table: async () => { throw new Error('Unexpected table'); },
+      rom: async () => { throw new Error('Unexpected ROM'); },
+      backglass: storage.storeBackglass,
+    });
+    const data = new TextDecoder().decode(await storage.readBackglass(table.id));
+    const other = await planImport([new File(['mismatch'], 'Reels Mod.directb2s')]);
+    await storage.removeTable(table.id);
+    return {
+      data, errors, missing: other.empty && other.errors.length === 1,
+      deleted: !await storage.readBackglass(table.id),
+    };
+  });
+  expect(result).toEqual({ data: '<DirectB2SData/>', errors: [], missing: true, deleted: true });
+});
+
 for (const [requested, parent] of [['primus_103', 'primus_104'], ['pabst_101', 'pabst_102']]) {
   test(requested + ' uses the compatible parent only when the requested firmware is absent', () => {
     const rom = { status: 'required' as const, name: requested, zip: requested + '.zip', alternates: [] };

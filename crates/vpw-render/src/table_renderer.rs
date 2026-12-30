@@ -615,24 +615,31 @@ impl TableRenderer {
         animated: &[vpw_table::animation::AnimatedPart],
     ) -> Option<f32> {
         let cache = self.upload_table(&scene, animated);
-        let backglass = cache
-            .textures
-            .get(vpw_table::backglass::BACKGLASS_IMAGE)
+        let backglass = self
+            .scene
+            .as_ref()
+            .and_then(|s| s.redrawn.get(vpw_table::backglass::BACKGLASS_IMAGE))
+            .cloned()
             .or_else(|| {
-                // VR cabinets own their glass. Reuse the largest glass texture
-                // actually bound to a primitive, including script-driven ones.
-                scene
-                    .meshes
-                    .iter()
-                    .chain(animated.iter().map(|part| &part.mesh))
-                    .filter(|mesh| mesh.name.to_ascii_lowercase().contains("backglass"))
-                    .filter_map(|mesh| scene.image(&mesh.image))
-                    .filter_map(|art| cache.textures.get(&art.name))
-                    .max_by_key(|(texture, _)| {
-                        u64::from(texture.width()) * u64::from(texture.height())
+                cache
+                    .textures
+                    .get(vpw_table::backglass::BACKGLASS_IMAGE)
+                    .or_else(|| {
+                        // VR cabinets own their glass. Reuse the largest glass texture
+                        // actually bound to a primitive, including script-driven ones.
+                        scene
+                            .meshes
+                            .iter()
+                            .chain(animated.iter().map(|part| &part.mesh))
+                            .filter(|mesh| mesh.name.to_ascii_lowercase().contains("backglass"))
+                            .filter_map(|mesh| scene.image(&mesh.image))
+                            .filter_map(|art| cache.textures.get(&art.name))
+                            .max_by_key(|(texture, _)| {
+                                u64::from(texture.width()) * u64::from(texture.height())
+                            })
                     })
-            })
-            .map(|(texture, _)| texture.clone());
+                    .map(|(texture, _)| texture.clone())
+            });
         self.install_images(crate::script_images::ScriptImages::new(
             scene.images.into_iter().map(std::borrow::Cow::Owned),
             cache,
@@ -651,6 +658,44 @@ impl TableRenderer {
         self.flashers.script_images = images.clone();
         if let Some(dynamic) = &mut self.dynamic {
             dynamic.script_images = images;
+        }
+    }
+
+    /// The cabinet and HUD share this texture. While a drum moves, upload
+    /// only its window, preserving the original row pitch.
+    pub fn update_backglass(&self, glass: &crate::direct_b2s::Backglass) {
+        let Some(tex) = self
+            .scene
+            .as_ref()
+            .and_then(|s| s.redrawn.get(vpw_table::backglass::BACKGLASS_IMAGE))
+        else {
+            return;
+        };
+        let image = glass.image();
+        if (tex.width(), tex.height()) != image.dimensions() {
+            return;
+        }
+        for &[x, y, width, height] in glass.dirty() {
+            self.gpu.queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: tex,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d { x, y, z: 0 },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &image.as_raw()[((y * image.width() + x) * 4) as usize
+                    ..(((y + height - 1) * image.width() + x + width) * 4) as usize],
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(image.width() * 4),
+                    rows_per_image: Some(image.height()),
+                },
+                wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+            );
         }
     }
 

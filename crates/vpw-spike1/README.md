@@ -75,6 +75,7 @@ cargo run -p vpw-spike1 --example spike1_import -- WN-1_55_0.spk wnbjm_155.zip
 $env:VPW_WNBJM_155 = (Resolve-Path wnbjm_155.zip).Path
 cargo test -p vpw-spike1 --test reel_games -- whoa_nellie --ignored
 $env:VPW_WHOA_NELLIE_TABLE = (Resolve-Path 'Whoa Nellie! Big Juicy Melons (Stern 2015) v2.1.4.vpx').Path
+$env:VPW_WHOA_NELLIE_BACKGLASS = [IO.Path]::ChangeExtension($env:VPW_WHOA_NELLIE_TABLE, 'directB2S')
 $env:VPW_BROWSER_CHANNEL = 'chrome'
 $env:VPW_FULL_GAME = '1'
 npm --prefix web test -- spike1-performance -g whoa-nellie
@@ -86,9 +87,27 @@ checks flipper coils and physical ball travel. Full-game mode follows the
 script's reel values and Game Over lamps, waits 25 seconds for the attract
 sequence and checks that the trough switch opens after the next eject.
 The score comes from stepper positions 0–3 and the credit count from
-stepper 4. These checks do not verify the artwork or render mechanical
-reels on the backglass. The native simulator's RAM-based game state
-monitor has no map for these three games.
+stepper 4. The native simulator's RAM-based game state monitor has no
+map for these three games.
+
+### Backglass and score drums
+
+Import a matching `.directB2S` alongside the VPX or separately after
+importing the table. The file stems must match, ignoring case. The import
+also accepts a ZIP containing both files. Each sidecar belongs to one
+edition of a table and is removed with it. The original VPX is unchanged.
+
+The Rust player implements the auxiliary `B2S.Server` path for VPMALT.
+It reads the backglass image, mechanical reel faces, position and spacing,
+numbered light overlays and timed startup groups. Score and credit drums
+follow PinMAME mechanism positions. The HUD and 3D cabinet share one
+texture. Without a sidecar, these three games use the VPX artwork and a
+generated score panel. External executables, DOF, B2S as the primary ROM
+controller and Dream7/LED layouts are outside this implementation.
+
+The Whoa Nellie browser test checks for five external reels when the
+backglass variable is supplied. To validate the actual artwork and lamp
+bindings separately, run `cargo test -p vpw-render --lib direct_b2s -- --include-ignored`.
 
 ### Boot diagnostics
 

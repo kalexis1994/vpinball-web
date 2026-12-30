@@ -639,6 +639,17 @@ impl Machine {
         matches!(*self.board.borrow(), Hardware::Spike1(_))
     }
 
+    /// PinMAME spike1.c exposes the four score drums and credit drum as
+    /// mechs 0..4. Sample their actual travel between script digit changes.
+    pub(crate) fn score_reel_steps(&self) -> Option<[u16; 5]> {
+        let board = self.board.borrow();
+        let Hardware::Spike1(board) = &*board else {
+            return None;
+        };
+        matches!(board.game.folder, "WN" | "primus" | "can_crusher")
+            .then(|| std::array::from_fn(|index| board.process.motor_position(index) as u16))
+    }
+
     /// Snapshot for corpus reports. Only the Rust SPIKE backend exposes raw bus traffic.
     pub fn spike1_bus_stats(&self) -> Option<vpw_spike1::BusStats> {
         match &*self.board.borrow() {

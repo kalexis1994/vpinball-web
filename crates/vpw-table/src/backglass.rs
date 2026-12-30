@@ -38,6 +38,22 @@
 /// called this, because nothing in a `.vpx` knows the head exists.
 pub const BACKGLASS_IMAGE: &str = "vpw:backglass";
 
+/// VPinMAME and the auxiliary B2S server have separate output channels.
+/// A display ID and a player number need not refer to the same score.
+#[derive(Default, Debug, Clone, PartialEq)]
+pub struct Signals {
+    pub displays: std::collections::BTreeMap<u16, u32>,
+    pub players: std::collections::BTreeMap<u16, u32>,
+    pub data: std::collections::BTreeMap<u16, i32>,
+    pub reel_steps: Option<[u16; 5]>,
+}
+
+impl Signals {
+    pub fn value(&self, id: u16) -> i32 {
+        self.data.get(&id).copied().unwrap_or(0)
+    }
+}
+
 pub(crate) mod cabinet;
 
 /// How big the painted sheet is, in pixels.

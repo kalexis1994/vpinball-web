@@ -74,6 +74,7 @@ export interface AlternateMatch {
 }
 
 export interface Plan {
+  backglasses: { file: File; tableName: string; tableId: string }[];
   packs: { key: string; file: File }[];
   tables: FoundTable[];
   roms: FoundRom[];
@@ -119,6 +120,8 @@ export async function planImport(
 ): Promise<Plan> {
   const errors: string[] = [];
   const tableFiles: Candidate[] = [];
+  const glassFiles: Candidate[] = [];
+  const isGlass = (name: string) => /\.directb2s$/i.test(name);
   const romFiles: Candidate[] = [];
   const packs: Plan['packs'] = [];
 
@@ -127,12 +130,16 @@ export async function planImport(
   for (const file of files) {
     onProgress?.({ stage: 'opening', name: file.name, done: 0, total: files.length });
 
+    if (isGlass(file.name)) {
+      glassFiles.push(fromFile(file));
+      continue;
+    }
     if (isTableFile(file.name)) {
       tableFiles.push(fromFile(file));
       continue;
     }
     if (!isZip(file.name)) {
-      errors.push(`${file.name}: expected a .vpx, .vpw or .zip file`);
+      errors.push(file.name + ': expected a .vpx, .vpw, .directb2s or .zip file');
       continue;
     }
 
@@ -155,7 +162,7 @@ export async function planImport(
       packs.push({ key, file });
       continue;
     }
-    const inner = entries.filter((e) => isTableFile(e.name) || isZip(e.name));
+    const inner = entries.filter((e) => isTableFile(e.name) || isZip(e.name) || isGlass(e.name));
     if (inner.length === 0) {
       romFiles.push(fromFile(file));
       continue;
@@ -168,7 +175,8 @@ export async function planImport(
         name: entry.name,
         openFile: async () => new File([await readZipEntry(file, entry) as BlobPart], entry.name),
       };
-      (isTableFile(entry.name) ? tableFiles : romFiles).push(candidate);
+      if (isGlass(entry.name)) glassFiles.push(candidate);
+      else (isTableFile(entry.name) ? tableFiles : romFiles).push(candidate);
     }
   }
 
@@ -220,6 +228,24 @@ export async function planImport(
       replaces:
         stored.find((e) => e.fileName === candidate.name && e.fileSize === file.size) ?? null,
     });
+  }
+
+  // Resolve by exact stem only. Different editions can use the same firmware.
+  const backglasses: Plan['backglasses'] = [];
+  const stem = (name: string) => name.replace(/\.[^.]+$/, '').toLowerCase();
+  for (const candidate of glassFiles) {
+    const matches = (entry: { fileName: string }) => stem(entry.fileName) === stem(candidate.name);
+    const incoming = tables.filter(matches);
+    const targets = incoming.length ? incoming : stored.filter(matches);
+    if (targets.length !== 1 || backglasses.some(g => g.tableId === targets[0].id)) {
+      errors.push(candidate.origin + ': expected one table with the same file name');
+      continue;
+    }
+    try {
+      const file = await candidate.openFile();
+      if (file.size > 64 * 1024 * 1024) throw new Error('DirectB2S exceeds 64 MiB');
+      backglasses.push({ file, tableName: targets[0].fileName, tableId: targets[0].id });
+    } catch (e) { errors.push(candidate.origin + ': ' + message(e)); }
   }
 
   // --- And now the ROMs -----------------------------------------------------
@@ -324,7 +350,8 @@ export async function planImport(
     alternates,
     errors,
     packs,
-    empty: tables.length === 0 && roms.length === 0 && packs.length === 0,
+    backglasses,
+    empty: !tables.length && !roms.length && !packs.length && !backglasses.length,
   };
 }
 
@@ -340,15 +367,24 @@ export function packKey(entries: ZipEntry[]) {
 export async function applyPlan(
   plan: Plan,
   add: {
-    table: (file: File, parsed: ParsedTable | null) => Promise<unknown>;
+    table: (file: File, parsed: ParsedTable | null, glass?: File) => Promise<unknown>;
+    backglass?: (id: string, file: File) => Promise<void>;
     rom: (file: File) => Promise<unknown>;
     pack?: (key: string, file: File) => Promise<unknown>;
   },
   onProgress?: (p: Progress) => void,
 ): Promise<string[]> {
   const failures: string[] = [];
-  const total = plan.tables.length + plan.roms.length + plan.packs.length;
+  const existing = plan.backglasses.filter(g => !plan.tables.some(t => t.id === g.tableId));
+  const total = plan.tables.length + plan.roms.length + plan.packs.length + existing.length;
   let done = 0;
+  for (const { file, tableId } of existing) {
+    onProgress?.({ stage: 'reading', name: file.name, done: done++, total });
+    try {
+      if (!add.backglass) throw new Error('Backglass storage unavailable');
+      await add.backglass(tableId, file);
+    } catch (e) { failures.push(file.name + ': ' + message(e)); }
+  }
   for (const { key, file } of plan.packs) {
     onProgress?.({ stage: 'reading', name: file.name, done: done++, total });
     try {
@@ -375,7 +411,7 @@ export async function applyPlan(
       continue;
     }
     try {
-      await add.table(table.file, table.parsed);
+      await add.table(table.file, table.parsed, plan.backglasses.find(g => g.tableId === table.id)?.file);
     } catch (e) {
       failures.push(`${table.origin}: ${message(e)}`);
     }
