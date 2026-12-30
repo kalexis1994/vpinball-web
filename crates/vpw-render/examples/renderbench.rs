@@ -1,6 +1,7 @@
 //! Times the frame, and nothing else.
 //!
 //!     cargo run --release -p vpw-render --example renderbench -- table.vpb [frames] [--compare-reflection]
+//!     renderbench table.vpb 96 --shader-trials path/to/variants 9
 //!
 //! Set VPW_REFERENCE_DIR to capture fixed ball positions before the timed run.
 //!
@@ -10,6 +11,9 @@
 //! `VPW_ENV` mean what they mean in `ballshot`, so the timed frame is the
 //! frame a player actually gets.
 
+#[path = "renderbench/shader_trials.rs"]
+mod shader_trials;
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let table = args
@@ -18,7 +22,9 @@ fn main() {
     let frames: u32 = args.next().and_then(|v| v.parse().ok()).unwrap_or(300);
 
     assert!(frames > 0, "provide at least one frame");
-    let compare = args.next().as_deref() == Some("--compare-reflection");
+    let mode = args.next();
+    let compare = mode.as_deref() == Some("--compare-reflection");
+    let trials = mode.as_deref() == Some("--shader-trials");
     let path = std::path::Path::new(&table);
     let reference_dir = std::env::var_os("VPW_REFERENCE_DIR");
     let (vpx, mut scene, profile) = vpw_table::read_path_with_profile(path, None).unwrap();
@@ -49,12 +55,18 @@ fn main() {
     );
 
     let (w, h) = (720u32, 1280u32);
-    let mut gpu = pollster::block_on(vpw_render::offscreen::Offscreen::new(w, h)).unwrap();
+    use vpw_render::offscreen::Offscreen;
+    let mut gpu = if trials {
+        pollster::block_on(Offscreen::with_timestamps(w, h))
+    } else {
+        pollster::block_on(Offscreen::new(w, h))
+    }
+    .unwrap();
     eprintln!("adapter: {}", gpu.adapter);
     let uploaded = gpu.upload(&scene);
     gpu.upload_lights(&scene);
     gpu.upload_flashers(&scene);
-    let parts = if compare || reference_dir.is_some() {
+    let parts = if compare || trials || reference_dir.is_some() {
         let engine = vpw_physics::engine::Engine::with_profile(
             vpw_table::physics::build_for_game(&vpx, &scene).shapes,
             vpw_math::Vec3::new(0., 0., -1.),
@@ -89,6 +101,36 @@ fn main() {
             false,
         )
     };
+    if trials {
+        let directory = args.next().expect("provide a directory of shader variants");
+        let rounds = args
+            .next()
+            .map(|value| value.parse().unwrap())
+            .unwrap_or(10);
+        let mut references = Vec::new();
+        for n in [0, 12, 38] {
+            gpu.dynamic
+                .as_mut()
+                .unwrap()
+                .set_ball_transform(&gpu.queue, 0, Some(position(n)));
+            references.push((position(n), gpu.render(&uploaded, &camera)));
+        }
+        let mut variants = shader_trials::load(&gpu, std::path::Path::new(&directory));
+        for (name, variant) in &mut variants {
+            gpu.swap_variant(variant);
+            for (ball, expected) in &references {
+                gpu.dynamic
+                    .as_mut()
+                    .unwrap()
+                    .set_ball_transform(&gpu.queue, 0, Some(*ball));
+                let pixels = gpu.render(&uploaded, &camera);
+                assert!(pixels == *expected, "{name} changed the reference image");
+            }
+            gpu.swap_variant(variant);
+        }
+        shader_trials::run(&mut gpu, &uploaded, &camera, variants, frames, rounds);
+        return;
+    }
     if let Some(dir) = reference_dir {
         let dir = std::path::PathBuf::from(dir);
         std::fs::create_dir_all(&dir).unwrap();

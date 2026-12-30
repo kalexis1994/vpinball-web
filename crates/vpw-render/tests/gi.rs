@@ -218,6 +218,34 @@ fn scene(state: f32) -> Scene {
 }
 
 #[test]
+fn the_last_of_32_bulbs_keeps_its_full_footprint() {
+    let Some(mut gpu) = gpu() else { return };
+    let mut table = scene(1.);
+    let reference = shoot(&mut gpu, &table);
+    assert!(floor_sample(&reference) > 60);
+    // Brighter but black bulbs occupy the first 31 slots without changing
+    // the bounce. Put them outside the field to exercise sparse masks.
+    let mut distant = table.lights[0].clone();
+    distant.center.x = -2000.;
+    distant.color = [0.; 3];
+    distant.color2 = [0.; 3];
+    distant.intensity *= 2.;
+    for i in 0..31 {
+        distant.name = format!("distant{i}");
+        table.lights.push(distant.clone());
+    }
+    let actual = shoot(&mut gpu, &table);
+    assert_eq!(
+        actual
+            .iter()
+            .zip(reference)
+            .filter(|(a, b)| **a != *b)
+            .count(),
+        0
+    );
+}
+
+#[test]
 fn a_lit_bulb_lights_the_floor_around_it_and_an_unlit_one_does_not() {
     let Some(mut gpu) = gpu() else { return };
 

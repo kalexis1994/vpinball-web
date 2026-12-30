@@ -141,15 +141,37 @@ impl Flashers {
         color_format: wgpu::TextureFormat,
         samples: u32,
     ) -> Self {
+        Self::with_shader(
+            device,
+            queue,
+            frame_layout,
+            color_format,
+            samples,
+            include_str!("flasher.wgsl"),
+        )
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn swap_pipelines(&mut self, other: &mut Self) {
+        std::mem::swap(&mut self.alpha, &mut other.alpha);
+        std::mem::swap(&mut self.add, &mut other.add);
+        std::mem::swap(&mut self.absorb, &mut other.absorb);
+        std::mem::swap(&mut self.dmd_alpha, &mut other.dmd_alpha);
+        std::mem::swap(&mut self.dmd_add, &mut other.dmd_add);
+    }
+
+    pub(crate) fn with_shader(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        frame_layout: &wgpu::BindGroupLayout,
+        color_format: wgpu::TextureFormat,
+        samples: u32,
+        source: &str,
+    ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("vpw-flasher-shader"),
             source: wgpu::ShaderSource::Wgsl(
-                concat!(
-                    include_str!("flasher.wgsl"),
-                    "\n",
-                    include_str!("ball_shadows.wgsl")
-                )
-                .into(),
+                format!("{source}\n{}", include_str!("ball_shadows.wgsl")).into(),
             ),
         });
 

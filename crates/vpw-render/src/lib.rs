@@ -13,6 +13,7 @@ pub mod dynamic;
 pub mod env;
 pub mod flashers;
 pub mod flat;
+mod gi_mask;
 pub mod lights;
 pub mod meshopt;
 pub mod overlay;

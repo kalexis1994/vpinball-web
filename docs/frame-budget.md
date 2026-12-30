@@ -128,6 +128,103 @@ These are CPU totals for the native workload, independent of browser pacing.
 | Medieval Madness | 548.29 | 423.85 | 22.7% |
 | Terminator 2 | 354.82 | 271.32 | 23.5% |
 
+## Third experiment — materials, lighting and transparency
+
+The baseline is `c1fe619`. Both builds use the same graphics settings, assets,
+physics, scripts and firmware. The CPU marks each live diffuse bulb's reach
+along 16 columns and 32 rows in playfield coordinates. This adds 192 bytes to
+the frame uniform, independent of resolution. A fragment intersects two masks
+and visits candidates in ascending slot order. A cell may include extra lights.
+The original 3D distance, attenuation and cutoff still decide the contribution.
+The full highlight list and the bounce from all lit bulbs remain intact.
+
+Glossy and clearcoat layers share the environment coordinates. A flasher
+samples only the pictures selected by its uniform mode, before alpha tests.
+Depth-sorted transparent geometry and lamp segments can share one draw only
+when bindings match and index ranges are consecutive in the final order.
+
+### Browser measurements
+
+Chrome 159 ran the same bundles at 1280 × 720 with 4× MSAA, perspective
+camera and adaptive resolution disabled. The first before/after comparison
+recorded 25,278 frames and 3,877 completed GPU queries across attract and
+launch. Each table launched on the same attempt in both builds. The following
+means are in ms during launch and alternating flipper input.
+
+| Table | Scene GPU | Total GPU | CPU submission | Frame interval | P95 interval |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Apollo 13 | 0.848 → 0.970 | 1.580 → 1.776 | 0.434 → 0.424 | 6.067 → 6.066 | 6.2 → 6.1 |
+| Attack from Mars | 0.375 → 0.561 | 0.713 → 1.046 | 0.219 → 0.183 | 6.067 → 6.066 | 6.1 → 6.2 |
+| Circus | 1.145 → 1.247 | 1.449 → 1.512 | 0.314 → 0.256 | 6.187 → 6.133 | 6.2 → 6.2 |
+| F-14 Tomcat VPW Mod | 0.715 → 0.897 | 1.152 → 1.478 | 0.378 → 0.376 | 6.100 → 6.119 | 6.2 → 6.2 |
+| Medieval Madness | 1.498 → 1.129 | 1.740 → 1.369 | 0.423 → 0.339 | 6.973 → 6.327 | 12.2 → 6.2 |
+| Terminator 2 | 0.927 → 1.009 | 1.404 → 1.554 | 0.317 → 0.319 | 6.143 → 6.148 | 6.1 → 6.2 |
+
+Each table carries equal weight. Submission fell from 0.348 to 0.316 ms.
+The mean frame interval fell from 6.256 to 6.143 ms, largely due to Medieval
+Madness, where CPU work also fell from 5.005 to 4.112 ms. Scene time rose
+from 0.918 to 0.969 ms and total GPU time rose from 1.340 to 1.456 ms.
+Even the unchanged post pass varied from 0.254 to 0.277 ms. These runs
+alone cannot establish a GPU speedup.
+
+A second candidate run used the exact same WASM and the same launch attempts.
+It recorded another 12,697 frames and 1,909 GPU queries. Compare the repeat
+below with the first run above to see the spread at this display rate.
+
+| Table | Repeat scene GPU | Repeat total GPU | Repeat frame interval | Repeat P95 interval |
+| --- | ---: | ---: | ---: | ---: |
+| Apollo 13 | 0.589 | 0.892 | 6.071 | 6.2 |
+| Attack from Mars | 0.461 | 0.839 | 6.067 | 6.2 |
+| Circus | 0.930 | 1.307 | 6.414 | 6.2 |
+| F-14 Tomcat VPW Mod | 0.732 | 1.288 | 6.179 | 6.2 |
+| Medieval Madness | 1.445 | 1.657 | 7.327 | 12.2 |
+| Terminator 2 | 0.752 | 1.532 | 6.071 | 6.2 |
+
+Repeat means were 0.818 ms for the scene, 1.253 ms for the GPU, 0.417 ms
+for CPU submission and 6.355 ms between frames. The direction of each mean
+changed relative to baseline. Attack from Mars and F-14 used more scene time
+in both candidate runs. Medieval Madness used less scene time in both. Treat
+the web performance result as inconclusive. A future test should interleave
+both WASM builds on fixed game states and record GPU clocks where available.
+
+### Visual comparison
+
+The paired native test uses a 720 × 1280 target with 4× MSAA. It compares
+every RGBA channel at three fixed ball positions with authored lighting and
+again with all lamp states set to one. Each timed batch follows ten warmup
+frames and waits for GPU completion after every submission. This measures
+offscreen render wall time, including CPU work and synchronization. The
+separate browser test runs the ROM and scripts with real-time inputs.
+All 36 reference pairs matched exactly. Switching lamp state changed visible
+pixels on every table. Live browser captures remain sensitive to input timing.
+
+The authored column shows the median of three 300-frame batches per build.
+The all-lit column shows one 300-frame stress batch per build. The RTX 3080
+used Vulkan for both builds. Times are ms per frame.
+
+| Table | Authored lights | All lights on |
+| --- | ---: | ---: |
+| Apollo 13 | 1.325 → 1.181 | 1.377 → 1.240 |
+| Attack from Mars | 0.780 → 0.788 | 0.869 → 0.917 |
+| Circus | 1.346 → 1.062 | 1.115 → 1.180 |
+| F-14 Tomcat VPW Mod | 1.673 → 1.673 | 1.511 → 1.763 |
+| Medieval Madness | 2.240 → 2.583 | 2.201 → 2.214 |
+| Terminator 2 | 1.068 → 1.046 | 1.351 → 1.296 |
+
+Apollo 13 improved in every pair. Circus had a 2.871 ms candidate outlier,
+followed by 1.049 and 1.062 ms. The mean of the six authored medians moved
+from 1.405 to 1.389 ms. This difference is small compared with the run-to-run
+variation. Medieval Madness had zero active lights in the authored setup,
+so its timing cannot demonstrate a saving from spatial filtering.
+
+Two longer Medieval Madness batches of 3,000 frames each, in opposite
+build order, measured 2.335 → 2.510 ms and 2.323 → 2.353 ms. The candidate
+was slower in all five authored pairs on this table. Profile the zero-light
+material path and isolate batching from shader changes before rollout.
+
+The [follow-up shader trials](shader-trials.md) use timestamps on the same
+device and table to separate GPU execution from full-frame wall time.
+
 ## Reproduce a run
 
 Build the release player with the project's WASM toolchain. Use the same
@@ -149,6 +246,7 @@ $env:VPW_FRAME_REVISION = git rev-parse HEAD
 $run = 'baseline'
 $env:VPW_FRAME_OUTPUT = "../target/frame-budget/$run"
 npm --prefix web test -- frame-budget.spec.ts --workers=1 --reporter=line
+Copy-Item -LiteralPath target/release/examples/renderbench.exe -Destination "target/frame-budget/$run/renderbench.exe"
 $env:VPW_REFERENCE_DIR = "target/frame-budget/$run/reference"
 $env:VPW_PHYSPROF = '1'
 foreach ($table in $tables) {
@@ -174,6 +272,25 @@ RGBA pixels, run the following with Pillow installed.
 ```powershell
 python tools/frame_budget.py target/frame-budget/candidate --baseline target/frame-budget/baseline --check-images --check-replays
 python tools/test_frame_budget.py
+```
+
+For the shader experiment, archive the release renderer in each run directory
+before switching builds. Keep `VPW_FRAME_TABLES` set. The following commands
+use the browser captures and check both sets of native references independently
+of soak logs. Each native pair runs on the same adapter. Consecutive tables and
+rounds alternate the order of the executables.
+
+```powershell
+python tools/frame_budget.py target/frame-budget/candidate --baseline target/frame-budget/baseline
+python tools/compare_shaders.py target/frame-budget/baseline target/frame-budget/candidate --frames 300
+foreach ($round in 2,3) {
+    python tools/compare_shaders.py target/frame-budget/baseline target/frame-budget/candidate --frames 300 --lights authored --round $round
+}
+$env:VPW_FRAME_TABLES = ($tables | Where-Object Name -Like 'Medieval Madness*').FullName
+foreach ($round in 4,5) {
+    python tools/compare_shaders.py target/frame-budget/baseline target/frame-budget/candidate --frames 3000 --lights authored --round $round
+}
+$env:VPW_FRAME_TABLES = $tables.FullName -join '|'
 ```
 
 The report writes `summary.csv` and, when comparing, `comparison.html`. A
@@ -220,9 +337,9 @@ viewport on a desktop still uses the desktop GPU.
 | Stage | Current work | Experiment and quality check |
 | --- | --- | --- |
 | Geometry and materials | `material.wgsl` samples the albedo, handles emissive and additive paths early, applies alpha cutouts, normal correction, derivatives, two direct lights, irradiance, glossy environment and clearcoat when needed. | Profile overdraw and material groups separately. Preserve derivative uniformity and test transparent cutouts under browser validation. |
-| General illumination | Up to 32 live bulbs per fragment. Baked lamps have a negative falloff marker and still participate in ball highlights. Baked playfield layers each fetch a texture and apply the live group level. | Test a compact list of diffuse contributors while retaining highlight order and group fades. Compare lit, unlit and fading inserts. |
-| Lights, flashers and score | `light.wgsl` includes halos, classic lights and textured inserts. `flasher.wgsl` reads both textures before blending and uses 13 samples for its DMD effect. Shadows visit up to eight ball slots. | Measure single-texture specialization and projected coverage before branching. Protect additive alpha, shadow edges and DMD legibility. |
-| Transparency | `pass/transparency.rs` collects static, moving, masked, additive, light and flasher layers, stably sorts by depth and groups adjacent sources. | Reuse temporary storage first. Reordering by material could change occlusion on baked tables. |
+| General illumination | Spatial masks filter up to 32 diffuse lights. Baked lamps still participate in highlights. The CPU excludes trailing zero-level baked layers. | Check sparse and dense light coverage, group fades and cell boundaries. |
+| Lights, flashers and score | `light.wgsl` includes halos, classic lights and textured inserts. `flasher.wgsl` uses zero to two pictures by mode and 13 samples for its DMD effect. Shadows visit up to eight ball slots. | Measure projected coverage. Protect additive alpha, shadow edges and DMD legibility. |
+| Transparency | `pass/transparency.rs` stably sorts layers by depth and coalesces compatible adjacent draws. | Measure allocation and sort cost. Reordering by material could change occlusion on baked tables. |
 | Reflections | A half-width, half-height mirrored pass supports full, partial and reused draws. The receiver uses an explicit-LOD lookup. Transmission has a separate cache. | Correlate invalidations with dynamic parts and lamp changes. Use `renderbench table.vpb 160 --compare-reflection` on tables with reflection strength enabled. |
 | Post | Quarter-width and quarter-height bloom uses four cutoff taps and two 20-tap passes. Narrow transmission blur uses ten taps per direction. Full-resolution AO reads center depth, four neighbors and eight offsets before tone mapping. | Measure AO, bloom and transmission independently on the target GPU. Match HDR highlights, exposure and silhouettes. Bucket times alone cannot identify the cost of an individual shader. |
 
@@ -266,5 +383,6 @@ comparisons, `renderbench` uses the profile-aware VPB loader and renders
 three fixed ball placements at 720 × 1280 before timing. Those native images
 exercise the renderer with authored lights and static parts, independently of
 the script runtime. The separate index parity test compares object identity
-against the old linear search for every source slot. Extend the snapshots with
-table-specific lamp states and animation replays before accepting shader edits.
+against the old linear search for every source slot. The shader comparison also
+covers full lamp levels. Intermediate fades and animated script states still
+need separate tests.

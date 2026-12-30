@@ -133,7 +133,7 @@ pub struct GpuFrame {
     /// The general illumination: up to [`MAX_GI_BULBS`] lit bulb lights, two
     /// rows each — `[x, y, z, 1/range]` and `[r·K, g·K, b·K, falloff_power]`
     /// with the colour already scaled by the level and the calibration.
-    /// `env.z` says how many rows are live.
+    /// `env.w` counts the selected bulbs.
     ///
     /// A **departure**, and the one that makes a dark table look like a
     /// machine instead of a photograph of one. The original draws these bulbs
@@ -156,6 +156,7 @@ pub struct GpuFrame {
     /// the lightmap: a ball is steel, and steel shows the light around it.
     pub field: [f32; 4],
     pub gi: [[f32; 4]; MAX_GI_BULBS * 2],
+    pub(crate) diffuse_masks: crate::gi_mask::AxisMasks,
 }
 
 /// How many GI bulbs the frame carries. Thirty-two holds a real GI string
@@ -193,8 +194,7 @@ impl GpuFrame {
             light0: [l.lights[0].x, l.lights[0].y, l.lights[0].z, 0.0],
             light1: [l.lights[1].x, l.lights[1].y, l.lights[1].z, 0.0],
             emission: [l.emission[0], l.emission[1], l.emission[2], l.env_scale],
-            // z once held the exposure; that moved to the post uniform with
-            // the tone mapping, and the slot is dead. w counts the GI rows.
+            // z bounds the baked layer loop and w counts selected bulbs.
             env: [1.0, 0.0, 0.0, 0.0],
             screen: [0.0; 4],
             clip: [0.0; 4],
@@ -205,6 +205,7 @@ impl GpuFrame {
             gi_levels: [0.0; 4],
             field: [0.0; 4],
             gi: [[0.0; 4]; MAX_GI_BULBS * 2],
+            diffuse_masks: Default::default(),
         }
     }
 }

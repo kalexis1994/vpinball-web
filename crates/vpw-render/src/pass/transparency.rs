@@ -3,6 +3,24 @@
 //! draws only after sorting so batching never changes the composition.
 use super::{DynamicParts, Flashers, GpuScene, Lights, TablePipeline};
 use crate::scene::Batch;
+use std::ops::Range;
+
+/// Depth sorting can put separate runs back together. Only coalesce draws
+/// with identical state and consecutive indices in the final blend order.
+pub(crate) fn contiguous_draws<K: Eq>(
+    draws: impl Iterator<Item = (K, Range<u32>)>,
+) -> impl Iterator<Item = (K, Range<u32>)> {
+    let mut draws = draws.peekable();
+    std::iter::from_fn(move || {
+        let (key, mut range) = draws.next()?;
+        while let Some((_, next)) =
+            draws.next_if(|(state, next)| *state == key && next.start == range.end)
+        {
+            range.end = next.end;
+        }
+        Some((key, range))
+    })
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Source {
@@ -81,17 +99,19 @@ pub(crate) fn draw_layers(
                 pass.set_vertex_buffer(0, scene.vertices.slice(..));
                 pass.set_index_buffer(scene.indices.slice(..), wgpu::IndexFormat::Uint32);
                 let mut binding = None;
-                for index in indices {
-                    let batch = &scene.batches[index];
-                    if binding != Some(batch.binding) {
-                        pass.set_bind_group(1, &scene.bind_groups[batch.binding], &[]);
-                        binding = Some(batch.binding);
-                    }
-                    pass.draw_indexed(
+                let draws = indices.map(|i| {
+                    let batch = &scene.batches[i];
+                    (
+                        batch.binding,
                         batch.first_index..batch.first_index + batch.index_count,
-                        0,
-                        0..1,
-                    );
+                    )
+                });
+                for (material, range) in contiguous_draws(draws) {
+                    if binding != Some(material) {
+                        pass.set_bind_group(1, &scene.bind_groups[material], &[]);
+                        binding = Some(material);
+                    }
+                    pass.draw_indexed(range, 0, 0..1);
                 }
             }
             Source::Moving | Source::MovingDepth | Source::Additive => {
@@ -120,4 +140,20 @@ pub(crate) fn draw_layers(
             ),
         }
     }
+}
+
+#[test]
+fn blend_order_survives_material_changes_gaps_and_reversed_ranges() {
+    let draws = [
+        (1, 0..3),
+        (1, 3..9),
+        (2, 9..12),
+        (1, 12..15),
+        (1, 24..27),
+        (1, 15..24),
+    ];
+    assert_eq!(
+        contiguous_draws(draws.into_iter()).collect::<Vec<_>>(),
+        [(1, 0..9), (2, 9..12), (1, 12..15), (1, 24..27), (1, 15..24)]
+    );
 }

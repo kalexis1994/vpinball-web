@@ -1,8 +1,13 @@
 """Regression cases for frame pacing and comparison validity."""
 import unittest
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from compare_shaders import measure
 from frame_budget import compare, summarize, verify_replays
+from frame_charts import series
+from shader_trials import summarize_trials
 
 
 def capture():
@@ -16,6 +21,54 @@ def capture():
 
 
 class FrameBudgetTests(unittest.TestCase):
+    def test_shader_deltas_pair_rounds_before_taking_the_median(self):
+        with TemporaryDirectory() as root:
+            path = Path(root) / "scene.csv"
+            content = ("round,variant,sceneMs,wallMs,samples\n"
+                       "0,baseline,1,4,16\n0,trial,2,4,16\n"
+                       "1,trial,3,4,16\n1,baseline,2,4,16\n"
+                       "2,baseline,3,4,16\n2,trial,1,4,16\n")
+            path.write_text(content)
+            before, after = summarize_trials(path, "baseline")
+            self.assertEqual(before["sceneMs"], after["sceneMs"])
+            self.assertEqual(after["pairedDeltaMs"], 1)
+            self.assertEqual(after["fasterRounds"], 1)
+            for corrupted in (content + "2,trial,1,4,16\n", content + "3,trial,1,4,16\n",
+                              content.replace("1,trial,3", "1,trial,nan")):
+                path.write_text(corrupted)
+                with self.assertRaises(ValueError):
+                    list(summarize_trials(path, "baseline"))
+
+    def test_shader_comparison_rejects_stale_references(self):
+        with TemporaryDirectory() as root, patch("compare_shaders.subprocess.run") as run:
+            directory = Path(root)
+            references = directory / "authored" / "reference"
+            references.mkdir(parents=True)
+            for position in (0, 12, 38):
+                (references / f"sample.{position}.png").touch()
+
+            def render_without_images(command, **kwargs):
+                kwargs["stdout"].write(b"offscreen MSAA 4x\nadapter: mock\n-> 1.0 ms/frame\n")
+                return run.return_value
+
+            run.return_value.returncode = 0
+            run.side_effect = render_without_images
+            with self.assertRaisesRegex(RuntimeError, "Invalid renderbench run"):
+                measure(directory, Path("sample.vpb"), 300, "authored", 2)
+
+    def test_gpu_charts_only_average_completed_queries(self):
+        data = capture()
+        with TemporaryDirectory() as root:
+            path = Path(root) / "sample.json"
+            path.write_text(json.dumps(data))
+            self.assertNotIn("scene", series(path))
+            for index in (1, 3):
+                data["frames"][index]["gpu"] = dict(total=index + 2, scene=index, reflection=.5, post=.5)
+            path.write_text(json.dumps(data))
+            samples = series(path)
+            self.assertEqual(samples["scene"], [(0, 2.)])
+            self.assertEqual(samples["total"], [(0, 4.)])
+
     def test_replays_require_live_rom_complete_ticks_and_matching_visuals(self):
         with TemporaryDirectory() as root:
             before, after = Path(root) / "a", Path(root) / "b"

@@ -239,21 +239,21 @@ fn light_loop(
         color = color + diffuse * irradiance;
         // The GI lights an insert's artwork the same as the wood around it,
         // or a lit-through insert would sit in a darker room than its floor.
-        color = color + gi_diffuse(pos, n, diffuse);
+        color = color + gi_diffuse(pos, diffuse);
     }
     if (glossy_max > 0.0 || specular_max > 0.0) {
-        let r = (2.0 * ndv) * n - v;
+        let reflection_uv = env_uv((2.0 * ndv) * n - v);
         if (glossy_max > 0.0) {
             // Floor zero: an insert is a flat disc on the playfield, and a
             // flat surface's reflection barely turns inside a pixel.
-            color = color + env_glossy(r, glossy, glossy_power, 0.0, irradiance, ndv, edge);
+            color = color + env_glossy(reflection_uv, glossy, glossy_power, 0.0, irradiance, ndv, edge);
         }
         // `DoEnvmap2ndLayer`, `Material.fxh:167-172`. Its Fresnel takes the
         // *material's* edge, not the `edge` handed in — which for a metal is
         // one — and so does this.
         if (specular_max > 0.0) {
             let w = fresnel_schlick(specular, ndv, material.flags.w);
-            let e = textureSampleLevel(env_radiance, env_samp, env_uv(r), 0.0).rgb
+            let e = textureSampleLevel(env_radiance, env_samp, reflection_uv, 0.0).rgb
                 * frame.emission.a;
             color = mix(color, e, w);
         }

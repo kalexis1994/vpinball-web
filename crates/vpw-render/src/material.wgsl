@@ -42,7 +42,7 @@ struct Frame {
     light1     : vec4<f32>,
     // rgb = emission of the lights, a = how much the environment contributes
     emission   : vec4<f32>,
-    // x = mip levels of the environment map, y = height, z = exposure
+    // x = environment mip levels, y = height, z = baked layers, w = GI bulbs.
     env        : vec4<f32>,
     // xy = one screen pixel in UV, which is how a fragment finds its own place
     // in the transmitted-light buffer. The original's `w_h_height`.
@@ -57,7 +57,7 @@ struct Frame {
     // the lit bulbs' average colour. See `GpuFrame::gi_bounce`.
     gi_bounce  : vec4<f32>,
     // Each baked group's live level, scaling its lightmap layer. `env.z`
-    // says how many layers are live.
+    // is the exclusive upper bound after dropping trailing unlit layers.
     gi_levels  : vec4<f32>,
     // The playfield in world units: [min.x, min.y, 1/width, 1/height]. How a
     // fragment that is not the playfield finds its place in the lightmap.
@@ -65,6 +65,8 @@ struct Frame {
     // The general illumination: `env.w` pairs of rows, `[xyz, 1/range]` then
     // `[rgb at level and calibration, falloff_power]`. See `GpuFrame::gi`.
     gi         : array<vec4<f32>, 64>,
+    // 16 columns followed by 32 rows. See gi_mask.rs.
+    diffuse_masks : array<vec4<u32>, 12>,
 };
 
 // The same values `Shader::SetMaterial` hands to the original's ubershader
@@ -115,8 +117,8 @@ struct VsIn {
 @group(0) @binding(5) var transmitted_samp : sampler;
 
 // The baked general illumination: the GI string traced against the table's
-// own geometry, once, shadows and all, in playfield UV space. `gi_bounce.a`
-// carries the group's live level, so the machine still owns the switch.
+// own geometry, once, shadows and all, in playfield UV space. `gi_levels`
+// carries each group's live level, so the machine still owns the switch.
 // See `crate::bake`.
 @group(0) @binding(7) var gi_lightmap : texture_2d_array<f32>;
 
@@ -193,28 +195,33 @@ fn env_irradiance_for_surface(n : vec3<f32>, diffuse : bool, glossy_max : f32, p
 // dark arcade the machine glows. The brightest lit bulbs therefore also
 // arrive here as point lights: the same centre, range and falloff their halos
 // use, so what the author tuned keeps meaning the same thing.
-fn gi_diffuse(pos : vec3<f32>, n : vec3<f32>, diffuse : vec3<f32>) -> vec3<f32> {
+fn gi_diffuse(pos : vec3<f32>, diffuse : vec3<f32>) -> vec3<f32> {
     // The bounce first: it reaches every corner the bulbs do not. But not the
     // head — the glass keeps the bounce inside the cabinet, and the head
     // stands behind it. The window is cabinet geometry, not the table's: the
     // field and its ramps live below 300 VPU and the head starts past it.
     let inside = 1.0 - smoothstep(300.0, 500.0, pos.z);
     var out = diffuse * frame.gi_bounce.rgb * inside;
-    let count = u32(frame.env.w);
-    for (var i = 0u; i < count; i = i + 1u) {
+    if (inside == 0.0 || frame.env.w == 0.0) {
+        return out;
+    }
+    let uv = saturate((pos.xy - frame.field.xy) * frame.field.zw);
+    let cell = min(vec2<u32>(uv * vec2<f32>(16.0, 32.0)), vec2<u32>(15u, 31u));
+    let column = frame.diffuse_masks[cell.x >> 2u][cell.x & 3u];
+    let row = frame.diffuse_masks[4u + (cell.y >> 2u)][cell.y & 3u];
+    var remaining = column & row;
+    while (remaining != 0u) {
+        // Lowest slot first to preserve the original floating-point sum.
+        // A single bit converts exactly to a power of two. Its exponent
+        // gives the index even on WebGL2 where GLSL findLSB is unavailable.
+        let bit = remaining & (0u - remaining);
+        let i = (bitcast<u32>(f32(bit)) >> 23u) - 127u;
+        remaining = remaining & (remaining - 1u);
         let at    = frame.gi[2u * i];
         let color = frame.gi[2u * i + 1u];
         let to = at.xyz - pos;
         let len = length(to) * at.w;
-        // A negative falloff power marks a baked lamp: it rides in the table
-        // for the ball's glints only, its diffuse living in the lightmap.
-        if (color.w < 0.0) {
-            continue;
-        }
-        // The same ceiling as the bounce: the glass keeps a GI bulb's light
-        // inside the cabinet, and the head stands behind it. Without this a
-        // field-scale lamp paints the head's face its own colour.
-        if (len < 1.0 && inside > 0.0) {
+        if (len < 1.0) {
             // The halo's own attenuation, so the reach the author set is the
             // reach the light has. No cosine: a GI bulb sits a hand above the
             // wood under a plastic that scatters it everywhere, and the
@@ -243,6 +250,9 @@ fn gi_baked(pos : vec3<f32>) -> vec3<f32> {
         return out;
     }
     let inside = 1.0 - smoothstep(300.0, 500.0, pos.z);
+    if (inside == 0.0) {
+        return out;
+    }
     for (var g = 0u; g < layers; g = g + 1u) {
         let baked = textureSampleLevel(gi_lightmap, env_samp, uv, g, 0.0).rgb;
         out = out + baked * frame.gi_levels[g];
@@ -252,7 +262,7 @@ fn gi_baked(pos : vec3<f32>) -> vec3<f32> {
 
 // `DoEnvmapGlossy`, `Material.fxh:158`. Picking the mip by roughness is, in the
 // original's own words, a "very very crude approximation by abusing miplevels".
-fn env_glossy(r : vec3<f32>, glossy : vec3<f32>, glossy_power : f32, mip_floor : f32,
+fn env_glossy(uv : vec2<f32>, glossy : vec3<f32>, glossy_power : f32, mip_floor : f32,
               irradiance : vec3<f32>, ndv : f32, edge : f32) -> vec3<f32> {
     let height = glossy_level_height(glossy_power);
     let mip = log2(max(frame.env.y, 1.0)) - height;
@@ -265,7 +275,7 @@ fn env_glossy(r : vec3<f32>, glossy : vec3<f32>, glossy_power : f32, mip_floor :
     let e = textureSampleLevel(
         env_radiance,
         env_samp,
-        env_uv(r),
+        uv,
         clamp(max(mip, mip_floor), 0.0, frame.env.x - 1.0)
     ).rgb;
     let weight = 1.0 / (1.0 + exp(-0.56 * (log2(glossy_power) - 6.49)));
@@ -425,7 +435,8 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
     // From it, the env mip that matches the sweep: a sweep of θ radians
     // crosses θ/π of the map's height, and reading anything sharper than
     // that turns each bright lamp into one bead per mesh segment.
-    let refl_sweep = length(fwidth((2.0 * dot(n, v)) * n - v));
+    let reflected_ray = (2.0 * dot(n, v)) * n - v;
+    let refl_sweep = length(fwidth(reflected_ray));
     let sweep_mip = log2(max(refl_sweep, 1e-6) * frame.env.y / 3.14159265);
 
     let wrap = material.flags.z;
@@ -484,7 +495,7 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
         // The renderer's optional GI augments only the portion without a bake.
         let live = 1.0 - saturate(material.blend.x);
         if (live > 0.0) {
-            color = color + live * gi_diffuse(in.world, n, diffuse);
+            color = color + live * gi_diffuse(in.world, diffuse);
             if (material.extra.w > 1.5 && material.extra.w < 2.5) {
                 color = color + live * diffuse * gi_baked(in.world);
             }
@@ -511,8 +522,7 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
     // dark cutout around the real part.
     let mirror_pass = frame.clip.z != 0.0;
     if (is_metal && !mirror_pass) {
-        let v_dir = normalize(frame.eye.xyz - in.world);
-        let r = (2.0 * dot(n, v_dir)) * n - v_dir;
+        let r = reflected_ray;
         // Near the silhouette a curved metal compresses everything behind it
         // into the last sliver of outline, so almost none of it is actually
         // seen. Neither the planar sample nor a glint lobe can compress —
@@ -613,9 +623,9 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
         }
     }
     if (max_component(glossy) > 0.0 || max_component(specular) > 0.0) {
-        let refl = (2.0 * ndv) * n - v;
+        let reflection_uv = env_uv((2.0 * ndv) * n - v);
         if (max_component(glossy) > 0.0) {
-            color = color + env_glossy(refl, glossy, glossy_power, sweep_mip, irradiance, ndv, edge);
+            color = color + env_glossy(reflection_uv, glossy, glossy_power, sweep_mip, irradiance, ndv, edge);
         }
         // `DoEnvmap2ndLayer`, `Material.fxh:168`: the clearcoat layer mixes the
         // result with the environment according to the Fresnel.
@@ -624,7 +634,7 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
             let e = textureSampleLevel(
                 env_radiance,
                 env_samp,
-                env_uv(refl),
+                reflection_uv,
                 clamp(sweep_mip, 0.0, frame.env.x - 1.0)
             ).rgb * frame.emission.a;
             color = mix(color, e, w);

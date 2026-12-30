@@ -15,8 +15,10 @@ use crate::scene::GpuScene;
 use vpw_table::geometry::Scene;
 use wgpu::util::DeviceExt;
 
+mod shader_variants;
 #[cfg(test)]
 mod ui_test;
+pub use shader_variants::ShaderVariant;
 
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
@@ -61,6 +63,25 @@ pub struct Offscreen {
 
 impl Offscreen {
     pub async fn new(width: u32, height: u32) -> Result<Self, String> {
+        Self::create(width, height, wgpu::Features::empty()).await
+    }
+
+    /// Require hardware pass timestamps when comparing shader variants.
+    pub async fn with_timestamps(width: u32, height: u32) -> Result<Self, String> {
+        let mut gpu = Self::create(width, height, wgpu::Features::TIMESTAMP_QUERY).await?;
+        gpu.pipeline.timer = crate::timing::Timer::new(&gpu.device);
+        Ok(gpu)
+    }
+
+    pub fn take_gpu_sample(&mut self) -> Option<crate::GpuTimes> {
+        self.pipeline.timer.as_mut()?.take_sample()
+    }
+
+    async fn create(
+        width: u32,
+        height: u32,
+        required_features: wgpu::Features,
+    ) -> Result<Self, String> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::from_env().unwrap_or(wgpu::Backends::all()),
             ..wgpu::InstanceDescriptor::new_without_display_handle()
@@ -78,7 +99,7 @@ impl Offscreen {
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("vpw-offscreen"),
-                required_features: wgpu::Features::empty(),
+                required_features,
                 required_limits: crate::texture_upload::device_limits(
                     wgpu::Limits::default(),
                     adapter.limits(),
@@ -468,6 +489,9 @@ impl Offscreen {
         camera: &Camera,
         filter: impl Fn(&crate::scene::Batch) -> bool,
     ) {
+        if let Some(timer) = &mut self.pipeline.timer {
+            timer.begin();
+        }
         // The frame's light lists, before any pass records.
         // The harness draws whatever it is told to; the room's lamps come
         // with the room, which the caller filters by batch.
@@ -562,8 +586,18 @@ impl Offscreen {
                 &filter,
             );
         }
-        self.post.finish(&mut encoder, &view);
+        self.post.build_bloom(&mut encoder);
+        self.post
+            .present_timed(&mut encoder, &view, self.pipeline.timer.as_ref(), None);
+        if let Some(timer) = &self.pipeline.timer {
+            timer.resolve(&mut encoder);
+        }
         self.queue.submit(Some(encoder.finish()));
+        if let Some(timer) = &mut self.pipeline.timer {
+            // The transmission pass always runs. Reflections may be cached,
+            // so their query slots cannot be trusted on every frame.
+            timer.submitted(&self.queue, true, false);
+        }
     }
 
     /// Render the same logical UI as the player, without a window or table.

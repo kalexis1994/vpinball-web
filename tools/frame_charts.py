@@ -1,4 +1,4 @@
-"""Build a standalone comparison of frame intervals and CPU work over time."""
+"""Compare browser frame intervals, CPU work and sampled GPU passes over time."""
 import json
 import math
 from html import escape
@@ -20,6 +20,13 @@ svg{display:block;width:100%;margin-top:12px}text{font:10px system-ui;fill:#aebb
 """
 
 
+GPU_PANELS = [
+    ("total", "GPU total", "gpuMs"),
+    ("scene", "GPU scene", "sceneMs"),
+    ("reflection", "GPU reflection", "reflectionMs"),
+    ("post", "GPU post", "postMs"),
+]
+
 SCRIPT_PANELS = [
     ("events", "Events and targets", "eventsMs"),
     ("tickTimers", "Tick timers", "tickTimersMs"),
@@ -33,7 +40,7 @@ def series(path: Path):
     frames = json.loads(path.read_text(encoding="utf-8"))["frames"]
     start = frames[0]["now"]
     previous = None
-    samples = {key: {} for key in ("interval", "cpu", "sync")}
+    samples = {key: {} for key in ("interval", "cpu", "sync", "render", "physics", "board")}
     if "events" in frames[0]:
         samples.update({name: {} for name, _, _ in SCRIPT_PANELS})
         samples["scriptPhases"] = {}
@@ -45,7 +52,11 @@ def series(path: Path):
             previous = frame["now"]
         work = frame["step"] + frame["sync"] + frame["render"]
         samples["cpu"].setdefault(bucket, []).append(work)
-        samples["sync"].setdefault(bucket, []).append(frame["sync"])
+        for key in ("sync", "render", "physics", "board"):
+            samples[key].setdefault(bucket, []).append(frame[key])
+        if frame["gpu"] is not None:
+            for name, _, _ in GPU_PANELS:
+                samples.setdefault(name, {}).setdefault(bucket, []).append(frame["gpu"][name])
         if "scriptPhases" in samples:
             total = 0
             for name, _, _ in SCRIPT_PANELS:
@@ -81,7 +92,8 @@ def chart_report(directory, baseline, rows, previous):
             f'<span class="old">Baseline · {escape(next(iter(previous.values()))["revision"])}</span>  /  ',
             f'<span class="new">Current · {escape(next(iter(rows.values()))["revision"])}</span>',
             '<p>100 ms windows · Lower is faster · Each panel uses its own scale. '
-            'The values above the charts are means for the whole capture.</p></header>']
+            'The values above the charts are means for the whole capture. '
+            'GPU timestamps are grouped by readback time.</p></header>']
     for phase, title in [("launch", "Launch and flippers"), ("attract", "Attract mode")]:
         html.append(f'<details {"open" if phase == "launch" else ""}><summary>{title}</summary>')
         for key, row in rows.items():
@@ -91,8 +103,11 @@ def chart_report(directory, baseline, rows, previous):
             filename = f"{key[0]}.{phase}.json"
             first, second = series(baseline / filename), series(directory / filename)
             html.append(f'<article><h2>{escape(key[0])}</h2><section>')
-            panels = [("interval", "Frame interval", "meanMs"),
-                      ("cpu", "CPU work", "cpuMs"), ("sync", "Scene sync", "syncMs")]
+            panels = [("interval", "Frame interval", "meanMs"), ("cpu", "CPU work", "cpuMs")]
+            if "total" in first and "total" in second:
+                panels += GPU_PANELS
+            panels += [("sync", "Scene sync", "syncMs"), ("render", "CPU submission", "renderCpuMs"),
+                       ("physics", "Physics", "physicsMs"), ("board", "Board and mixer", "boardMs")]
             if "scriptPhases" in first and "scriptPhases" in second:
                 panels += [("scriptPhases", "Script phases", "scriptPhasesMs"), *SCRIPT_PANELS]
             for name, label, metric in panels:

@@ -153,6 +153,32 @@ pub struct Gi {
     pub levels: [f32; 4],
 }
 
+impl Gi {
+    /// Ignore the unlit suffix once per frame. Interior gaps keep their atlas
+    /// indices, and even the faintest nonzero level still contributes.
+    pub(crate) fn baked_layer_limit(&self, uploaded_layers: u32) -> u32 {
+        let count = self.levels.len().min(uploaded_layers as usize);
+        self.levels[..count]
+            .iter()
+            .rposition(|&level| level != 0.0)
+            .map_or(0, |index| index as u32 + 1)
+    }
+}
+
+#[test]
+fn baked_layer_limit_preserves_fades_and_nonconsecutive_atlas_indices() {
+    let mut gi = Gi::default();
+    assert_eq!(gi.baked_layer_limit(4), 0);
+    gi.levels = [1.0, 0.0, f32::EPSILON, -0.0];
+    assert_eq!(gi.baked_layer_limit(0), 0);
+    assert_eq!(gi.baked_layer_limit(2), 1);
+    assert_eq!(gi.baked_layer_limit(4), 3);
+    gi.levels[3] = 0.5;
+    assert_eq!(gi.baked_layer_limit(4), 4);
+    gi.levels[2..].fill(0.0);
+    assert_eq!(gi.baked_layer_limit(4), 1);
+}
+
 /// Which of the four draws a call is making. They differ in the blend, in
 /// whether they test depth, and in which lights they take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -307,13 +333,8 @@ impl Lights {
         // still warms the room.
         let mut bounce = [0.0f32; 3];
         if self.field_area > 0.0 {
-            for l in self.lights.iter().filter(|l| l.bulb) {
-                let level = l.data.color[3];
-                if level <= 0.0 {
-                    continue;
-                }
-                let range = 1.0 / l.data.center[3].max(1e-6);
-                let flux = level * range * range;
+            // Still in file order here, before sorting or limiting highlights.
+            for &(flux, l) in &lit {
                 for (b, c) in bounce.iter_mut().zip(&l.data.color[..3]) {
                     *b += c * flux * GI_BOUNCE / self.field_area;
                 }
@@ -425,18 +446,38 @@ impl Lights {
         color_format: wgpu::TextureFormat,
         samples: u32,
     ) -> Self {
+        Self::with_shaders(
+            device,
+            pipeline,
+            color_format,
+            samples,
+            include_str!("material.wgsl"),
+            include_str!("light.wgsl"),
+        )
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn swap_pipelines(&mut self, other: &mut Self) {
+        std::mem::swap(&mut self.pipeline, &mut other.pipeline);
+        std::mem::swap(&mut self.flat, &mut other.flat);
+        std::mem::swap(&mut self.bulb, &mut other.bulb);
+        std::mem::swap(&mut self.texel, &mut other.texel);
+    }
+
+    pub(crate) fn with_shaders(
+        device: &wgpu::Device,
+        pipeline: &crate::pipeline::TablePipeline,
+        color_format: wgpu::TextureFormat,
+        samples: u32,
+        material: &str,
+        light: &str,
+    ) -> Self {
         // One module, the material shader with the light stages after it. See
         // the header of `light.wgsl` for why the two share a module.
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("vpw-light-shader"),
             source: wgpu::ShaderSource::Wgsl(
-                format!(
-                    "{}{}{}",
-                    include_str!("material.wgsl"),
-                    include_str!("ball_shadows.wgsl"),
-                    include_str!("light.wgsl")
-                )
-                .into(),
+                format!("{}{}{}", material, include_str!("ball_shadows.wgsl"), light).into(),
             ),
         });
 
@@ -1198,25 +1239,23 @@ impl Lights {
         pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
         pass.set_bind_group(0, frame, &[]);
         pass.set_bind_group(2, data, &[]);
-        for index in segment_indices {
-            let seg = &self.segments[index];
-            match seg.which {
-                Which::Classic => {
-                    pass.set_pipeline(&self.pipeline);
-                    pass.set_bind_group(1, &self.empty, &[]);
-                }
-                Which::Texel => {
-                    pass.set_pipeline(&self.texel);
-                    if let Some(t) = seg.texel {
-                        pass.set_bind_group(1, &self.texel_binds[t], &[]);
-                    }
-                }
-                Which::Bulb => {
-                    pass.set_pipeline(&self.bulb);
-                    pass.set_bind_group(1, &self.empty, &[]);
-                }
+        let mut previous = None;
+        let draws = segment_indices.map(|i| {
+            let seg = &self.segments[i];
+            ((seg.which, seg.texel), seg.start..seg.start + seg.count)
+        });
+        for ((which, texel), range) in crate::pass::contiguous_draws(draws) {
+            if previous != Some(which) {
+                pass.set_pipeline(match which {
+                    Which::Classic => &self.pipeline,
+                    Which::Texel => &self.texel,
+                    Which::Bulb => &self.bulb,
+                });
+                previous = Some(which);
             }
-            pass.draw_indexed(seg.start..seg.start + seg.count, 0, 0..1);
+            let binding = texel.map_or(&self.empty, |t| &self.texel_binds[t]);
+            pass.set_bind_group(1, binding, &[]);
+            pass.draw_indexed(range, 0, 0..1);
         }
     }
 

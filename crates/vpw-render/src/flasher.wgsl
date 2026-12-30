@@ -92,17 +92,19 @@ fn overlay_hdr(base : vec4<f32>, blend : vec4<f32>) -> vec4<f32> {
 
 // The picture mode. `fs_flasher.sc:31-86`.
 //
-// Both textures are sampled before anything is decided. The original samples
-// each behind a branch on the mode, which is uniform and legal in GLSL; a
-// browser's WGSL uniformity analysis is stricter about implicit derivatives,
-// and a `textureSample` it decides is in non-uniform control flow is a shader
-// that silently never compiles. Two samples for a handful of flashers is
-// nothing; a black table with no error is a bad afternoon.
+// Branch only on the per-draw uniform before the alpha tests. Both texture
+// reads need implicit derivatives across the entire fragment quad.
 @fragment
 fn fs_flasher(in : VsOut) -> @location(0) vec4<f32> {
     let mode = f.blend.z;
-    let p1 = textureSample(tex_a, samp, in.uv);
-    let p2 = textureSample(tex_b, samp, in.uv);
+    var p1 = vec4<f32>(1.0);
+    var p2 = vec4<f32>(1.0);
+    if (mode < 2.0) {
+        p1 = textureSample(tex_a, samp, in.uv);
+    }
+    if (mode == 1.0) {
+        p2 = textureSample(tex_b, samp, in.uv);
+    }
 
     // The alpha test: a texel cut out of its picture contributes nothing,
     // neither colour nor alpha, so the blend leaves the pixel alone whichever

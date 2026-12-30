@@ -86,6 +86,22 @@ impl TablePipeline {
         color_format: wgpu::TextureFormat,
         samples: u32,
     ) -> Self {
+        Self::with_material(
+            device,
+            queue,
+            color_format,
+            samples,
+            include_str!("material.wgsl"),
+        )
+    }
+
+    pub(crate) fn with_material(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        color_format: wgpu::TextureFormat,
+        samples: u32,
+        material: &str,
+    ) -> Self {
         // Two shader modules that share everything but the vertex stage. See
         // the header of `material.wgsl` for why the split is there rather than
         // a model matrix forced onto the static path.
@@ -95,7 +111,7 @@ impl TablePipeline {
                 source: wgpu::ShaderSource::Wgsl(
                     format!(
                         "{}{}{}",
-                        include_str!("material.wgsl"),
+                        material,
                         include_str!("ball_shadows.wgsl"),
                         vertex_stage
                     )
@@ -725,8 +741,9 @@ impl TablePipeline {
         data.env[3] = bulbs as f32;
         data.gi_bounce = [gi.bounce[0], gi.bounce[1], gi.bounce[2], 0.0];
         data.gi_levels = gi.levels;
-        data.env[2] = self.gi_layers as f32;
+        data.env[2] = gi.baked_layer_limit(self.gi_layers) as f32;
         data.field = field;
+        data.diffuse_masks = crate::gi_mask::diffuse_masks(field, &gi.rows);
         for (i, rows) in gi.rows.iter().take(bulbs).enumerate() {
             data.gi[i * 2] = rows[0];
             data.gi[i * 2 + 1] = rows[1];
