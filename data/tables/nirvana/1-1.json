@@ -10,10 +10,17 @@
     "author": null
   },
   "firmware": null,
-  "artwork": "automatic",
-  "references": {},
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "QFPA-m5x"
+  },
   "notes": [
-    "The VPX title is Visual Pinball Demo Table. Keep the PuP layout and separate music directory."
+    "The VPX title is Visual Pinball Demo Table. Keep the PuP layout and separate music directory.",
+    "Frame the group portrait from the lower playfield and use the monochrome back wall for the body."
   ],
-  "panels": {}
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"pf"},"crop":[0,0.5,1,0.49],"fit":"stretch"},
+    "cabinetLeft": {"source":{"kind":"vpx","name":"Backwall"},"fit":"contain"},
+    "cabinetRight": {"source":{"kind":"vpx","name":"Backwall"},"fit":"contain"}
+  }
 }

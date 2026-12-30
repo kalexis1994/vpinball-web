@@ -11,6 +11,7 @@ pub(super) struct Plan {
     files: Vec<(String, u64)>,
     problem: String,
     download: bool,
+    panels: Value,
 }
 
 #[derive(Default)]
@@ -25,6 +26,7 @@ enum Phase {
 
 #[derive(Default)]
 pub(super) struct Export {
+    pub(super) editor: super::cabinet_art::Editor,
     plan: Plan,
     phase: Phase,
     return_page: usize,
@@ -46,13 +48,32 @@ impl Interface {
         effect
     }
 
-    pub(super) fn save_export(&mut self) -> Value {
+    pub(super) fn edit_art(&mut self, action: &str) -> Value {
         if !matches!(self.export.phase, Phase::Review) || !self.export.plan.problem.is_empty() {
+            return Value::Null;
+        }
+        match action {
+            "open" => self.focus("art:next"),
+            "done" => self.focus("art:open"),
+            _ => {}
+        }
+        self.export.editor.action(action, &self.export.plan.panels)
+    }
+
+    pub(super) fn save_export(&mut self) -> Value {
+        if self.export.editor.open
+            || !matches!(self.export.phase, Phase::Review)
+            || !self.export.plan.problem.is_empty()
+        {
             return Value::Null;
         }
         self.export.phase = Phase::Saving(0, 0);
         self.focus("cancel");
-        json!(["save-bundle"])
+        if self.export.editor.panels == self.export.plan.panels {
+            json!(["save-bundle"])
+        } else {
+            json!(["save-bundle", self.export.editor.panels])
+        }
     }
 
     pub(super) fn close_export(&mut self) -> Value {
@@ -67,8 +88,12 @@ impl Interface {
         let value = &data[1];
         self.export.phase = match data[0].as_str() {
             Some("review") => {
-                self.export.plan =
+                let next: Plan =
                     serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+                if self.export.plan.panels != next.panels {
+                    self.export.editor = super::cabinet_art::Editor::new(next.panels.clone());
+                }
+                self.export.plan = next;
                 self.focus(if self.export.plan.problem.is_empty() {
                     "save-bundle"
                 } else {
@@ -95,6 +120,11 @@ impl Interface {
 pub(super) fn draw(p: &mut Page, export: &Export, index: usize) {
     p.modal = true;
     p.header();
+    if export.editor.open {
+        p.nodes.last_mut().unwrap().label = "Back to bundle".into();
+        export.editor.draw(p);
+        return;
+    }
     p.nodes.last_mut().unwrap().label = "Back to content".into();
     let col = p.column();
     let x = col.origin.x;
@@ -125,11 +155,17 @@ pub(super) fn draw(p: &mut Page, export: &Export, index: usize) {
                 p.text(&plan.problem, line, SUN);
             }
             p.start_body();
-            let capacity = ((bottom - 192.) / 40.).max(1.) as usize;
+            let y_start = if save && export.editor.available() {
+                p.button("art:open", "Cabinet art", Rect::new(x, 149., w, 36.), false);
+                192.
+            } else {
+                152.
+            };
+            let capacity = ((bottom - y_start - 40.) / 40.).max(1.) as usize;
             let visible = p.page_range(index, plan.files.len(), capacity);
             for (row, i) in visible.enumerate() {
                 let (name, size) = &plan.files[i];
-                let y = 152. + row as f32 * 40.;
+                let y = y_start + row as f32 * 40.;
                 widgets::plate(&mut p.frame, Rect::new(x, y, w, 36.), 6., PANEL);
                 p.text(name, Rect::new(x + 10., y, w - 108., 36.), PAPER);
                 p.text(&bytes(*size), Rect::new(x + w - 94., y, 90., 36.), ICE);

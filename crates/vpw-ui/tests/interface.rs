@@ -32,6 +32,61 @@ fn center(ui: &Runtime, id: &str) -> Vec2 {
 }
 
 #[test]
+fn cabinet_review_changes_only_the_selected_print_for_one_export() {
+    for (width, height) in [(320, 640), (844, 390), (1280, 720)] {
+        let mut ui = start();
+        send(&mut ui, "resize", json!({"width": width, "height": height}));
+        send(
+            &mut ui,
+            "catalog",
+            json!({"tables":[{"id":"one","fileName":"One.vpx"}]}),
+        );
+        send(&mut ui, "activate", json!(["settings"]));
+        send(&mut ui, "activate", json!(["content"]));
+        send(&mut ui, "activate", json!(["export:0"]));
+        let panels = json!({
+            "backglass":{"source":{"kind":"directb2s"}},
+            "cabinetRight":{"source":{"kind":"vpx","name":"Atlas"},"clockwise":270},
+            "cabinetLeft":{"source":{"kind":"asset","id":"panel-cabinetLeft.png"}}
+        });
+        let review = json!(["review", {"filename":"One.vpb","panels":panels}]);
+        send(&mut ui, "bundle", review.clone());
+        center(&ui, "art:open");
+        let open = send(&mut ui, "activate", json!(["art:open"]));
+        assert_eq!(open["effect"][1]["key"], "cabinetRight");
+        for id in [
+            "art:prev",
+            "art:next",
+            "art:flipX",
+            "art:flipY",
+            "art:rotate",
+            "art:fit",
+            "art:reset",
+            "art:done",
+        ] {
+            center(&ui, id);
+        }
+        let rotated = send(&mut ui, "activate", json!(["art:rotate"]));
+        assert_eq!(rotated["effect"][1]["mapping"]["clockwise"], 0);
+        send(&mut ui, "activate", json!(["art:reset"]));
+        send(&mut ui, "activate", json!(["art:next"]));
+        send(&mut ui, "activate", json!(["art:flipY"]));
+        send(&mut ui, "activate", json!(["art:done"]));
+        let mut expected = panels.clone();
+        expected["cabinetLeft"]["flipY"] = json!(true);
+        let save = send(&mut ui, "activate", json!(["save-bundle"]));
+        assert_eq!(save["effect"], json!(["save-bundle", expected]));
+        send(&mut ui, "activate", json!(["cancel"]));
+        send(&mut ui, "activate", json!(["export:0"]));
+        send(&mut ui, "bundle", review);
+        assert_eq!(
+            send(&mut ui, "activate", json!(["save-bundle"]))["effect"],
+            json!(["save-bundle"])
+        );
+    }
+}
+
+#[test]
 fn launcher_credits_fit_both_home_layouts_with_an_update_pending() {
     for (width, height) in [(320, 640), (390, 844), (844, 390), (1280, 720)] {
         let mut ui = start();

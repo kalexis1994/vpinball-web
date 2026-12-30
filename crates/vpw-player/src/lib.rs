@@ -7,6 +7,7 @@
 // that `cargo test --workspace` and `cargo clippy` keep working on the rest.
 #![cfg(target_arch = "wasm32")]
 
+mod cabinet_proofs;
 mod flex_score;
 mod flex_video;
 mod interface;

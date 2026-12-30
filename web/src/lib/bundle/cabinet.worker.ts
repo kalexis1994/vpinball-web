@@ -3,7 +3,8 @@ import init, { cabinetDonor, cabinetFiles } from '../../wasm/vpw_player.js';
 import wasmUrl from '../../wasm/vpw_player_bg.wasm?url';
 import type { BundleSource } from './protocol';
 
-export type CabinetResult = { files: BundleSource[]; fallback: boolean; automatic: boolean };
+export type PrintMappings = Record<string, { source: { kind: string; id?: string } }>;
+export type CabinetResult = { files: BundleSource[]; fallback: boolean; automatic: boolean; panels: PrintMappings };
 
 self.onmessage = async ({ data }: MessageEvent<{ edition: string; source?: Blob }>) => {
   try {
@@ -21,7 +22,7 @@ self.onmessage = async ({ data }: MessageEvent<{ edition: string; source?: Blob 
     const metadata = JSON.parse(await profile.blob.text());
     const fallback = metadata.fallback === 'house';
     const automatic = metadata.artwork === 'automatic';
-    self.postMessage({ files, fallback, automatic } satisfies CabinetResult);
+    self.postMessage({ files, fallback, automatic, panels: metadata.panels } satisfies CabinetResult);
   } catch (error) {
     self.postMessage({ error: String(error) });
   }

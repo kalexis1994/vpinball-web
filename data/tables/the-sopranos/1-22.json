@@ -12,8 +12,21 @@
     "author": "JPSalas, freneticamnesic, 32assassin, TastyWasps"
   },
   "firmware": "sopranos",
-  "artwork": "automatic",
-  "references": {},
-  "notes": [],
-  "panels": {}
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "0j2uPCod",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=5053"
+  },
+  "notes": [
+    "Use the VR glass and separate left and right prints on the two atlases."
+  ],
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"BackglassImage"},"fit":"stretch"},
+    "cabinetRight": {"source":{"kind":"vpx","name":"Pincab_Cabinet"},"crop":[0.005,0.18,0.248,0.8],"clockwise":270,"fit":"stretch"},
+    "cabinetLeft": {"source":{"kind":"vpx","name":"Pincab_Cabinet"},"crop":[0.748,0.18,0.246,0.8],"clockwise":90,"fit":"stretch"},
+    "cabinetFront": {"source":{"kind":"vpx","name":"Pincab_Cabinet"},"crop":[0.29,0.012,0.41,0.302],"fit":"stretch"},
+    "backboxLeft": {"source":{"kind":"vpx","name":"Pincab_Backbox"},"crop":[0.017,0.017,0.22,0.413],"fit":"stretch"},
+    "backboxRight": {"source":{"kind":"vpx","name":"Pincab_Backbox"},"crop":[0.775,0.017,0.21,0.413],"fit":"stretch"},
+    "speakerPanel": {"source":{"kind":"vpx","name":"Pincab_Backbox"},"crop":[0.4,0.018,0.225,0.414],"clockwise":270,"fit":"stretch"}
+  }
 }

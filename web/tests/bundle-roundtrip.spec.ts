@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { cancelledPreview, capturePreview } from './cabinet-captures';
 
-type Fixture = { name: string; inputs: string[]; set: string | null; donor?: string; profile?: boolean };
+type Fixture = { name: string; inputs: string[]; set: string | null; donor?: string; profile?: boolean; editRight?: boolean };
 const preview = process.env.VPW_TEST_PREVIEW === '1';
 const cases: Fixture[] = process.env.VPW_BUNDLE_CASES
   ? JSON.parse(readFileSync(process.env.VPW_BUNDLE_CASES, 'utf8')) : [];
@@ -39,7 +39,7 @@ async function addFiles(page: Page, files: string[], embedded: boolean) {
   await expect(page.getByRole('button', { name: /Export as Bundle/ }).first()).toBeVisible({ timeout: 120000 });
 }
 
-async function download(page: Page, directory: string, donor = false) {
+async function download(page: Page, directory: string, donor = false, editRight = false) {
   const buttons = page.getByRole('button', { name: /Export as Bundle/ });
   await buttons.first().click();
   const review = page.getByRole('dialog', { name: 'Export as Bundle' });
@@ -48,6 +48,35 @@ async function download(page: Page, directory: string, donor = false) {
     await review.getByRole('button', { name: 'Cancel' }).click();
     await buttons.last().click();
     await expect(review).toContainText('panel-', { timeout: 30000 });
+  }
+  if (editRight) {
+    await review.getByRole('button', { name: 'Cabinet art' }).click();
+    await review.getByRole('button', { name: 'Next panel' }).click();
+    await expect(review.getByRole('img', { name: /Right side/ })).toBeVisible();
+    await review.getByRole('button', { name: /Flip X/ }).click();
+    await expect(review.getByRole('button', { name: /Flip X · On/ })).toBeVisible();
+    const image = review.getByRole('img', { name: /Right side/ });
+    // Require colored pixels in the actual GPU preview, not just an accessible node.
+    await expect.poll(async () => {
+      if (!await image.count()) throw new Error('Panel preview unavailable');
+      const png = await image.screenshot({ timeout: 5000 });
+      return page.evaluate(async bytes => {
+        const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+        const ctx = new OffscreenCanvas(96, 48).getContext('2d')!;
+        ctx.drawImage(bitmap, 0, 0, 96, 48);
+        bitmap.close();
+        const data = ctx.getImageData(0, 0, 96, 48).data;
+        let bright = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          // The loading spinner is bright too. Ignore the central strip.
+          if (Math.abs((i / 4) % 96 - 48) < 9) continue;
+          if (Math.max(data[i], data[i + 1], data[i + 2]) > 120) bright++;
+        }
+        return bright;
+      }, Array.from(png));
+    }, { timeout: 90000, intervals: [500, 1500] }).toBeGreaterThan(55);
+    if (process.env.VPW_CABINET_SHOTS) await page.screenshot({ path: join(process.env.VPW_CABINET_SHOTS, 'editor.png') });
+    await review.getByRole('button', { name: 'Done' }).click();
   }
   const pending = page.waitForEvent('download', { timeout: 150000 });
   await review.getByRole('button', { name: 'Download' }).click();
@@ -137,7 +166,14 @@ for (const fixture of cases) {
     try {
       if (fixture.donor) await addFiles(source, [fixture.donor], false);
       await addFiles(source, fixture.inputs, false);
-      const first = await download(source, dir, !!fixture.donor);
+      const first = await download(source, dir, !!fixture.donor, fixture.editRight);
+      if (fixture.editRight) {
+        const unpacked = join(dir, 'check');
+        execFileSync(tool, ['unpack', first, unpacked]);
+        const profile = JSON.parse(readFileSync(join(unpacked, 'launcher.json'), 'utf8'));
+        expect(profile.panels.cabinetRight.flipX).toBe(true);
+        expect(profile.panels.cabinetLeft.flipX).not.toBe(true);
+      }
       const index = JSON.parse(execFileSync(tool, ['list', first], { encoding: 'utf8' }));
       const panels = index.files.filter(f => f.path.startsWith('panel-'));
       const profiles = index.files.filter(f => f.role === 'profile');

@@ -12,10 +12,16 @@
     "author": "HauntFreaks. AllKnowing"
   },
   "firmware": null,
-  "artwork": "automatic",
-  "references": {},
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "iP_09ZqX",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=6252"
+  },
   "notes": [
-    "Original script-only edition before the SPIKE patch."
+    "Original script-only edition before the SPIKE patch.",
+    "Use the companion glass. The desktop art has an opening for the playfield."
   ],
-  "panels": {}
+  "panels": {
+    "backglass": {"source":{"kind":"directb2s"}}
+  }
 }

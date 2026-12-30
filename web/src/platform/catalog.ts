@@ -61,7 +61,9 @@ export class Catalog {
 
   async execute(action: string, value: unknown) {
     if (action === 'prepare-bundle') return this.exports.prepare(String(value));
-    if (action === 'save-bundle') return this.exports.save();
+    if (action === 'save-bundle') return this.exports.save(value);
+    if (action === 'preview-art') return this.exports.preview(value);
+    if (action === 'close-art') return this.exports.closePreview();
     if (action === 'close-bundle') return this.exports.close();
     if (action === 'cancel') { this.pending = null; return; }
     if (action === 'apply' && this.pending) {

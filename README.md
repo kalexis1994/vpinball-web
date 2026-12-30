@@ -71,6 +71,12 @@ If a profile requires another edition for artwork, import that edition first.
 The exported [cabinet profile](docs/vpb-format.md#cabinet-profiles) can then
 reproduce the art offline using only the bundle.
 
+For a loose VPX with mapped prints, open **Cabinet art** in the export
+dialog. Use the arrows to inspect a panel, rotate it, flip either axis or
+change its fit. **Reset panel** restores the catalog mapping for that face.
+Choose **Done** and save the bundle. Edits apply to this export only.
+Imported bundles retain their embedded profile. DirectB2S displays stay live.
+
 To include [external media](docs/vpb-format.md#table-media), import the table
 ZIP with its PuP-Pack and choose a screen layout before adding the table.
 Keep FlexDMD or UltraDMD projects, Music and Scripts beside the VPX inside

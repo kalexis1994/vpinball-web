@@ -10,10 +10,22 @@
     "author": "Desdinova"
   },
   "firmware": null,
-  "artwork": "automatic",
-  "references": {},
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "SE4QBZ9_qI",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=6841"
+  },
   "notes": [
-    "Requires the Spike2Vpx.Controller runtime. The Sega firmware is incompatible."
+    "Requires the Spike2Vpx.Controller runtime. The Sega firmware is incompatible.",
+    "Keep the black and white Godzilla artwork separate from the Sega edition."
   ],
-  "panels": {}
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"bg_bw"},"fit":"stretch"},
+    "cabinetRight": {"source":{"kind":"vpx","name":"Pincab_CabinetNBC"},"crop":[0.005,0.18,0.248,0.8],"clockwise":270,"fit":"stretch"},
+    "cabinetLeft": {"source":{"kind":"vpx","name":"Pincab_CabinetNBC"},"crop":[0.748,0.18,0.246,0.8],"clockwise":90,"fit":"stretch"},
+    "cabinetFront": {"source":{"kind":"vpx","name":"Pincab_CabinetNBC"},"crop":[0.29,0.012,0.41,0.302],"fit":"stretch"},
+    "backboxLeft": {"source":{"kind":"vpx","name":"Pincab_Backbox"},"crop":[0.017,0.017,0.22,0.413],"fit":"stretch"},
+    "backboxRight": {"source":{"kind":"vpx","name":"Pincab_Backbox"},"crop":[0.775,0.017,0.21,0.413],"fit":"stretch"},
+    "speakerPanel": {"source":{"kind":"vpx","name":"Pincab_Backbox"},"crop":[0.4,0.018,0.225,0.414],"clockwise":270,"fit":"stretch"}
+  }
 }

@@ -1,5 +1,8 @@
 import type { Dispatch } from './surface';
 import type { selectBundle } from '../lib/bundle/selection';
+import type { ProofRequest } from '../lib/bundle/proofs.worker';
+import ProofWorker from '../lib/bundle/proofs.worker?worker';
+import { getHost } from '../lib/host';
 
 type SavePicker = (options: { suggestedName: string; types: { description: string; accept: Record<string, string[]> }[] }) => Promise<FileSystemFileHandle>;
 type Selection = Awaited<ReturnType<typeof selectBundle>>;
@@ -9,13 +12,49 @@ function picker() {
 }
 
 export class BundleExport {
+  private proofs?: Worker;
+  private revision = 0;
   private active?: { id: string; controller: AbortController; selection?: Selection };
 
   constructor(private dispatch: Dispatch) {}
 
   close() {
+    this.closePreview();
     this.active?.controller.abort();
     this.active = undefined;
+  }
+
+  closePreview() {
+    this.revision = 0;
+    this.proofs?.terminate();
+    this.proofs = undefined;
+  }
+
+  async preview(value: unknown) {
+    const selection = this.active?.selection;
+    if (!selection?.review.panels) return;
+    const request = value as ProofRequest;
+    this.revision = request.revision;
+    const host = await getHost();
+    await host.call('interfacePreviewPending', ['cabinet-print:' + request.revision]);
+    if (selection !== this.active?.selection || request.revision !== this.revision) return;
+    if (this.proofs) return this.proofs.postMessage(request);
+    const worker = this.proofs = new ProofWorker();
+    const failed = () => {
+      if (worker === this.proofs) void this.dispatch('artUnavailable');
+    };
+    worker.onerror = failed;
+    worker.onmessageerror = failed;
+    worker.onmessage = async ({ data }) => {
+      if (data.revision !== this.revision || worker !== this.proofs) return;
+      if (!data.image) return failed();
+      const key = 'cabinet-print:' + data.revision;
+      try {
+        await host.call('interfaceThumbnail', [key, data.image], [data.image.buffer]);
+      } catch { failed(); }
+    };
+    const sources = selection.request.sources.filter((file, i) => i === 0 || file.path.startsWith('panel-'));
+    worker.postMessage({ ...request, setup: { panels: selection.review.panels, sources } });
   }
 
   async prepare(id: string) {
@@ -33,7 +72,7 @@ export class BundleExport {
     }
   }
 
-  async save() {
+  async save(edits?: unknown) {
     const job = this.active;
     if (!job?.selection) return;
     const { signal } = job.controller;
@@ -50,6 +89,14 @@ export class BundleExport {
       if (current.review.problem || JSON.stringify(current.review) !== JSON.stringify(review)) {
         await this.prepare(job.id);
         return;
+      }
+      if (edits && current.review.panels) {
+        const profile = current.request.sources.find(item => item.path === 'launcher.json');
+        if (!profile) throw new Error('Cabinet profile unavailable');
+        const metadata = JSON.parse(await profile.blob.text());
+        const updated = new Blob([JSON.stringify({ ...metadata, panels: edits })]);
+        current.request.originalBytes = (current.request.originalBytes ?? 0) + updated.size - profile.blob.size;
+        profile.blob = updated;
       }
       const { withTemporaryBundle, writeBundleFile } = await import('../lib/bundle/destination');
       let last = -Infinity;

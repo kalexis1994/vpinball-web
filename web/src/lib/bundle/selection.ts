@@ -3,6 +3,7 @@
 import { loadLibrary, readLibraryBlob, readRom, tableMedia, listPacks, parseTableFile } from '../library';
 import { mediaSources } from './media';
 import { cabinetSources } from './cabinet';
+import type { PrintMappings } from './cabinet.worker';
 import { inspectBundle } from './transfer';
 import type { ExportRequest } from './protocol';
 
@@ -20,6 +21,7 @@ export async function selectBundle(id: string) {
   const files: [string, number][] = [];
   let problem = '';
   let hasProfile = false;
+  let panels: PrintMappings | undefined;
   if (table.bundleId) {
     const { index } = await inspectBundle(source);
     hasProfile = index.files.some(entry => entry.role === 'profile');
@@ -57,6 +59,7 @@ export async function selectBundle(id: string) {
     }
     if (table.reviewedEdition) {
       const art = await cabinetSources(table.reviewedEdition, tables);
+      if (!table.bundleId) panels = art.panels;
       for (const item of art.files) {
         request.sources.push(item);
         const label = item.path === 'launcher.json'
@@ -87,5 +90,5 @@ export async function selectBundle(id: string) {
     }
   }
   request.originalBytes = files.reduce((sum, [, size]) => sum + size, 0);
-  return { request, review: { filename, files, problem } };
+  return { request, review: { filename, files, problem, panels } };
 }

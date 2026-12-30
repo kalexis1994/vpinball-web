@@ -12,10 +12,18 @@
     "author": "Drummer72"
   },
   "firmware": "primus_103",
-  "artwork": "automatic",
-  "references": {},
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "MudNn9NB",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=6610"
+  },
   "notes": [
-    "The local SPIKE patch can use the compatible primus_104 firmware."
+    "The local SPIKE patch can use the compatible primus_104 firmware.",
+    "Use the desktop glass and center the local logo on both sides."
   ],
-  "panels": {}
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"Primus WS3"},"fit":"stretch"},
+    "cabinetLeft": {"source":{"kind":"vpx","name":"Primus Logo"},"fit":"contain"},
+    "cabinetRight": {"source":{"kind":"vpx","name":"Primus Logo"},"fit":"contain"}
+  }
 }

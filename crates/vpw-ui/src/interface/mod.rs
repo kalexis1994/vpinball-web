@@ -2,6 +2,7 @@
 //! effects are returned to the caller so rendering never performs file I/O.
 mod branding;
 mod cabinet;
+mod cabinet_art;
 mod export;
 pub use cabinet::CabinetAction;
 mod gallery;
@@ -176,6 +177,7 @@ impl Interface {
                 self.focus.clear();
             }
             "back" | "cancel" => match self.screen {
+                Export if self.export.editor.open => return self.edit_art("done"),
                 Export => return self.close_export(),
                 Review => {
                     self.model.review = None;
@@ -215,6 +217,7 @@ impl Interface {
                 }
             }
             "save-bundle" if self.screen == Export => return self.save_export(),
+            "art" if self.screen == Export => return self.edit_art(arg),
             "launch" | "drop-table" => {
                 if let Some(t) = index.and_then(|i| self.model.catalog.tables.get(i)) {
                     let id = t.id.clone();

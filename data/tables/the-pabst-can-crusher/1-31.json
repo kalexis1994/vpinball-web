@@ -12,10 +12,18 @@
     "author": "Drummer72"
   },
   "firmware": null,
-  "artwork": "automatic",
-  "references": {},
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "3wWmd7Gt",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=6335"
+  },
   "notes": [
-    "Original script-only edition before the SPIKE patch."
+    "Original script-only edition before the SPIKE patch.",
+    "Use the brick backdrop and crop its two signs for the sides."
   ],
-  "panels": {}
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"PBR BG"},"fit":"stretch"},
+    "cabinetLeft": {"source":{"kind":"vpx","name":"PBR BG"},"crop":[0.015,0.04,0.97,0.43],"fit":"contain"},
+    "cabinetRight": {"source":{"kind":"vpx","name":"PBR BG"},"crop":[0.015,0.04,0.97,0.43],"fit":"contain"}
+  }
 }

@@ -9,6 +9,7 @@ use raster::View;
 use std::collections::BTreeMap;
 use vpw_math::Vec2;
 use vpw_table::geometry::{Mesh, MeshKind, Scene};
+use vpw_table::launcher::artwork::Surface;
 
 pub fn render(scene: &Scene) -> Result<Vec<u8>, image::ImageError> {
     render_with_art(scene, None, None)
@@ -23,6 +24,9 @@ pub fn render_with_art(
     let field = scene.playfield;
     let width = field.size().x.max(1.);
     let length = (field.size().y / width).clamp(0.5, 5.);
+    // Authored heads keep the reviewed glass in the panel map. Their
+    // desktop backdrop can be a black mask for a live VR flasher.
+    let backglass = backglass.or_else(|| scene.cabinet_panels.get(&Surface::Backglass));
     let glass = backglass
         .is_none()
         .then(|| {

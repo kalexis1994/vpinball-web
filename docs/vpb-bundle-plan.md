@@ -1,6 +1,6 @@
 # Visual Pinball Bundle implementation plan
 
-**Status** — Stages 0 and 1 complete. Stages 2 through 5 implemented in desktop
+**Status** — Stages 0 and 1 complete. Stages 2 through 6 implemented in desktop
 Chrome. Physical Samsung S24 Ultra validation remains open.
 
 **Goal** — From **Settings → Content**, choose **Export as Bundle** on a table,
@@ -271,16 +271,32 @@ Its profile check does not establish gameplay compatibility.
 
 ### 6. Enrich and review artwork
 
-- [ ] Use [VPS](https://github.com/VirtualPinballSpreadsheet/vps-db) and
+- [x] Use [VPS](https://github.com/VirtualPinballSpreadsheet/vps-db) and
   IPDB references as optional identification aids. Match exact table hashes
   first. Ask for confirmation when editions are ambiguous.
-- [ ] Suggest local images from mesh bindings, UV regions and dimensions.
+- [x] Suggest local images from mesh bindings, UV regions and dimensions.
   Let users inspect and correct each panel. Save those choices in the bundle.
-- [ ] Track source, author and reuse permission for external art. Keep
-  restricted or unverified downloads out of automated exports.
+- [x] Restrict export to local mappings with provenance. External images
+  are excluded. A future external importer needs per-image author, source
+  and verified reuse permission before allowing any embedding.
 
 **Exit** — A manually corrected edition reopens identically offline.
 Changing its mapping leaves other editions of the same machine untouched.
+
+All 16 previously automatic editions have reviewed records. The 46 native
+round trips produced 165 exterior prints, plus the glass or live display.
+The [review tool](../data/tables/README.md#review-local-artwork) reports
+mesh UV bounds, texture dimensions and flasher bindings. The catalog uses
+VPS and IPDB for machine-level references only. A reviewed VPX digest
+selects the actual artwork. Some game projects reuse metadata from an
+unrelated base table.
+
+The Rust export editor previews mapped VPX and donor prints and supports
+quarter turns, flips, fit and per-panel reset. The Primus round trip
+changed only the right print and verified identical payload digests on
+re-export. Source selection and crop changes remain catalog operations.
+Previously saved bundles preserve their own profile. Editing an imported
+bundle in place and importing remote artwork remain outside this workflow.
 
 ### 7. Validate the collection and consider batch export
 

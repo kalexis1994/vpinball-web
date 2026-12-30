@@ -10,10 +10,17 @@
     "author": "jpsalas, scottyvik, STAT, arngrim, thalamus"
   },
   "firmware": null,
-  "artwork": "automatic",
-  "references": {},
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "0cWVdBCMX7"
+  },
   "notes": [
-    "The script uses the Diablo UltraDMD project. Retain the original WMV files."
+    "The script uses the Diablo UltraDMD project. Retain the original WMV files.",
+    "Use the character lineup and title on backboard. The desktop backdrop belongs to Diablo."
   ],
-  "panels": {}
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"backboard"},"crop":[0.18,0.2,0.64,0.8],"fit":"stretch"},
+    "cabinetLeft": {"source":{"kind":"vpx","name":"backboard"},"fit":"contain"},
+    "cabinetRight": {"source":{"kind":"vpx","name":"backboard"},"fit":"contain"}
+  }
 }

@@ -12,10 +12,22 @@
     "author": "VPW"
   },
   "firmware": null,
-  "artwork": "automatic",
-  "references": {},
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "Tr4QuA4p",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=6444"
+  },
   "notes": [
-    "Use the tna PuP tree and keep DirectB2S separate."
+    "Use the tna PuP tree and keep DirectB2S separate.",
+    "Use the two mushroom clouds on the head. The DirectB2S companion remains live."
   ],
-  "panels": {}
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"backglassimage"},"fit":"stretch"},
+    "cabinetRight": {"source":{"kind":"vpx","name":"Pincab_Cabinet_"},"crop":[0.005,0.18,0.248,0.8],"clockwise":270,"fit":"stretch"},
+    "cabinetLeft": {"source":{"kind":"vpx","name":"Pincab_Cabinet_"},"crop":[0.748,0.18,0.246,0.8],"clockwise":90,"fit":"stretch"},
+    "cabinetFront": {"source":{"kind":"vpx","name":"Pincab_Cabinet_"},"crop":[0.29,0.012,0.41,0.302],"fit":"stretch"},
+    "backboxLeft": {"source":{"kind":"vpx","name":"Pincab_Backbox_TNA"},"crop":[0.01,0.005,0.3,0.43],"fit":"stretch"},
+    "backboxRight": {"source":{"kind":"vpx","name":"Pincab_Backbox_TNA"},"crop":[0.69,0.005,0.3,0.43],"fit":"stretch"},
+    "speakerPanel": {"source":{"kind":"vpx","name":"Pincab_DMD_TNA"},"fit":"stretch"}
+  }
 }

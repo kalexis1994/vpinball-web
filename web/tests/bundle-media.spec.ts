@@ -68,6 +68,7 @@ if (env.VPW_TEST_PREVIEW && env.VPW_MEDIA_TEST) for (const fixture of fixtures) 
       index = await save(page, path);
     }
     expect(index.files.filter(f => f.role === 'media').map(f => f.path)).toEqual([...media, 'media.json']);
+    if (env.VPW_CABINET_SHOTS) expect(index.files.filter(f => f.role === 'profile')).toHaveLength(1);
     await page.context().close();
     const restored = await browser.newPage({ baseURL: test.info().project.use.baseURL, viewport: { width: 1280, height: 720 } });
     const failures = new Set<string>();

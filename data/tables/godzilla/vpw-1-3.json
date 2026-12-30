@@ -12,10 +12,22 @@
     "author": "VPW"
   },
   "firmware": "godzilla",
-  "artwork": "automatic",
-  "references": {},
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "fGz4ZrUb",
+    "ipdb": "https://www.ipdb.org/machine.cgi?id=4443"
+  },
   "notes": [
-    "Sega 1998 edition."
+    "Sega 1998 edition.",
+    "Use BG-lit for the glass and the unlit speaker surround from the head."
   ],
-  "panels": {}
+  "panels": {
+    "backglass": {"source":{"kind":"vpx","name":"BG-lit"},"fit":"stretch"},
+    "cabinetRight": {"source":{"kind":"vpx","name":"pincab_cabinet"},"crop":[0.005,0.18,0.248,0.8],"clockwise":270,"fit":"stretch"},
+    "cabinetLeft": {"source":{"kind":"vpx","name":"pincab_cabinet"},"crop":[0.748,0.18,0.246,0.8],"clockwise":90,"fit":"stretch"},
+    "cabinetFront": {"source":{"kind":"vpx","name":"pincab_cabinet"},"crop":[0.29,0.012,0.41,0.302],"fit":"stretch"},
+    "backboxLeft": {"source":{"kind":"vpx","name":"pincab_backbox"},"crop":[0.017,0.017,0.22,0.413],"fit":"stretch"},
+    "backboxRight": {"source":{"kind":"vpx","name":"pincab_backbox"},"crop":[0.775,0.017,0.21,0.413],"fit":"stretch"},
+    "speakerPanel": {"source":{"kind":"vpx","name":"pincab_backbox"},"crop":[0.4,0.018,0.225,0.414],"clockwise":270,"fit":"stretch"}
+  }
 }

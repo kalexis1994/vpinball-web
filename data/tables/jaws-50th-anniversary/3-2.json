@@ -10,10 +10,17 @@
     "author": "marty"
   },
   "firmware": null,
-  "artwork": "automatic",
-  "references": {},
+  "artwork": "mapped",
+  "references": {
+    "vpsId": "iGKrUAk0Pi"
+  },
   "notes": [
-    "Preserve the scripted display and DirectB2S."
+    "Preserve the scripted display and DirectB2S.",
+    "Use the Amity waterfront on the sides and the companion glass for the display."
   ],
-  "panels": {}
+  "panels": {
+    "backglass": {"source":{"kind":"directb2s"}},
+    "cabinetLeft": {"source":{"kind":"vpx","name":"backwallamity"},"fit":"contain"},
+    "cabinetRight": {"source":{"kind":"vpx","name":"backwallamity"},"fit":"contain"}
+  }
 }

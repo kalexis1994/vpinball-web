@@ -375,9 +375,9 @@ export async function readBundleRom(id: string, set: string) {
 // regenerated from an existing library without another import.
 function removeLegacyPreviews(tx: IDBTransaction, id: string) {
   const thumbs = tx.objectStore(STORE_THUMBS);
-  for (const prefix of ['launcher-v1:', 'launcher-v2:']) thumbs.delete(prefix + id);
+  for (const prefix of ['launcher-v1:', 'launcher-v2:', 'launcher-v3:']) thumbs.delete(prefix + id);
 }
-const previewKey = (id: string) => 'launcher-v3:' + id;
+const previewKey = (id: string) => 'launcher-v4:' + id;
 
 export async function cachedPreview(id: string): Promise<ArrayBuffer | null> {
   const blob = await transact([STORE_THUMBS], 'readonly', tx =>

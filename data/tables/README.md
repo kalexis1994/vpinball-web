@@ -45,6 +45,34 @@ The Rust build validates records, rejects duplicate identities and compiles
 the catalog into both native and WASM players. Unknown editions retain the
 normal generated cabinet. Portable profiles in VPB use their own schema.
 
+## Review local artwork
+
+Run the inventory on loose VPX files before editing a catalog record.
+Use a JSON array of paths and a new output directory. Supply extra texture
+names as optional arguments when reviewing a table with unusual labels.
+
+```sh
+cargo run --locked -p vpw-table --example review_cabinet_art -- paths.json target/art-review
+```
+
+Each digest directory contains numbered thumbnails and a `review.json`
+with texture dimensions, related mesh names, UV bounds and flasher names.
+Inspect the images before accepting a crop. UV bounds cover the whole mesh
+and may contain multiple panels, empty margins or unrelated objects.
+Keep generated sheets local.
+
+The [VPS database](https://github.com/VirtualPinballSpreadsheet/vps-db/blob/main/db/vpsdb.json)
+provides machine references, including IPDB links where available.
+Treat revisions and mods independently of these references. The catalog
+contains no external image URLs or redistribution grants. Local donor
+attribution identifies the supplying edition and its recorded author.
+An unverified remote image cannot be selected by a catalog record.
+
+The **Cabinet art** screen in **Export as Bundle** adjusts reviewed prints
+for the current loose VPX export. Check orientation in the preview and
+use **Done** before saving. DirectB2S and generated faces have no static
+print to adjust. Opening a saved VPB uses its own panel transforms.
+
 ## Verify changes
 
 ```sh
