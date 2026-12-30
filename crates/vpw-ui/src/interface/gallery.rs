@@ -181,8 +181,10 @@ impl Card<'_> {
             if compact { 28. } else { 43. },
         );
         draw_title(frame, &name, title);
+        let start = frame.quads.len();
         widgets::button(frame, cta, state);
         widgets::button_label(frame, cta, state, Some(Icon::Play), "Play", 14.);
+        page.controls.button(b, start..frame.quads.len());
         let status_rect = Rect::new(left + 12., footer_y + foot - 26., w - 123., 20.);
         let ink = if self.ready { MINT } else { SUN };
         frame.fill(Rect::new(left, status_rect.origin.y + 6., 7., 7.), 3.5, ink);

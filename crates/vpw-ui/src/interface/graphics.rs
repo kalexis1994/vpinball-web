@@ -1,6 +1,6 @@
 //! The same graphics panel is available before launch and during pause.
 use super::{model::Model, page::Page};
-use crate::{Icon, Rect, graphics::Graphics, theme::*, widgets};
+use crate::{Icon, Rect, graphics::Graphics, theme::*};
 use vpw_math::Vec2;
 
 pub(super) fn draw(p: &mut Page, m: &Model, page: usize, paused: bool) {
@@ -24,11 +24,7 @@ pub(super) fn draw(p: &mut Page, m: &Model, page: usize, paused: bool) {
         p.button(&format!("graphics:{name}"), name, rect, selected);
         p.nodes.last_mut().unwrap().checked = Some(selected);
         if selected {
-            p.frame.fill(
-                Rect::new(rect.origin.x + 6., 141., width - 12., 3.),
-                0.,
-                ICE,
-            );
+            p.selection_line(Rect::new(rect.origin.x + 6., 141., width - 12., 3.));
         }
     }
     let note = if flat {
@@ -109,10 +105,9 @@ pub(super) fn draw(p: &mut Page, m: &Model, page: usize, paused: bool) {
             continue;
         }
         if let Some(on) = checked {
-            widgets::switch(
-                &mut p.frame,
+            p.switch(
+                &key,
                 Vec2::new(left + width - 42., top + rect.size.y * 0.5),
-                1.,
                 on,
             );
         } else {

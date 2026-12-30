@@ -107,6 +107,14 @@ impl PauseMenu {
     }
 
     pub fn paint(&self, size: Vec2) -> Frame {
+        self.paint_controls(size, |_, _| {})
+    }
+
+    pub(crate) fn paint_controls(
+        &self,
+        size: Vec2,
+        mut record: impl FnMut(Rect, std::ops::Range<usize>),
+    ) -> Frame {
         let mut frame = Frame::new(size);
         let (panel, s, _) = self.layout(size);
         let center = size.x / 2.;
@@ -157,6 +165,7 @@ impl PauseMenu {
             let b = control.bounds;
             let mid = b.origin.y + b.size.y / 2. + state.travel() * s;
             let left = b.origin.x + 16. * s;
+            let start = frame.quads.len();
             widgets::button(&mut frame, b, state);
             let mut available = b.size.x - 58. * s;
             if matches!(action, PauseAction::Monitor | PauseAction::Camera) {
@@ -207,6 +216,7 @@ impl PauseMenu {
                 available,
                 state.ink(),
             );
+            record(b, start..frame.quads.len());
         }
         let footer = panel.size.y / s - 26.;
         widgets::ribbon(

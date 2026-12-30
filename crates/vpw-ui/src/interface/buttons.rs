@@ -51,8 +51,10 @@ impl Page {
             id,
             accent && (self.focus.is_empty() || id.starts_with("graphics:")),
         );
+        let start = self.frame.quads.len();
         widgets::button(&mut self.frame, bounds, state);
         widgets::button_label(&mut self.frame, bounds, state, symbol(id), label, 14.);
+        self.controls.button(bounds, start..self.frame.quads.len());
     }
 
     pub(super) fn arrow(&mut self, id: &str, label: &str, bounds: Rect) {

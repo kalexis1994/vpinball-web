@@ -197,6 +197,14 @@ impl Runtime {
         let page = ui.page();
         self.motion.previews.retain_visible(&page.frame);
         ui.index = page.index;
+        if old != ui.screen
+            || ui.size != size_before
+            || matches!(kind, "init" | "search" | "catalog" | "blur")
+        {
+            self.motion.reset_controls();
+        } else {
+            self.motion.controls_changed(self.page.as_ref(), &page);
+        }
         if ui.screen == Screen::Game
             || (ui.screen != Screen::Loading && ui.size != size_before && kind == "resize")
         {
@@ -214,7 +222,7 @@ impl Runtime {
                 .position(|(id, _)| *id == ui.tab);
             if tab != previous_tab {
                 self.motion
-                    .play(Some(Clip::Page(if tab < previous_tab { -1. } else { 1. })));
+                    .play(Some(Clip::Tab(if tab < previous_tab { -1. } else { 1. })));
             } else if previous_index != page.index || previous_filter != ui.ready_only {
                 self.motion
                     .play(Some(Clip::Page(if previous_index > page.index {
@@ -224,12 +232,6 @@ impl Runtime {
                     })));
             } else if kind == "search" {
                 self.motion.play(None);
-            } else if self.page.as_ref().is_some_and(|p| p.focus != page.focus) {
-                let target = page
-                    .nodes
-                    .iter()
-                    .find(|node| node.interactive() && node.id == page.focus);
-                self.motion.play(target.map(|n| Clip::Focus(n.bounds())));
             }
         }
         // Only schedule background tracing on launch or resume. This keeps

@@ -40,7 +40,7 @@ pub(super) fn pause(p: &mut Page, m: &Model) {
             node.value = Some(format!("Camera {}", menu.camera));
         }
     }
-    p.frame = menu.paint(size);
+    p.frame = menu.paint_controls(size, |bounds, quads| p.controls.button(bounds, quads));
     p.frame.scene = scene_interval(size, m);
     p.modal = true;
 }

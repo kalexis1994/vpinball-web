@@ -31,6 +31,7 @@ impl Node {
 pub struct Page {
     pub frame: Frame,
     pub(super) groups: Vec<super::motion::Group>,
+    pub(super) controls: super::motion::ControlLayout,
     pub(super) body_start: usize,
     pub nodes: Vec<Node>,
     pub focus: String,
@@ -50,6 +51,7 @@ impl Page {
         Self {
             frame: Frame::new(size),
             groups: Vec::new(),
+            controls: Default::default(),
             body_start: 1,
             nodes: vec![],
             focus: focus.into(),

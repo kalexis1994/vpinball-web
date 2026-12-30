@@ -59,6 +59,24 @@ always targets the final logical rectangles so animations never block actions.
 Spatial hosts can use `Runtime::set_motion_enabled(false)` to skip motion.
 The artwork lives in `vpw-render/src/ui/cabinet.wgsl` and uses no external images.
 
+### Control feedback
+
+The Rust painter records the draw ranges for keycaps, switch thumbs and
+selection lines as it lays out each page. The animation clock only changes
+the sampled frame. A press takes 75 ms and the spring return takes 155 ms.
+Switches travel for 150 ms and reverse from their last visible positions.
+Tab changes stagger the incoming rows over 205 ms while the header and
+footer stay in place. When tabs wrap, the selection line retracts on the
+old row and grows on the new one.
+
+To preview the controls without loading a table, run this example on a
+machine with a native GPU adapter. It drives the same Rust events and
+renders a 390 × 780 GIF with a fixed presentation clock.
+
+```sh
+cargo run --locked -p vpw-render --example ui_motion -- target/menu.gif
+```
+
 ## Spatial hosts
 
 Render the frame into an sRGB texture with `UiRenderer::draw`. Transform each

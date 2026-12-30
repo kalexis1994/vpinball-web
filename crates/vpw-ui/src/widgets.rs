@@ -84,16 +84,19 @@ pub fn cabinet(frame: &mut Frame, b: Rect, wide: bool) {
     };
 }
 
-pub fn switch(frame: &mut Frame, center: Vec2, s: f32, on: bool) {
+/// Return the thumb's paint index for hosts that animate switch travel.
+pub fn switch(frame: &mut Frame, center: Vec2, s: f32, on: bool) -> usize {
     let track = Rect::new(center.x - 22. * s, center.y - 11. * s, 44. * s, 22. * s);
     plate(frame, track, 5. * s, NIGHT);
     let x = if on { 2. } else { -19. };
+    let thumb = frame.quads.len();
     plate(
         frame,
         Rect::new(center.x + x * s, center.y - 8. * s, 17. * s, 16. * s),
         3. * s,
         if on { MINT } else { MUTED },
     );
+    thumb
 }
 
 pub fn meter(frame: &mut Frame, b: Rect, amount: f32) {

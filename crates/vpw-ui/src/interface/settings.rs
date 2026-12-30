@@ -118,6 +118,7 @@ fn navigation(p: &mut Page, column: Rect, tab: &str) -> f32 {
                 _ => Icon::Display,
             };
             let state = p.button_state(&action, id == tab);
+            let start = p.frame.quads.len();
             widgets::button(&mut p.frame, rect, state);
             if column.size.x < 580. {
                 let center = Vec2::new(x + width * 0.5, y + state.travel());
@@ -134,11 +135,11 @@ fn navigation(p: &mut Page, column: Rect, tab: &str) -> f32 {
             } else {
                 widgets::button_label(&mut p.frame, rect, state, Some(icon), label, em);
             }
+            p.controls.button(rect, start..p.frame.quads.len());
             p.node(&action, label, "button", rect).checked =
                 (id != "graphics").then_some(id == tab);
             if id == tab {
-                p.frame
-                    .fill(Rect::new(x + 7., y + 46., width - 14., 2.), 0., ICE);
+                p.selection_line(Rect::new(x + 7., y + 46., width - 14., 2.));
             }
             x += width + GAP;
         }
@@ -174,6 +175,9 @@ pub fn draw(p: &mut Page, m: &Model, tab: &str, capture: Option<&str>, page: usi
     let row_width = (w + 8.) / columns as f32 - 8.;
     let range = p.page_range(page, count, rows * columns);
     for (line, index) in range.enumerate() {
+        if line % columns == 0 {
+            p.controls.rows.push(p.frame.quads.len());
+        }
         let y = start + (line / columns) as f32 * step;
         let x = x + (line % columns) as f32 * (row_width + 8.);
         let w = row_width;
@@ -216,12 +220,7 @@ pub fn draw(p: &mut Page, m: &Model, tab: &str, capture: Option<&str>, page: usi
             .strip_prefix("set:")
             .and_then(|k| m.settings[k].as_bool());
         if let Some(on) = checked {
-            widgets::switch(
-                &mut p.frame,
-                Vec2::new(x + w - 44., y + row.size.y * 0.5),
-                1.,
-                on,
-            );
+            p.switch(&key, Vec2::new(x + w - 44., y + row.size.y * 0.5), on);
         } else {
             p.frame.label(
                 &value,
@@ -233,6 +232,7 @@ pub fn draw(p: &mut Page, m: &Model, tab: &str, capture: Option<&str>, page: usi
         p.node(&key, &format!("{label} {value}"), "button", row)
             .checked = checked;
     }
+    p.controls.rows.push(p.frame.quads.len());
     p.capture = capture.is_some();
     p.button("about", "About", Rect::new(x, bottom, 88., 42.), false);
     // On narrow screens reserve the left edge for About instead of centering the pager.

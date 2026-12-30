@@ -1,10 +1,12 @@
 //! Transient paint transforms. Layout, input and simulation clocks stay independent.
+mod controls;
 use super::{Page, Runtime, Screen};
 use crate::{
     Finish, Frame, Rect,
     theme::{ICE, PAPER},
     widgets,
 };
+pub(super) use controls::ControlLayout;
 use std::ops::Range;
 use vpw_math::Vec2;
 
@@ -30,6 +32,7 @@ impl Page {
 pub(super) struct Motion {
     pub(super) disabled: bool,
     pub(super) previews: super::previews::Previews,
+    controls: controls::Controls,
     clip: Option<Clip>,
     start_ms: Option<f64>,
     next_ms: f64,
@@ -41,11 +44,24 @@ pub(super) enum Clip {
     Enter,
     Return,
     Page(f32),
-    Focus(Rect),
+    Tab(f32),
     Loading,
 }
 
 impl Motion {
+    pub(super) fn controls_changed(&mut self, previous: Option<&Page>, page: &Page) {
+        if self.disabled || page.live {
+            return;
+        }
+        if let Some(old) = previous {
+            self.controls.update(old, page);
+        }
+    }
+
+    pub(super) fn reset_controls(&mut self) {
+        self.controls = controls::Controls::default();
+    }
+
     pub(super) fn play(&mut self, clip: Option<Clip>) {
         self.clip = clip.filter(|_| !self.disabled);
         self.start_ms = None;
@@ -55,7 +71,7 @@ impl Motion {
     fn sample<'a>(&'a mut self, page: &'a Page, screen: Screen, now_ms: f64) -> &'a Frame {
         let elapsed = (now_ms - *self.start_ms.get_or_insert(now_ms)).max(0.) as f32;
         let duration = match self.clip {
-            Some(Clip::Focus(_)) => 250.,
+            Some(Clip::Tab(_)) => 205.,
             Some(Clip::Page(_)) => 220.,
             Some(Clip::Loading) => f32::INFINITY,
             _ if screen == Screen::Home && page.frame.images.is_empty() => 620.,
@@ -64,10 +80,11 @@ impl Motion {
         if elapsed >= duration {
             self.clip = None;
         }
-        if self.clip.is_none() && !self.previews.active() {
+        if self.clip.is_none() && !self.controls.active() && !self.previews.active() {
             return &page.frame;
         }
-        self.next_ms = if matches!(self.clip, None | Some(Clip::Loading)) {
+        self.next_ms = if !self.controls.active() && matches!(self.clip, None | Some(Clip::Loading))
+        {
             now_ms + 1000. / 30.
         } else {
             now_ms
@@ -78,9 +95,11 @@ impl Motion {
         frame.scene = base.scene;
         frame.quads.clone_from(&base.quads);
         frame.images.clone_from(&base.images);
-        frame.cabinet_progress = 1.;
+        frame.overlay_start = base.overlay_start;
+        frame.cabinet_progress = base.cabinet_progress;
+        self.controls.draw(page, frame, now_ms);
         match self.clip {
-            Some(Clip::Focus(bounds)) => trace(frame, bounds, elapsed / duration),
+            Some(Clip::Tab(direction)) => reveal_tab(frame, page, direction, elapsed),
             Some(Clip::Loading) => {
                 widgets::spinner(frame, frame.size * 0.5 - Vec2::Y * 59., 84., elapsed, 1.)
             }
@@ -97,12 +116,13 @@ impl Runtime {
         self.motion.disabled = !enabled;
         if !enabled {
             self.motion.play(None);
+            self.motion.reset_controls();
             self.motion.previews = Default::default();
             self.dirty = true;
         }
     }
     pub fn animating(&self) -> bool {
-        self.motion.clip.is_some() || self.motion.previews.active()
+        self.motion.clip.is_some() || self.motion.controls.active() || self.motion.previews.active()
     }
     pub fn needs_frame(&self, now_ms: f64) -> bool {
         self.dirty || self.rebuild || self.animating() && now_ms >= self.motion.next_ms
@@ -117,6 +137,19 @@ impl Runtime {
 
 fn ease(t: f32) -> f32 {
     1. - (1. - t.clamp(0., 1.)).powi(3)
+}
+
+/// The cabinet header, tabs and footer stay fixed. Each row arrives as one
+/// unit, including sliders and labels, with a short top-to-bottom delay.
+fn reveal_tab(frame: &mut Frame, page: &Page, direction: f32, elapsed: f32) {
+    for (row, range) in page.controls.rows.windows(2).enumerate() {
+        let delay = row.min(6) as f32 * 10.;
+        let amount = ease((elapsed - delay) / 145.);
+        for quad in &mut frame.quads[range[0]..range[1]] {
+            quad.bounds.origin.x += direction * 14. * (1. - amount);
+            quad.rgba[3] = (quad.rgba[3] as f32 * (0.18 + 0.82 * amount)).round() as u8;
+        }
+    }
 }
 
 fn reveal(frame: &mut Frame, page: &Page, screen: Screen, clip: Clip, elapsed: f32) {
@@ -192,7 +225,9 @@ fn trace(frame: &mut Frame, b: Rect, t: f32) {
         frame.fill(
             Rect::new(start, b.origin.y + b.size.y - 3., end - start, 2.),
             0.,
-            ICE,
+            PAPER,
         );
+        let spark = Rect::new(end - 2., b.origin.y + b.size.y - 4., 3., 3.);
+        frame.fill(spark, 0., ICE).slant = 0.3;
     }
 }

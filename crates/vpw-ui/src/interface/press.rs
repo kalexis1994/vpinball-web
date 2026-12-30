@@ -53,7 +53,9 @@ impl Runtime {
             }
             _ => return,
         }
-        self.page = Some(self.state.page());
+        let next = self.state.page();
+        self.motion.controls_changed(self.page.as_ref(), &next);
+        self.page = Some(next);
         self.dirty = true;
     }
 }
