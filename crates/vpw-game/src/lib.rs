@@ -131,6 +131,7 @@ impl ScriptLibrary for LibraryDir {
 /// bytes, and both differ between a browser and a test, so they travel together
 /// rather than as two more arguments to [`Game::load`] that are easy to swap.
 pub struct Resources {
+    pub backglass: Option<vpw_table::backglass::BackglassLayout>,
     pub libraries: Rc<dyn ScriptLibrary>,
     pub roms: Rc<dyn RomSource>,
     /// The time of day, for the one thing that wants it. See [`Clock`].
@@ -187,6 +188,7 @@ impl Default for Resources {
     fn default() -> Self {
         Self {
             libraries: Rc::new(NoLibraries),
+            backglass: None,
             roms: Rc::new(NoRoms),
             clock: Rc::new(SystemClock),
         }
@@ -467,15 +469,19 @@ impl Game {
                 item.set_flasher_blend(flasher.state.blend_mode);
             }
         }
+        let machine = Rc::new(Machine::new());
+        let script = g.code.string.to_ascii_lowercase();
+        let auxiliary = script.contains("loadvpmalt");
+        let controller = (!auxiliary
+            && (resources.backglass.is_some() || script.contains("\"b2s.server\"")))
+        .then(|| Rc::new(Controller::new(machine.clone(), resources.roms.clone())));
         let state = Rc::new(GameState {
-            // VPMALT keeps the real ROM controller and starts a separate
-            // display server. Never replace the primary VPinMAME controller.
-            backglass: g
-                .code
-                .string
-                .to_ascii_lowercase()
-                .contains("loadvpmalt")
-                .then(Default::default),
+            backglass: (auxiliary || controller.is_some()).then(|| {
+                Rc::new(backglass_server::BackglassServer::new(
+                    controller.clone(),
+                    resources.backglass.unwrap_or_default(),
+                ))
+            }),
             lighting: Cell::new(vpw_table::geometry::LightingSettings::from_table(g)),
             table_object: table_object_name(&vpx.gamedata.name),
             tints: RefCell::new(HashMap::new()),
@@ -498,10 +504,10 @@ impl Game {
             collections: HashMap::new(),
             collection_events: Default::default(),
             libraries: resources.libraries,
-            machine: Rc::new(Machine::new()),
+            machine,
             roms: resources.roms,
             clock: resources.clock,
-            controller: RefCell::new(None),
+            controller: RefCell::new(controller),
             values: RefCell::new(HashMap::new()),
             materials: RefCell::new(HashMap::new()),
             authored,
@@ -740,7 +746,11 @@ impl Game {
     }
 
     pub fn backglass_signals(&self) -> Option<vpw_table::backglass::Signals> {
-        let mut signals = self.state.backglass.as_ref()?.signals();
+        let server = self.state.backglass.as_ref()?;
+        let mut signals = server.signals();
+        if self.machine().is_running() {
+            self.machine().read_backglass(&server.layout, &mut signals);
+        }
         signals.reel_steps = self.machine().score_reel_steps();
         Some(signals)
     }
@@ -1814,8 +1824,29 @@ fn vp_live_global(name: &str, state: &GameState) -> Option<Value> {
     })
 }
 
+#[test]
+fn display_colors_match_visual_pinball_colorref_order() {
+    for (name, expected) in [
+        ("vbwhite", 0xffffff),
+        ("vbred", 255),
+        ("vbblue", 0xff0000),
+        ("vbcyan", 0xffff00),
+    ] {
+        assert_eq!(vp_global(name).unwrap().to_int().unwrap(), expected);
+    }
+}
+
 fn vp_global(name: &str) -> Option<Value> {
     Some(match name {
+        // VBColors in vpinball.idl uses COLORREF ordering, as does RGB().
+        "vbblack" => Value::Long(0),
+        "vbred" => Value::Long(0xff),
+        "vbgreen" => Value::Long(0xff00),
+        "vbyellow" => Value::Long(0xffff),
+        "vbblue" => Value::Long(0xff0000),
+        "vbmagenta" => Value::Long(0xff00ff),
+        "vbcyan" => Value::Long(0xffff00),
+        "vbwhite" => Value::Long(0xffffff),
         // Which build the table thinks it is running on. Anything not negative
         // sends a library down its modern path.
         "vpbuildversion" => Value::Long(10_800),
@@ -1875,9 +1906,9 @@ fn vp_global(name: &str) -> Option<Value> {
 
 /// `Setting(section, key)`: what the player has configured.
 ///
-/// Only enable the auxiliary display path in controller.vbs.
+/// Enable controller.vbs when a primary or auxiliary server is available.
 struct SettingLookup {
-    auxiliary_backglass: bool,
+    backglass_enabled: bool,
 }
 
 impl Object for SettingLookup {
@@ -1891,7 +1922,7 @@ impl Object for SettingLookup {
             None => return Ok(Value::str("0")),
         };
         Ok(match &*key {
-            "forcedisableb2s" => Value::str(if self.auxiliary_backglass { "0" } else { "1" }),
+            "forcedisableb2s" => Value::str(if self.backglass_enabled { "0" } else { "1" }),
             // No force feedback either. Two means "the table decides", which
             // for a DOF effect means "do nothing".
             _ if key.starts_with("dof") => Value::str("2"),
@@ -2134,7 +2165,7 @@ impl TableHost {
             // Functions, not values.
             "vpxactionkey" => Some(Value::Object(Rc::new(ActionKey))),
             "setting" => Some(Value::Object(Rc::new(SettingLookup {
-                auxiliary_backglass: self.state.backglass.is_some(),
+                backglass_enabled: self.state.backglass.is_some(),
             }))),
             _ => vp_global(&name.to_ascii_lowercase()),
         }

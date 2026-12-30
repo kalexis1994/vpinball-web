@@ -38,10 +38,35 @@
 /// called this, because nothing in a `.vpx` knows the head exists.
 pub const BACKGLASS_IMAGE: &str = "vpw:backglass";
 
-/// VPinMAME and the auxiliary B2S server have separate output channels.
+/// One-based addresses shared by VBScript and the DirectB2S renderer.
+#[derive(Clone, Copy, Debug)]
+pub struct ScoreWindow {
+    pub id: u16,
+    pub first: u16,
+    pub digits: u16,
+    pub segments: u8,
+}
+
+#[derive(Clone, Default)]
+pub struct BackglassLayout {
+    pub windows: Vec<ScoreWindow>,
+    pub outputs: Vec<(u16, u8)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Digit {
+    Character(char, bool),
+    Mask(u16),
+    Number(i32),
+}
+
+/// VPinMAME and the B2S server have separate output channels.
 /// A display ID and a player number need not refer to the same score.
 #[derive(Default, Debug, Clone, PartialEq)]
 pub struct Signals {
+    pub digits: std::collections::BTreeMap<u16, Digit>,
+    pub segments: Vec<u16>,
+    pub outputs: std::collections::BTreeMap<(u16, u8), bool>,
     pub displays: std::collections::BTreeMap<u16, u32>,
     pub players: std::collections::BTreeMap<u16, u32>,
     pub data: std::collections::BTreeMap<u16, i32>,

@@ -3,6 +3,9 @@ use image::{RgbaImage, imageops};
 use vpw_table::backglass::Signals;
 
 pub(super) struct Bulb {
+    pub output: Option<(u16, u8)>,
+    pub inverted: bool,
+    pub order: u16,
     pub x: u32,
     pub y: u32,
     pub id: u16,
@@ -26,6 +29,17 @@ impl Bulb {
         }
         *room = room.checked_sub(u64::from(w) * u64::from(h))?;
         Some(Self {
+            output: if fields.get("B2SID").parse::<u16>().is_ok() {
+                None
+            } else {
+                fields
+                    .get("RomID")
+                    .parse()
+                    .ok()
+                    .map(|id| (fields.number("RomIDType"), id))
+            },
+            inverted: fields.number("RomInverted") != 0,
+            order: fields.number("ZOrder"),
             x: scaled("LocX"),
             y: scaled("LocY"),
             id: fields.number("B2SID"),
@@ -37,6 +51,12 @@ impl Bulb {
     }
 
     pub fn active(&self, state: &Signals) -> bool {
+        if let Some(key) = self.output {
+            return state
+                .outputs
+                .get(&key)
+                .map_or(self.initial, |on| *on != self.inverted);
+        }
         if self.id == 0 {
             return self.initial;
         }

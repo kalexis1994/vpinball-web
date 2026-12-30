@@ -1335,6 +1335,42 @@ impl Machine {
         self.board.borrow().segments()
     }
 
+    /// Sample the ROM without consuming ChangedLEDs, ChangedLamps or ChangedSolenoids.
+    pub(crate) fn read_backglass(
+        &self,
+        layout: &vpw_table::backglass::BackglassLayout,
+        signals: &mut vpw_table::backglass::Signals,
+    ) {
+        let board = self.board.borrow();
+        if layout.windows.iter().any(|w| w.segments != 0) {
+            signals.segments = board.segments();
+            // PinMAME s11_dispS11 appends two credit and two ball digits in
+            // the gaps between player banks. S11A has no such displays.
+            if let Hardware::S11(cpu) = &*board
+                && signals.segments.len() == 28
+                && layout.windows.iter().any(|w| w.first >= 29)
+            {
+                let displays = &cpu.board.displays;
+                for row in [displays.upper_segments(), displays.lower_segments()] {
+                    signals.segments.extend([row[0] & 127, row[8] & 127]);
+                }
+            }
+        }
+        let mut gi = None;
+        for &(kind, id) in &layout.outputs {
+            let on = match kind {
+                1 => board.lamp_lit(id),
+                2 => board.solenoid_fired(id),
+                3 if id > 0 => gi
+                    .get_or_insert_with(|| board.gi())
+                    .get(id as usize - 1)
+                    .is_some_and(|v| *v >= 0.5),
+                _ => continue,
+            };
+            signals.outputs.insert((kind, id), on);
+        }
+    }
+
     /// The two score displays, for a host that wants to draw them.
     pub fn displays(&self) -> (String, String) {
         let b = self.board.borrow();

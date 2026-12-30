@@ -39,6 +39,10 @@ pub enum Glyph {
     Alphanumeric,
     /// Seven: the score row, where the middle bar is a single stroke.
     Numeric,
+    /// A seven-segment cell with a decimal point.
+    Seven,
+    /// A numeric display with two extra centre stems.
+    Ten,
 }
 
 use std::cell::RefCell;
@@ -53,6 +57,8 @@ pub struct Row<'a> {
 /// How the display is drawn.
 #[derive(Debug, Clone, Copy)]
 pub struct Style {
+    pub shear: f32,
+    pub thickness: f32,
     /// How many digit cells across the display is.
     ///
     /// Not "as many as the rows happen to have": the number of positions is a
@@ -84,6 +90,8 @@ pub struct Style {
 impl Default for Style {
     fn default() -> Self {
         Self {
+            shear: 0.,
+            thickness: THICKNESS,
             // Sixteen slots per row, which is what a System 11 strobes: "Of the
             // 16 digit slots only 1-7 and 9-15 are shown" (`display.rs`).
             columns: 16,
@@ -386,12 +394,14 @@ fn draw_digit(
     // the cell has less room for. A display drawn into a box that is not
     // exactly twice as tall as its cells are wide keeps its proportions rather
     // than stretching to fill it.
-    let w = (cw - pad * 2.0).min((ch - pad * 2.0) * 0.5).max(1.0);
-    let half = THICKNESS * w;
+    let w = ((cw - pad * 2.0) / (1. + style.shear.abs() * 2.))
+        .min((ch - pad * 2.0) * 0.5)
+        .max(1.0);
+    let half = style.thickness * w;
     // Centred in the cell, since the box may be roomier than the glyph.
     let (ox, oy) = ((cw - w) * 0.5, (ch - w * 2.0) * 0.5);
 
-    let place = |p: [f32; 2]| [ox + p[0] * w, oy + p[1] * w];
+    let place = |p: [f32; 2]| [ox + (p[0] + (1. - p[1]) * style.shear) * w, oy + p[1] * w];
 
     for bit in 0..16u16 {
         let Some(stroke) = stroke_for(bit, glyph) else {
@@ -410,6 +420,13 @@ fn draw_digit(
     // is all: its wiring is "PIA 2, port B: the 7 segments of the bottom row",
     // with nothing left over for a comma.
     if glyph == Glyph::Numeric {
+        return;
+    }
+    if matches!(glyph, Glyph::Seven | Glyph::Ten) {
+        if mask & 0x80 != 0 {
+            let p = [cw - half, ch - half];
+            capsule(rgba, image, at, p, p, half, style.lit);
+        }
         return;
     }
     if mask & (1 << 7) != 0 {
@@ -436,8 +453,10 @@ fn stroke_for(bit: u16, glyph: Glyph) -> Option<Stroke> {
         Glyph::Alphanumeric => STROKES[bit as usize],
         // Seven strokes, and bit six is the whole middle bar rather than its
         // left half: a score row has no seam down the centre of a `-`.
-        Glyph::Numeric => match bit {
+        Glyph::Numeric | Glyph::Seven | Glyph::Ten => match bit {
             6 => Some(MIDDLE_BAR),
+            8 if glyph == Glyph::Ten => STROKES[9],
+            9 if glyph == Glyph::Ten => STROKES[13],
             0..=5 => STROKES[bit as usize],
             _ => None,
         },

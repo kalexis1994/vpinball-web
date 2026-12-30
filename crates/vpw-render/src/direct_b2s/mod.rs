@@ -1,22 +1,26 @@
-//! DirectB2S backglass artwork and mechanical score windows.
+//! DirectB2S backglass artwork, score windows and ROM illumination.
 //! Coordinates and lamp groups follow Visual Pinball plugins/b2s.
+mod led;
 mod lighting;
 mod panel;
 mod reels;
-mod xml;
 #[cfg(test)]
 mod tests;
+mod xml;
 
 use image::{RgbaImage, imageops};
 use lighting::{Animation, Bulb};
 use reels::Reel;
 use vpw_table::{
     backbox::Backbox,
-    backglass::{BACKGLASS_IMAGE, Signals},
+    backglass::{BACKGLASS_IMAGE, BackglassLayout, Signals},
     geometry::Scene,
 };
 
 pub struct Backglass {
+    pub layout: BackglassLayout,
+    leds: Vec<led::Display>,
+    illuminated: Option<RgbaImage>,
     base: RgbaImage,
     surface: RgbaImage,
     bulbs: Vec<Bulb>,
@@ -28,11 +32,14 @@ pub struct Backglass {
 }
 
 impl Backglass {
+    pub fn has_score(&self) -> bool {
+        !self.leds.is_empty() || !self.reels.is_empty()
+    }
+
     pub fn bind(scene: &mut Scene, xml: Option<&[u8]>, mechanical: bool) -> Option<Self> {
-        let index = scene
-            .images
-            .iter()
-            .position(|i| i.name == BACKGLASS_IMAGE)?;
+        if xml.is_none() && !mechanical {
+            return None;
+        }
         let external = xml.and_then(|bytes| {
             let result = Self::external(bytes);
             if result.is_none() {
@@ -40,15 +47,17 @@ impl Backglass {
             }
             result
         });
-        let image = &mut scene.images[index];
+        let index = scene.images.iter().position(|i| i.name == BACKGLASS_IMAGE);
         let glass = if let Some(glass) = external {
             log::info!(
-                "DirectB2S loaded: {} reels, {} bulbs",
+                "DirectB2S loaded: {} reels, {} bulbs, {} LED displays",
                 glass.reels.len(),
-                glass.bulbs.len()
+                glass.bulbs.len(),
+                glass.leds.len()
             );
             glass
         } else if mechanical {
+            let image = &mut scene.images[index?];
             let source = RgbaImage::from_raw(image.width, image.height, image.rgba.take()?)?;
             let height = (960. * source.height() as f32 / source.width().max(1) as f32)
                 .round()
@@ -60,12 +69,25 @@ impl Backglass {
         } else {
             return None;
         };
-        (image.width, image.height) = glass.base.dimensions();
-        image.rgba = Some(glass.base.as_raw().clone());
-        image.encoded = None;
-        image.redrawn = true;
-        image.has_alpha = false;
+        let image = vpw_table::geometry::Image {
+            name: BACKGLASS_IMAGE.into(),
+            width: glass.base.width(),
+            height: glass.base.height(),
+            rgba: Some(glass.base.as_raw().clone()),
+            encoded: None,
+            alpha_test: -1.,
+            redrawn: true,
+            has_alpha: false,
+        };
         let aspect = image.width as f32 / image.height as f32;
+        if let Some(index) = index {
+            scene.images[index] = image;
+        } else {
+            // VR tables can supply the entire 3D head. Leave its authored
+            // meshes intact and provide the companion to the floating HUD.
+            scene.images.push(image);
+            return Some(glass);
+        }
         let head = Backbox::for_scene(scene).with_aspect(aspect);
         if let Some(mesh) = scene.meshes.iter_mut().find(|m| m.image == BACKGLASS_IMAGE) {
             mesh.vertices = head.mesh().vertices;
@@ -89,24 +111,51 @@ impl Backglass {
         doc.background = RgbaImage::default();
         let mut room = 8_000_000u64;
         let mut reels = vec![];
+        let mut leds = vec![];
+        let mut layout = BackglassLayout::default();
+        let mut automatic = 1u16;
         for fields in &doc.scores {
-            let group = reels::group(&doc, fields, scale, base.dimensions(), &mut room);
-            reels.extend(group);
+            let window = led::window(fields, automatic);
+            automatic = automatic.saturating_add(fields.number("Digits"));
+            let Some(window) = window else { continue };
+            layout.windows.push(window);
+            if fields.get("Parent") == "DMD" {
+                continue;
+            }
+            if window.segments == 0 {
+                reels.extend(reels::group(
+                    &doc,
+                    fields,
+                    window.first,
+                    scale,
+                    base.dimensions(),
+                    &mut room,
+                ));
+            } else if let Some(display) =
+                led::Display::new(fields, window, scale, base.dimensions(), &mut room)
+            {
+                leds.push(display);
+            }
         }
         let mut bulbs: Vec<_> = doc
             .bulbs
             .into_iter()
             .filter_map(|(fields, picture)| Bulb::from_image(fields, picture, scale, &mut room))
             .collect();
-        // Full-sheet illumination is behind the individual indicators.
-        bulbs.sort_by_key(|b| std::cmp::Reverse(b.lit.width() * b.lit.height()));
+        bulbs.sort_by_key(|b| b.order);
+        layout.outputs.extend(bulbs.iter().filter_map(|b| b.output));
+        layout.outputs.sort_unstable();
+        layout.outputs.dedup();
         let animations = doc
             .animations
             .iter()
             .take(32)
             .filter_map(|(fields, steps)| Animation::compile(fields, steps, &bulbs))
             .collect();
-        Some(Self::new(base, bulbs, animations, reels))
+        let mut glass = Self::new(base, bulbs, animations, reels);
+        glass.layout = layout;
+        glass.leds = leds;
+        Some(glass)
     }
 
     fn new(
@@ -123,6 +172,9 @@ impl Backglass {
             pixel[3] = 255;
         }
         Self {
+            layout: Default::default(),
+            leds: vec![],
+            illuminated: None,
             surface: base.clone(),
             base,
             bulbs,
@@ -151,6 +203,12 @@ impl Backglass {
                 }
             }
             self.previous.clone_from(&self.lights);
+            if !self.leds.is_empty() {
+                self.illuminated
+                    .get_or_insert_with(|| self.base.clone())
+                    .as_mut()
+                    .copy_from_slice(self.surface.as_raw());
+            }
             self.dirty
                 .push([0, 0, self.surface.width(), self.surface.height()]);
         }
@@ -164,6 +222,15 @@ impl Backglass {
                     self.dirty.push([reel.x, reel.y, w, h]);
                 }
             }
+        }
+        for display in &mut self.leds {
+            display.paint(
+                state,
+                &mut self.surface,
+                self.illuminated.as_ref().unwrap_or(&self.base),
+                changed,
+                &mut self.dirty,
+            );
         }
         !self.dirty.is_empty()
     }

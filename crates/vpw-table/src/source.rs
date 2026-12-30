@@ -6,6 +6,30 @@ use std::io::{self, Cursor, Read, Seek};
 use std::path::Path;
 use vpw_package::{Package, is_package};
 
+/// Read companion art only for gameplay. Library scans and previews never
+/// need to decompress a second copy of the backglass.
+pub fn embedded_backglass(bytes: &[u8]) -> io::Result<Option<Vec<u8>>> {
+    if !is_package(bytes) {
+        return Ok(None);
+    }
+    let mut package = Package::open(Cursor::new(bytes))?;
+    let files = &package.manifest().files;
+    let mut candidates = files
+        .iter()
+        .enumerate()
+        .filter(|(_, file)| file.name.to_ascii_lowercase().ends_with(".directb2s"));
+    let Some((index, file)) = candidates.next() else {
+        return Ok(None);
+    };
+    if candidates.next().is_some() || file.original_size > 64 << 20 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "ambiguous or oversized DirectB2S companion",
+        ));
+    }
+    package.read_entry(index).map(Some)
+}
+
 /// A verified ZIP scoped to this table. It never enters the global ROM registry.
 pub struct EmbeddedRom {
     pub set: String,

@@ -68,6 +68,19 @@ fn score_aspect(m: &Model) -> f32 {
     }
 }
 
+// FullDMD can coexist with LED windows (for example TNA). Only suppress
+// the generic duplicate of the same segment display.
+fn score_on_glass(integrated_score: bool, full_dmd: bool) -> bool {
+    integrated_score && !full_dmd
+}
+
+#[test]
+fn full_dmd_remains_visible_below_led_windows() {
+    assert!(!score_on_glass(true, true));
+    assert!(score_on_glass(true, false));
+    assert!(!score_on_glass(false, false));
+}
+
 fn scene_interval(size: Vec2, m: &Model) -> [f32; 2] {
     if !separate_backglass(m) || side_space(size.x, m).is_some() {
         return [0., 1.];
@@ -116,8 +129,10 @@ pub(super) fn live(p: &mut Page, m: &Model) {
             bottom
         };
         let mut y = (panel_bottom - score_height) * 0.5;
+        let mut integrated = false;
         if let Some(aspect) = m.backglass_aspect.filter(|ratio| *ratio > 0.) {
-            let extra = if m.score_window.is_some() {
+            let use_glass = score_on_glass(m.integrated_score, m.stats["fullDmd"] == true);
+            let extra = if m.score_window.is_some() || use_glass {
                 0.
             } else {
                 score_height + 8.
@@ -131,6 +146,7 @@ pub(super) fn live(p: &mut Page, m: &Model) {
                     BACKGLASS_IMAGE,
                     Rect::new(cx - art_width * 0.5, y, art_width, height),
                 );
+                integrated = use_glass;
                 if let Some([left, top, width, fraction]) = m.score_window {
                     p.score = Some([
                         cx + (left - 0.5) * art_width,
@@ -142,7 +158,9 @@ pub(super) fn live(p: &mut Page, m: &Model) {
                 y += height + 8.;
             }
         }
-        p.score.get_or_insert([cx - w * 0.5, y, w, score_height]);
+        if !integrated {
+            p.score.get_or_insert([cx - w * 0.5, y, w, score_height]);
+        }
     } else if !separate && (m.stats["backbox"] != true || m.stats["fullDmd"] == true) {
         let w = (width * 0.29).min(324.);
         p.score = Some([if left { 12. } else { width - w - 12. }, 12., w, w / aspect]);

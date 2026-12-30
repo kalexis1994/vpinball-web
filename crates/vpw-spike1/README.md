@@ -97,17 +97,26 @@ importing the table. The file stems must match, ignoring case. The import
 also accepts a ZIP containing both files. Each sidecar belongs to one
 edition of a table and is removed with it. The original VPX is unchanged.
 
-The Rust player implements the auxiliary `B2S.Server` path for VPMALT.
+The Rust player also reads a single embedded `.directb2s` from a VPW package.
+A separately imported companion takes precedence. The primary `B2S.Server`
+forwards ROM calls to the shared controller. LoadEM can run it without
+firmware, while VPMALT uses an independent display server.
 It reads the backglass image, mechanical reel faces, position and spacing,
 numbered light overlays and timed startup groups. Score and credit drums
-follow PinMAME mechanism positions. The HUD and 3D cabinet share one
-texture. Without a sidecar, these three games use the VPX artwork and a
-generated score panel. External executables, DOF, B2S as the primary ROM
-controller and Dream7/LED layouts are outside this implementation.
+follow PinMAME mechanism positions. The HUD and generated 3D cabinet share
+one texture. Tables with a custom 3D head keep their authored meshes and
+use DirectB2S for the floating HUD. Without a sidecar, these three games use the VPX artwork and a
+generated score panel. Backglass LED windows accept ROM segments,
+`B2SSetLED`, `B2SSetLEDDisplay` and numeric scores. The Rust rasterizer
+approximates Dream7 glass, glow and stroke geometry for 7, 10 and 14
+segments. DMD-parent windows participate in digit addressing but are
+not painted on the backglass. External executables and DOF are unsupported.
 
 The Whoa Nellie browser test checks for five external reels when the
 backglass variable is supplied. To validate the actual artwork and lamp
-bindings separately, run `cargo test -p vpw-render --lib direct_b2s -- --include-ignored`.
+bindings separately, set `VPW_WHOA_NELLIE_BACKGLASS` to the companion file
+and `VPW_PINBOT_PACKAGE` to the PIN-BOT VPW with its embedded glass.
+Run `cargo test -p vpw-render --lib direct_b2s -- --include-ignored`.
 
 ### Boot diagnostics
 

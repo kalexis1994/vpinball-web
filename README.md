@@ -706,6 +706,31 @@ these shots. The `directed` field records the approach, handlers and newly
 closed switches for each attempt. All required observations must come from
 the same shot.
 
+### Browser controller and DirectB2S checks
+
+Set `VPW_CONTROLLER_CASES` to the absolute path of a local JSON file.
+Each entry describes one edition. Use `null` for the set on scripted tables.
+Omit `firmware` for an embedded ROM. The optional `leds` count requires
+an active B2S server and counts display windows, including zero for a
+mechanical companion.
+
+```json
+[
+  { "table": "/tables/Pin-Bot.vpw", "set": "pb_l5", "leds": 6 },
+  { "table": "/tables/Big Shot.vpx", "backglass": "/tables/Big Shot.directb2s", "set": null, "leds": 0 },
+  { "table": "/tables/Godzilla.vpx", "firmware": "/roms/godzilla.zip", "set": "godzilla" }
+]
+```
+
+After building WASM, set `VPW_BROWSER_CHANNEL=chrome` and run
+`npm --prefix web test -- controller-corpus.spec --workers=1`.
+The test imports each case in a fresh browser context, checks the requested
+board, sends coin, start, plunger and flipper input, and saves a screenshot
+and JSON telemetry in `target/controller-audit/`. It verifies script and
+board activity during the sample. Game completion needs table-specific
+assertions such as those in `scripted-tables.spec.ts` and
+`spike1-performance.spec.ts`.
+
 ### Workspace tests
 
 ```bash

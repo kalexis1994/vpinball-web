@@ -12,6 +12,7 @@ pub(super) struct Reel {
 
 pub(super) enum Source {
     Score {
+        digit: u16,
         display: u16,
         player: u16,
         places: u32,
@@ -26,6 +27,7 @@ impl Reel {
             Source::Ball => (state.value(32).max(0) as u32, None, 1),
             Source::Credits => (state.value(29).max(0) as u32, Some(4), 10),
             Source::Score {
+                digit,
                 display,
                 player,
                 places,
@@ -39,7 +41,11 @@ impl Reel {
                 let motor = (display == 1 || player == 1)
                     .then(|| 3usize.checked_sub(places as usize))
                     .flatten();
-                (value / 10_u32.pow(places) % 10, motor, 20)
+                let number = match state.digits.get(&digit) {
+                    Some(vpw_table::backglass::Digit::Number(n)) => (*n).max(0) as u32,
+                    _ => value / 10_u32.pow(places) % 10,
+                };
+                (number, motor, 20)
             }
         };
         let position = match (state.reel_steps, motor) {
@@ -72,6 +78,7 @@ impl Reel {
 pub(super) fn group(
     doc: &Document,
     fields: &Fields,
+    first: u16,
     scale: f32,
     target: (u32, u32),
     room: &mut u64,
@@ -130,6 +137,7 @@ pub(super) fn group(
             Source::Credits
         } else {
             Source::Score {
+                digit: first + i,
                 display: fields.number("ID"),
                 player: fields.number("B2SPlayerNo"),
                 places: u32::from(count - 1 - i),

@@ -1,4 +1,4 @@
-//! Read the subset used by mechanical DirectB2S files. Pictures have
+//! Read DirectB2S score windows and illumination. Pictures have
 //! independent encoded and decoded limits before any GPU allocation.
 use base64::{Engine, engine::general_purpose::STANDARD};
 use image::{ImageFormat, ImageReader, RgbaImage};
@@ -119,9 +119,8 @@ pub(super) fn parse(bytes: &[u8]) -> Option<Document> {
                     }
                     (b"Scores", b"Score") if doc.scores.len() < 32 => {
                         let fields = Fields::read(tag)?;
-                        if fields.get("Parent") != "DMD" && fields.get("ReelType").ends_with('0') {
-                            doc.scores.push(fields);
-                        }
+                        // DMD and backglass windows share one digit counter.
+                        doc.scores.push(fields);
                     }
                     (b"Images", b"Image")
                         if path.iter().any(|p| p == b"Reels") && doc.images.len() < 256 =>

@@ -2370,6 +2370,10 @@ pub fn load_table(bytes: Vec<u8>, direct_b2s: Option<Vec<u8>>) -> Result<SceneSt
     trace_load_memory("input");
     let mut parsed = vpw_table::ParsedTable::from_bytes(&bytes)
         .map_err(|e| JsValue::from_str(&format!("could not read the table: {e}")))?;
+    let direct_b2s = direct_b2s.or_else(|| vpw_table::embedded_backglass(&bytes).unwrap_or_else(|error| {
+        log::warn!("Skipping invalid packaged backglass: {error}");
+        None
+    }));
     drop(bytes);
     let t1 = clock_ms();
     trace_load_memory("parsed");
@@ -2394,9 +2398,12 @@ pub fn load_table(bytes: Vec<u8>, direct_b2s: Option<Vec<u8>>) -> Result<SceneSt
         // The libraries a table's script pulls in — `core.vbs` and the rest —
         // come from the page, which fetched them and handed them over through
         // `addScriptLibrary` before this ran.
-        let resources = Resources::new(Rc::new(PageLibraries))
+        let mut resources = Resources::new(Rc::new(PageLibraries))
             .with_roms(Rc::new(roms))
             .with_clock(Rc::new(PageClock));
+        let glass = vpw_render::direct_b2s::Backglass::bind(&mut scene, direct_b2s.as_deref(), false);
+        drop(direct_b2s);
+        resources.backglass = glass.as_ref().map(|g| g.layout.clone());
         let mut table = Game::load(&vpx, &mut scene, resources)
             .map_err(|e| JsValue::from_str(&format!("the table's script failed: {e}")))?;
         let scripted_trough = vpw_table::rom::script_serves_balls(&vpx.gamedata.code.string);
@@ -2426,8 +2433,8 @@ pub fn load_table(bytes: Vec<u8>, direct_b2s: Option<Vec<u8>>) -> Result<SceneSt
         trace_load_memory("script");
         player.scripted_score = scripted_score::ScriptedScore::bind(&table, &mut scene);
         let mechanical = table.backglass_signals().is_some_and(|s| s.reel_steps.is_some());
-        player.backglass = vpw_render::direct_b2s::Backglass::bind(&mut scene, direct_b2s.as_deref(), mechanical);
-        drop(direct_b2s);
+        player.backglass = glass.or_else(|| vpw_render::direct_b2s::Backglass::bind(&mut scene, None, mechanical));
+        player.interface.state.model.integrated_score = player.backglass.as_ref().is_some_and(|g| g.has_score());
         player.interface.state.model.score_window = player.scripted_score.as_ref()
             .and_then(|_| scripted_score::generated_window(&scene));
         player.interface.state.model.backglass_aspect = player.renderer.load_game(scene, table.parts());

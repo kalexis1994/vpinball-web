@@ -615,6 +615,19 @@ impl TableRenderer {
         animated: &[vpw_table::animation::AnimatedPart],
     ) -> Option<f32> {
         let cache = self.upload_table(&scene, animated);
+        // A VR cabinet may own the head and have no mesh referencing the HUD glass.
+        let key = vpw_table::backglass::BACKGLASS_IMAGE;
+        if let Some(gpu_scene) = self.scene.as_mut()
+            && !gpu_scene.redrawn.contains_key(key)
+            && let Some(image) = scene
+                .images
+                .iter()
+                .find(|image| image.redrawn && image.name == key)
+            && let Some((texture, _)) =
+                crate::scene::create_image_texture(&self.gpu.device, &self.gpu.queue, image, false)
+        {
+            gpu_scene.redrawn.insert(key.into(), texture);
+        }
         let backglass = self
             .scene
             .as_ref()

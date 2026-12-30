@@ -29,7 +29,7 @@ pub mod rom;
 pub mod rubber;
 pub mod sound;
 mod source;
-pub use source::EmbeddedRom;
+pub use source::{EmbeddedRom, embedded_backglass};
 pub mod surface;
 pub mod triangulate;
 pub mod trigger;

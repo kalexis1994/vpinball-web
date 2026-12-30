@@ -97,6 +97,7 @@ pub(super) fn generate(glass: &mut RgbaImage) -> (Vec<Reel>, Vec<Bulb>) {
             y: y + 55,
             faces: faces.clone(),
             source: Source::Score {
+                digit: i as u16 + 1,
                 display: 1,
                 player: 1,
                 places: 3 - i,
@@ -121,6 +122,9 @@ pub(super) fn generate(glass: &mut RgbaImage) -> (Vec<Reel>, Vec<Bulb>) {
         let mut lit = RgbaImage::new(172, 40);
         label(&mut lit, &atlas, text, [86, 20], 22., [255, 93, 56, 255]);
         bulbs.push(Bulb {
+            output: None,
+            inverted: false,
+            order: 0,
             x: x + 106,
             y: y + top,
             id,
