@@ -22,6 +22,26 @@ test('the launcher credits the original Visual Pinball project without leaving t
 test.describe('touch input', () => {
   test.use({ hasTouch: true, viewport: { width: 412, height: 915 } });
 
+  test('landscape controls and the mixer fit without tiny touch targets', async ({ page }) => {
+    await page.setViewportSize({ width: 740, height: 360 });
+    await page.goto('/');
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    await button('Settings').tap();
+    await expect(page.getByText('Page 1 of 2', { exact: true })).toBeVisible();
+    await button('Next page').tap();
+    await expect(button('Restore defaults')).toBeVisible();
+    await button('Previous page').tap();
+    const flipper = page.getByRole('button', { name: /^Right flipper/ });
+    await expect(flipper).toBeVisible();
+    expect((await flipper.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await flipper.tap();
+    await expect(flipper).toHaveText(/PRESS INPUT/);
+    await page.keyboard.press('Escape');
+    await button('Sound').tap();
+    await expect(page.getByRole('slider')).toHaveCount(3);
+    await expect(button('Next page')).toHaveCount(0);
+  });
+
   test('About opens each original project separately and returns to Sound', async ({ page, context }) => {
     await context.route('https://github.com/vpinball/*', route => route.fulfill({ body: 'Project' }));
     await page.goto('/');

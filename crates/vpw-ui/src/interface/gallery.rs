@@ -113,7 +113,7 @@ pub(super) fn draw(page: &mut Page, model: &Model, index: usize, ready_only: boo
         };
         page.stagger(|p| card.draw(p, b, slot == 0, matches.len() == 1));
     }
-    page.pager(Rect::new(x, page.frame.size.y - 48., width, 36.));
+    page.pager(Rect::new(area.origin.x, size.y - 52., width, 44.));
 }
 
 struct Card<'a> {

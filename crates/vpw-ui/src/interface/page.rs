@@ -1,5 +1,5 @@
 use crate::{
-    Frame, Rect,
+    Frame, GlyphAtlas, Rect,
     theme::*,
     widgets::{self, State},
 };
@@ -87,10 +87,10 @@ impl Page {
         self.nodes.last_mut().unwrap()
     }
     pub fn button(&mut self, id: &str, label: &str, b: Rect, accent: bool) {
-        self.button_face(id, label, b, accent);
+        self.button_face(id, label, b, accent, 14.);
         self.node(id, label, "button", b);
     }
-    pub(super) fn button_face(&mut self, id: &str, label: &str, b: Rect, accent: bool) {
+    pub(super) fn button_face(&mut self, id: &str, label: &str, b: Rect, accent: bool, em: f32) {
         let focused = self.focus == id;
         let state = if focused || (accent && self.focus.is_empty()) {
             State::Focused
@@ -98,7 +98,12 @@ impl Page {
             State::Idle
         };
         widgets::button(&mut self.frame, b, state);
-        self.frame.label(label, b.expand(-7.), 14., state.ink());
+        self.frame.label(label, b.expand(-7.), em, state.ink());
+    }
+    fn arrow(&mut self, id: &str, label: &str, bounds: Rect) {
+        let symbol = if id == "next" { ">" } else { "<" };
+        self.button_face(id, symbol, bounds, false, 22.);
+        self.node(id, label, "button", bounds);
     }
     pub fn text(&mut self, label: &str, b: Rect, ink: Ink) {
         self.frame.line(label, b, 13., ink);
@@ -127,16 +132,27 @@ impl Page {
         let mid = b.origin.x + b.size.x * 0.5;
         let y = b.origin.y;
         if self.index > 0 {
-            self.button("prev", "<", Rect::new(mid - 94., y, 44., 36.), false);
+            self.arrow(
+                "prev",
+                "Previous page",
+                Rect::new(mid - 94., y, 44., b.size.y),
+            );
         }
+        let counter = Rect::new(mid - 44., y, 88., b.size.y);
         self.frame.label(
             &format!("{} / {}", self.index + 1, self.pages),
-            Rect::new(mid - 44., y, 88., 36.),
-            13.,
-            MUTED,
+            counter,
+            14.,
+            PAPER,
+        );
+        self.node(
+            "",
+            &format!("Page {} of {}", self.index + 1, self.pages),
+            "text",
+            counter,
         );
         if self.index + 1 < self.pages {
-            self.button("next", ">", Rect::new(mid + 50., y, 44., 36.), false);
+            self.arrow("next", "Next page", Rect::new(mid + 50., y, 44., b.size.y));
         }
     }
     pub fn search(&mut self, query: &str, b: Rect) {
@@ -173,9 +189,8 @@ impl Page {
     }
     pub(super) fn header_action(&mut self, id: &str, label: &str, back: &str) {
         let b = self.column();
-        self.header_bar(b, 95.);
-        self.button("back", "<", Rect::new(b.origin.x, 16., 44., 42.), false);
-        self.nodes.last_mut().unwrap().label = back.into();
+        self.header_bar(b, 100.);
+        self.arrow("back", back, Rect::new(b.origin.x, 16., 44., 42.));
         self.button(
             id,
             label,
@@ -184,11 +199,14 @@ impl Page {
         );
     }
     pub(super) fn header_in(&mut self, b: Rect) {
-        self.header_bar(b, 56.);
-        self.button("back", "<", Rect::new(b.origin.x, 16., 44., 42.), false);
-        self.nodes.last_mut().unwrap().label = "Back to the menu".into();
+        self.header_bar(b, 12.);
+        self.arrow(
+            "back",
+            "Back to the menu",
+            Rect::new(b.origin.x, 16., 44., 42.),
+        );
     }
-    fn header_bar(&mut self, b: Rect, margin: f32) {
+    fn header_bar(&mut self, b: Rect, right_inset: f32) {
         let size = self.frame.size;
         self.frame.fill(
             Rect {
@@ -199,18 +217,22 @@ impl Page {
             NIGHT,
         );
         widgets::cabinet_trim(&mut self.frame, Rect::new(0., 0., size.x, 84.), 0.);
+        // Keep the title centered until it would touch a control. Then use
+        // the space between the back arrow and the optional right action.
+        let title = self.name.to_uppercase();
+        let left = b.origin.x + 56.;
+        let right = b.origin.x + b.size.x - right_inset;
+        let units = GlyphAtlas::width_in_em(&title);
+        let width = (32. * units).min(right - left);
+        let x = (size.x * 0.5 - width * 0.5).min(right - width).max(left);
+        let heading = Rect::new(x, 18., width, 36.);
         widgets::title(
             &mut self.frame,
-            &self.name.to_uppercase(),
-            Vec2::new(size.x / 2., 36.),
-            32.,
-            b.size.x - margin * 2.,
+            &title,
+            heading.origin + heading.size * 0.5,
+            width / units,
+            width + 1.,
         );
-        self.node(
-            "",
-            self.name,
-            "heading",
-            Rect::new(size.x / 2. - 65., 20., 130., 36.),
-        );
+        self.node("", self.name, "heading", heading);
     }
 }

@@ -50,7 +50,7 @@ pub(super) fn draw(page: &mut Page) {
     {
         let x = left + index as f32 * (link_width + 12.);
         let bounds = Rect::new(x, link_top, link_width, link_height);
-        page.button_face(project.id, project.name, bounds, false);
+        page.button_face(project.id, project.name, bounds, false, 14.);
         project.link(page, bounds);
     }
 }

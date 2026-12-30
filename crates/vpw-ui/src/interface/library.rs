@@ -328,7 +328,7 @@ pub(super) fn draw(p: &mut Page, m: &Model, index: usize) {
                 &format!("export:{table}"),
                 "Export as Bundle",
                 Rect::new(bx, button_y, x + w - 108. - bx, 42.),
-                true,
+                false,
             );
             p.nodes.last_mut().unwrap().label = format!("Export as Bundle · {}", row.title);
         }
@@ -347,5 +347,5 @@ pub(super) fn draw(p: &mut Page, m: &Model, index: usize) {
             };
         }
     }
-    p.pager(Rect::new(x, bottom + 4., w, 36.));
+    p.pager(Rect::new(x, bottom + 4., w, 44.));
 }

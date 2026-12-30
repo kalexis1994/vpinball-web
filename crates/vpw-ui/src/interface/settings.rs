@@ -1,6 +1,6 @@
 //! Settings and binding rules shared by desktop, touch and controller navigation.
 use super::{model::Model, page::Page};
-use crate::{Rect, theme::*, widgets};
+use crate::{GlyphAtlas, Rect, theme::*, widgets};
 use serde_json::{Value, json};
 use vpw_math::Vec2;
 
@@ -76,30 +76,60 @@ pub fn change(settings: &mut Value, id: &str, value: Option<f64>) {
     }
 }
 
+/// Share one type size across the row. Longer labels can borrow space from
+/// shorter ones before the controls need to wrap onto a second row.
+fn navigation(p: &mut Page, column: Rect, tab: &str) -> f32 {
+    const GAP: f32 = 6.;
+    let [keys, gamepad, view, sound] = TABS;
+    let items = [keys, gamepad, view, sound, ("graphics", "Graphics")];
+    let per_row = if column.size.x < 328. && p.frame.size.y >= 360. {
+        3
+    } else {
+        items.len()
+    };
+    let mut y = 94.;
+    for row in items.chunks(per_row) {
+        let count = row.len() as f32;
+        let available = column.size.x - (count - 1.) * GAP;
+        let units: f32 = row
+            .iter()
+            .map(|(_, label)| GlyphAtlas::width_in_em(label))
+            .sum();
+        let em = ((available - count * 15.) / units).min(14.);
+        let padding = (available - units * em) / count;
+        let mut x = column.origin.x;
+        for &(id, label) in row {
+            let width = if available / count >= 90. {
+                available / count
+            } else {
+                GlyphAtlas::width_in_em(label) * em + padding
+            };
+            let rect = Rect::new(x, y, width, 44.);
+            let action = if id == "graphics" {
+                id.to_owned()
+            } else {
+                format!("tab:{id}")
+            };
+            p.button_face(&action, label, rect, id == tab, em);
+            p.node(&action, label, "button", rect).checked =
+                (id != "graphics").then_some(id == tab);
+            if id == tab {
+                p.frame
+                    .fill(Rect::new(x + 7., y + 46., width - 14., 2.), 0., ICE);
+            }
+            x += width + GAP;
+        }
+        y += 54.;
+    }
+    y
+}
+
 pub fn draw(p: &mut Page, m: &Model, tab: &str, capture: Option<&str>, page: usize) {
     p.header_action("content", "Content", "Back to the menu");
     let b = p.column();
     let x = b.origin.x;
     let w = b.size.x;
-    let width = (w - 20.) / 5.;
-    for (i, (id, label)) in TABS.iter().enumerate() {
-        let rect = Rect::new(x + (width + 5.) * i as f32, 94., width, 40.);
-        p.button(&format!("tab:{id}"), label, rect, *id == tab);
-        p.nodes.last_mut().unwrap().checked = Some(*id == tab);
-        if *id == tab {
-            p.frame.fill(
-                Rect::new(rect.origin.x + 7., 136., width - 14., 2.),
-                0.,
-                ICE,
-            );
-        }
-    }
-    p.button(
-        "graphics",
-        "Graphics",
-        Rect::new(x + 4. * (width + 5.), 94., width, 40.),
-        false,
-    );
+    let start = navigation(p, b, tab);
     p.start_body();
     let bottom = b.size.y - 28.;
     let count = match tab {
@@ -107,10 +137,23 @@ pub fn draw(p: &mut Page, m: &Model, tab: &str, capture: Option<&str>, page: usi
         "sound" => SOUND.len(),
         _ => CONTROLS.len() + 1,
     };
-    let step = if tab == "sound" { 86. } else { 54. };
-    let range = p.page_range(page, count, ((bottom - 148.) / step) as usize);
+    // Fit another row when possible without shrinking controls below 44 px
+    // or crowding the volume meter. Keep the normal spacing on tall screens.
+    let (minimum_step, normal_step) = if tab == "sound" {
+        (76., 86.)
+    } else {
+        (50., 54.)
+    };
+    let available = bottom - start;
+    let rows = ((available / minimum_step) as usize).clamp(1, count);
+    let step = (available / rows as f32).clamp(minimum_step, normal_step);
+    let columns = if w >= 620. && count > rows { 2 } else { 1 };
+    let row_width = (w + 8.) / columns as f32 - 8.;
+    let range = p.page_range(page, count, rows * columns);
     for (line, index) in range.enumerate() {
-        let y = 148. + line as f32 * step;
+        let y = start + (line / columns) as f32 * step;
+        let x = x + (line % columns) as f32 * (row_width + 8.);
+        let w = row_width;
         let row = Rect::new(x, y, w, step - 6.);
         if tab == "sound" {
             volume_control(p, m, index, row);
@@ -142,11 +185,12 @@ pub fn draw(p: &mut Page, m: &Model, tab: &str, capture: Option<&str>, page: usi
         let focused = p.focus == key;
         widgets::plate(&mut p.frame, row, 7., if focused { KEY } else { PANEL });
         if focused {
-            p.frame.fill(Rect::new(x + 3., y + 6., 3., 36.), 0., CHERRY);
+            p.frame
+                .fill(Rect::new(x + 3., y + 6., 3., row.size.y - 12.), 0., CHERRY);
         }
         p.frame.line(
             label,
-            Rect::new(x + 14., y, w * 0.55 - 14., 48.),
+            Rect::new(x + 14., y, w * 0.55 - 14., row.size.y),
             15.,
             PAPER,
         );
@@ -154,11 +198,16 @@ pub fn draw(p: &mut Page, m: &Model, tab: &str, capture: Option<&str>, page: usi
             .strip_prefix("set:")
             .and_then(|k| m.settings[k].as_bool());
         if let Some(on) = checked {
-            widgets::switch(&mut p.frame, Vec2::new(x + w - 44., y + 24.), 1., on);
+            widgets::switch(
+                &mut p.frame,
+                Vec2::new(x + w - 44., y + row.size.y * 0.5),
+                1.,
+                on,
+            );
         } else {
             p.frame.label(
                 &value,
-                Rect::new(x + w * 0.56, y, w * 0.43 - 8., 48.),
+                Rect::new(x + w * 0.56, y, w * 0.43 - 8., row.size.y),
                 14.,
                 ICE,
             );
@@ -170,7 +219,7 @@ pub fn draw(p: &mut Page, m: &Model, tab: &str, capture: Option<&str>, page: usi
     p.button("about", "About", Rect::new(x, bottom, 88., 42.), false);
     // On narrow screens reserve the left edge for About instead of centering the pager.
     let inset = if w < 380. { 96. } else { 0. };
-    p.pager(Rect::new(x + inset, bottom + 3., w - inset, 38.));
+    p.pager(Rect::new(x + inset, bottom, w - inset, 42.));
 }
 
 pub(super) fn paused_audio(p: &mut Page, m: &Model) {

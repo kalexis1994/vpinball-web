@@ -128,5 +128,5 @@ pub(super) fn draw(p: &mut Page, m: &Model, page: usize, paused: bool) {
         }
         p.node(&key, &description, "button", rect).checked = checked;
     }
-    p.pager(Rect::new(x, bottom, w, 38.));
+    p.pager(Rect::new(x, bottom, w, 44.));
 }
