@@ -1,5 +1,6 @@
 //! Portable screen state, navigation, focus and semantic controls. Platform
 //! effects are returned to the caller so rendering never performs file I/O.
+mod branding;
 mod cabinet;
 mod export;
 pub use cabinet::CabinetAction;
@@ -84,7 +85,7 @@ impl Interface {
     pub fn page(&self) -> Page {
         use Screen::*;
         let name = match self.screen {
-            Home => "Pinball",
+            Home => branding::NAME,
             Content => "Content",
             Review => "Review import",
             Export => "Export as Bundle",

@@ -1,5 +1,24 @@
 import { expect, test } from '@playwright/test';
 
+test('the launcher credits the original Visual Pinball project without leaving the library', async ({ page, context }) => {
+  const upstream = 'https://github.com/vpinball/vpinball';
+  await context.route(upstream, route => route.fulfill({ body: 'Upstream project' }));
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'VPINBALL', exact: true })).toBeVisible();
+  await expect(page.getByText('Powered by', { exact: true })).toBeVisible();
+  const link = page.getByRole('link', { name: 'Visual Pinball', exact: true });
+  await expect(link).toHaveAttribute('href', upstream);
+  await page.keyboard.press('Shift+Tab');
+  await expect(link).toBeFocused();
+  const popup = page.waitForEvent('popup');
+  await page.keyboard.press('Enter');
+  const project = await popup;
+  await expect(project).toHaveURL(upstream);
+  expect(await project.evaluate(() => window.opener)).toBeNull();
+  await project.close();
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+});
+
 test.describe('touch input', () => {
   test.use({ hasTouch: true, viewport: { width: 412, height: 915 } });
 

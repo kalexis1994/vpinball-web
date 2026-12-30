@@ -32,6 +32,47 @@ fn center(ui: &Runtime, id: &str) -> Vec2 {
 }
 
 #[test]
+fn launcher_credits_fit_both_home_layouts_with_an_update_pending() {
+    for (width, height) in [(320, 640), (390, 844), (844, 390), (1280, 720)] {
+        let mut ui = start();
+        send(&mut ui, "resize", json!({"width":width, "height":height}));
+        send(&mut ui, "update", Value::Null);
+        for populated in [false, true] {
+            if populated {
+                send(
+                    &mut ui,
+                    "catalog",
+                    json!({"tables":[{"id":"one","fileName":"One.vpx"}]}),
+                );
+            }
+            let page = ui.page.as_ref().unwrap();
+            assert_eq!(page.name, "VPINBALL");
+            let link = page.nodes.iter().find(|node| node.role == "link").unwrap();
+            assert_eq!(link.label, "Visual Pinball");
+            assert_eq!(
+                link.value.as_deref(),
+                Some("https://github.com/vpinball/vpinball")
+            );
+            let [x, y, w, h] = link.rect;
+            assert!(x >= 0. && x + w <= width as f32 && y + h <= height as f32);
+            for control in page
+                .nodes
+                .iter()
+                .filter(|n| n.interactive() && n.role != "link")
+            {
+                let [left, top, cw, ch] = control.rect;
+                assert!(
+                    left >= x + w || top >= y + h || left + cw <= x || top + ch <= y,
+                    "{}",
+                    control.id
+                );
+            }
+            center(&ui, "upstream");
+        }
+    }
+}
+
+#[test]
 fn bundle_review_requires_valid_files_and_returns_to_the_selected_row() {
     for (width, height) in [(320, 640), (390, 844), (844, 390), (1280, 720)] {
         let mut ui = start();

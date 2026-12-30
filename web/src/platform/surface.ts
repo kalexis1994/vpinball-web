@@ -60,6 +60,16 @@ export class Surface {
   }
 
   private create(n: NodeInfo) {
+    if (n.role === 'link') {
+      const link = document.createElement('a');
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.dataset.action = n.id;
+      link.onpointermove = event => {
+        if (event.pointerType === 'mouse' && n.id !== this.focus) void this.dispatch('focus', n.id);
+      };
+      return link;
+    }
     if (n.role === 'image') {
       const peer = document.createElement('span');
       peer.setAttribute('role', 'img');
@@ -126,6 +136,9 @@ export class Surface {
         if (el.value !== value && el !== document.activeElement) el.value = value;
         el.onfocus = () => { if (this.focus !== n.id) void this.dispatch('focus', n.id); };
         el.setAttribute('aria-label', n.label);
+      } else if (el instanceof HTMLAnchorElement) {
+        el.href = n.value!;
+        el.textContent = n.label;
       } else {
         const text = n.value ?? n.label;
         if (el.textContent !== text) el.textContent = text;

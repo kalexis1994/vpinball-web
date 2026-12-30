@@ -14,4 +14,4 @@ body { color-scheme: dark; }
 #root { -webkit-tap-highlight-color: transparent; }
 .semantics { position: absolute; inset: 0; pointer-events: none; }
 .semantics > * { opacity: 0; margin: 0; padding: 0; overflow: hidden; border: 0; }
-.semantics :is(input,button) { pointer-events: auto; cursor: pointer; touch-action: none; }
+.semantics :is(input,button,a) { pointer-events: auto; cursor: pointer; touch-action: none; }

@@ -1,5 +1,5 @@
 //! Only build artwork and request thumbnails for the visible shelf.
-use super::{Model, Page, model::Table};
+use super::{Model, Page, branding, model::Table};
 use crate::{
     Finish, Rect,
     theme::*,
@@ -19,30 +19,33 @@ pub(super) fn draw(page: &mut Page, model: &Model, index: usize, ready_only: boo
     page.frame
         .fill(Rect::new(0., 0., size.x, size.y), 0., NIGHT);
     widgets::cabinet_trim(&mut page.frame, Rect::new(0., 0., size.x, 74.), 0.);
-    let logo = (width - if model.update { 203. } else { 113. }).min(202.);
-    widgets::plate(&mut page.frame, Rect::new(x, 9., logo, 51.), 9., NIGHT);
-    widgets::title(
-        &mut page.frame,
-        "PINBALL",
-        Vec2::new(x + logo * 0.5, 33.),
-        34.,
-        logo,
-    );
-    page.node("", "Pinball", "heading", Rect::new(x, 12., logo, 42.));
+    let stacked = model.update && width < 392.;
+    let reserved = if model.update && !stacked { 203. } else { 106. };
+    let logo = (width - reserved).min(228.);
+    widgets::plate(&mut page.frame, Rect::new(x, 3., logo, 68.), 9., NIGHT);
     if model.update {
         page.button(
             "update",
             "Install update",
-            Rect::new(x + width - 194., 15., 94., 40.),
+            if stacked {
+                Rect::new(x + width - 94., 3., 94., 32.)
+            } else {
+                Rect::new(x + width - 194., 15., 94., 40.)
+            },
             true,
         );
     }
     page.button(
         "settings",
         "Settings",
-        Rect::new(x + width - 94., 15., 94., 40.),
+        if stacked {
+            Rect::new(x + width - 94., 39., 94., 32.)
+        } else {
+            Rect::new(x + width - 94., 15., 94., 40.)
+        },
         false,
     );
+    branding::draw(page, Vec2::new(x + logo * 0.5, 23.), logo - 16., 34., 11.);
     let query = model.search.trim().to_lowercase();
     let catalog = &model.catalog;
     let matches: Vec<_> = catalog

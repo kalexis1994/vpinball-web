@@ -27,7 +27,7 @@ impl Node {
         !self.disabled
             && matches!(
                 self.role,
-                "button" | "file" | "range" | "search" | "hold" | "plunger"
+                "button" | "file" | "link" | "range" | "search" | "hold" | "plunger"
             )
     }
 }

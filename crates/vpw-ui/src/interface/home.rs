@@ -1,4 +1,4 @@
-use super::{model::Model, page::Page};
+use super::{branding, model::Model, page::Page};
 use crate::{Rect, theme::*, widgets};
 use vpw_math::Vec2;
 
@@ -36,28 +36,7 @@ pub(super) fn empty(p: &mut Page, m: &Model) {
         10. * scale,
     );
     widgets::ribbon(&mut p.frame, mark);
-    widgets::title(
-        &mut p.frame,
-        "PINBALL",
-        Vec2::new(center, logo_y),
-        em,
-        logo_width,
-    );
-    let sub = Rect::new(
-        center - 95. * scale,
-        logo_y + em * 0.53,
-        190. * scale,
-        27. * scale,
-    );
-    p.frame.fill(sub, 0., CHERRY).slant = 0.28;
-    p.frame
-        .label("V I S U A L   /   A R C A D E", sub, 11. * scale, NIGHT);
-    p.node(
-        "",
-        "Pinball",
-        "heading",
-        Rect::new(center - logo_width / 2., logo_y - em / 2., logo_width, em),
-    );
+    let logo_center = Vec2::new(center, logo_y);
     let w = if wide {
         (size.x * 0.38).min(510. * scale)
     } else {
@@ -107,4 +86,5 @@ pub(super) fn empty(p: &mut Page, m: &Model) {
             false,
         );
     }
+    branding::draw(p, logo_center, logo_width, em, (14. * scale).max(11.));
 }

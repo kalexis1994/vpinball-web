@@ -8,7 +8,9 @@ export function connectEvents(host: PlayerHost, root: HTMLElement, page: () => P
   const active = new Set<number>();
   const forward = (kind: string, event: MouseEvent, pointer = 0) =>
     void host.call('interfacePointer', [kind, pointer, event.clientX, event.clientY]);
-  root.addEventListener('contextmenu', event => event.preventDefault());
+  root.addEventListener('contextmenu', event => {
+    if (!(event.target instanceof HTMLAnchorElement)) event.preventDefault();
+  });
   root.addEventListener('pointerdown', event => {
     audio();
     const el = event.target as HTMLElement;
@@ -30,9 +32,10 @@ export function connectEvents(host: PlayerHost, root: HTMLElement, page: () => P
   for (const kind of ['pointercancel', 'pointerup', 'lostpointercapture'] as const)
     root.addEventListener(kind, release);
   const activate = (p: Page) => {
-    // File selection requires a synchronous browser user gesture.
-    const file = root.querySelector<HTMLButtonElement>('button[data-control=file]');
-    if (file && file.dataset.action === p.focus) file.click();
+    // File selection and external links need the original user gesture.
+    const controls = root.querySelectorAll<HTMLElement>('button[data-control=file], a[data-action]');
+    const target = Array.from(controls).find(el => el.dataset.action === p.focus);
+    if (target) target.click();
     else void send('submit');
   };
   // Claim UI shortcuts before the table's window listener forwards raw keys.
