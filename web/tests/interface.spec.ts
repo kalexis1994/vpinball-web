@@ -5,7 +5,7 @@ test('the launcher credits the original Visual Pinball project without leaving t
   await context.route(upstream, route => route.fulfill({ body: 'Upstream project' }));
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'VPINBALL', exact: true })).toBeVisible();
-  await expect(page.getByText('Powered by', { exact: true })).toBeVisible();
+  await expect(page.getByText('Based on', { exact: true })).toBeVisible();
   const link = page.getByRole('link', { name: 'Visual Pinball', exact: true });
   await expect(link).toHaveAttribute('href', upstream);
   await page.keyboard.press('Shift+Tab');
@@ -21,6 +21,26 @@ test('the launcher credits the original Visual Pinball project without leaving t
 
 test.describe('touch input', () => {
   test.use({ hasTouch: true, viewport: { width: 412, height: 915 } });
+
+  test('About opens each original project separately and returns to Sound', async ({ page, context }) => {
+    await context.route('https://github.com/vpinball/*', route => route.fulfill({ body: 'Project' }));
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Settings' }).tap();
+    await page.getByRole('button', { name: 'Sound' }).tap();
+    await page.getByRole('button', { name: 'About' }).tap();
+    await expect(page.getByText(/An unofficial, open-source Rust port/)).toBeVisible();
+    for (const [name, repository] of [['Visual Pinball', 'vpinball'], ['PinMAME', 'pinmame']]) {
+      const link = page.getByRole('link', { name, exact: true });
+      const popup = page.waitForEvent('popup');
+      await link.tap();
+      const project = await popup;
+      await expect(project).toHaveURL('https://github.com/vpinball/' + repository);
+      expect(await project.evaluate(() => window.opener)).toBeNull();
+      await project.close();
+    }
+    await page.getByRole('button', { name: 'Back to settings' }).tap();
+    await expect(page.getByRole('slider', { name: 'Master volume' })).toBeVisible();
+  });
 
   test('only the engine paints touch feedback', async ({ page }) => {
     await page.goto('/');

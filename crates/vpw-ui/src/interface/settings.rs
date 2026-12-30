@@ -167,7 +167,10 @@ pub fn draw(p: &mut Page, m: &Model, tab: &str, capture: Option<&str>, page: usi
             .checked = checked;
     }
     p.capture = capture.is_some();
-    p.pager(Rect::new(x, bottom, w, 38.));
+    p.button("about", "About", Rect::new(x, bottom, 88., 42.), false);
+    // On narrow screens reserve the left edge for About instead of centering the pager.
+    let inset = if w < 380. { 96. } else { 0. };
+    p.pager(Rect::new(x + inset, bottom + 3., w - inset, 38.));
 }
 
 pub(super) fn paused_audio(p: &mut Page, m: &Model) {

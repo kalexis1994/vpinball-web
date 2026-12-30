@@ -1,5 +1,6 @@
 //! Portable screen state, navigation, focus and semantic controls. Platform
 //! effects are returned to the caller so rendering never performs file I/O.
+mod about;
 mod branding;
 mod cabinet;
 mod cabinet_art;
@@ -32,6 +33,7 @@ pub enum Screen {
     Review,
     Export,
     Settings,
+    About,
     PauseAudio,
     Graphics {
         paused: bool,
@@ -91,6 +93,7 @@ impl Interface {
             Review => "Review import",
             Export => "Export as Bundle",
             Settings => "Settings",
+            About => "About",
             PauseAudio => "Audio",
             Graphics { .. } => "Graphics",
             Game => "Game",
@@ -109,6 +112,7 @@ impl Interface {
             Settings => {
                 settings::draw(&mut page, m, &self.tab, self.capture.as_deref(), self.index)
             }
+            About => about::draw(&mut page),
             Graphics { paused } => graphics::draw(&mut page, m, self.index, paused),
             PauseAudio => settings::paused_audio(&mut page, m),
             Pause => hud::pause(&mut page, m),
@@ -155,6 +159,7 @@ impl Interface {
             "home" => self.show(Home),
             "content" => self.show(Content),
             "settings" => self.show(Settings),
+            "about" if self.screen == Settings => self.show(About),
             "audio" if self.screen == Pause => self.show(PauseAudio),
             "graphics" if arg.is_empty() => self.show(Graphics {
                 paused: self.screen == Pause,
@@ -195,6 +200,10 @@ impl Interface {
                 Content => {
                     self.show(Settings);
                     self.focus("content");
+                }
+                About => {
+                    self.show(Settings);
+                    self.focus("about");
                 }
                 Pause => self.show(Game),
                 Game => self.show(Pause),

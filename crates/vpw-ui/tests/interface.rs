@@ -102,6 +102,7 @@ fn launcher_credits_fit_both_home_layouts_with_an_update_pending() {
             }
             let page = ui.page.as_ref().unwrap();
             assert_eq!(page.name, "VPINBALL");
+            assert!(page.nodes.iter().any(|node| node.label == "Based on"));
             let link = page.nodes.iter().find(|node| node.role == "link").unwrap();
             assert_eq!(link.label, "Visual Pinball");
             assert_eq!(
@@ -124,6 +125,49 @@ fn launcher_credits_fit_both_home_layouts_with_an_update_pending() {
             }
             center(&ui, "upstream");
         }
+    }
+}
+
+#[test]
+fn about_credits_both_projects_and_returns_to_the_selected_settings_tab() {
+    for (width, height) in [(320, 568), (720, 320), (1280, 720)] {
+        let mut ui = start();
+        send(&mut ui, "resize", json!({"width":width,"height":height}));
+        send(&mut ui, "activate", json!(["settings"]));
+        send(&mut ui, "activate", json!(["tab:pad"]));
+        center(&ui, "about");
+        send(&mut ui, "activate", json!(["about"]));
+        let page = ui.page.as_ref().unwrap();
+        assert_eq!(page.name, "About");
+        assert!(page.nodes.iter().any(|node| node.label
+            == concat!(
+                "An unofficial, open-source Rust port of Visual Pinball and PinMAME, ",
+                "built for the web using WebAssembly and WebGPU."
+            )));
+        for (id, label, repository) in [
+            (
+                "upstream",
+                "Visual Pinball",
+                "https://github.com/vpinball/vpinball",
+            ),
+            ("pinmame", "PinMAME", "https://github.com/vpinball/pinmame"),
+        ] {
+            center(&ui, id);
+            let link = page.nodes.iter().find(|node| node.id == id).unwrap();
+            assert_eq!(link.role, "link");
+            assert_eq!(link.label, label);
+            assert_eq!(link.value.as_deref(), Some(repository));
+        }
+        assert_eq!(send(&mut ui, "back", Value::Null)["focus"], "about");
+        assert_eq!(ui.state.screen, Screen::Settings);
+        assert!(
+            ui.page
+                .as_ref()
+                .unwrap()
+                .nodes
+                .iter()
+                .any(|node| node.id == "tab:pad" && node.checked == Some(true))
+        );
     }
 }
 
@@ -516,6 +560,7 @@ fn controls_stay_in_bounds_and_reachable_on_small_and_wide_panels() {
             Screen::Home,
             Screen::Content,
             Screen::Settings,
+            Screen::About,
             Screen::Graphics { paused: false },
             Screen::Game,
             Screen::Pause,

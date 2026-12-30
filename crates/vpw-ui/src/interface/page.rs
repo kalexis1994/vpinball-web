@@ -87,6 +87,10 @@ impl Page {
         self.nodes.last_mut().unwrap()
     }
     pub fn button(&mut self, id: &str, label: &str, b: Rect, accent: bool) {
+        self.button_face(id, label, b, accent);
+        self.node(id, label, "button", b);
+    }
+    pub(super) fn button_face(&mut self, id: &str, label: &str, b: Rect, accent: bool) {
         let focused = self.focus == id;
         let state = if focused || (accent && self.focus.is_empty()) {
             State::Focused
@@ -95,7 +99,6 @@ impl Page {
         };
         widgets::button(&mut self.frame, b, state);
         self.frame.label(label, b.expand(-7.), 14., state.ink());
-        self.node(id, label, "button", b);
     }
     pub fn text(&mut self, label: &str, b: Rect, ink: Ink) {
         self.frame.line(label, b, 13., ink);
