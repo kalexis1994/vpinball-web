@@ -10,6 +10,19 @@ import table_corpus as corpus
 
 
 class CorpusTests(unittest.TestCase):
+    def test_bundle_discovery_includes_loose_files_and_archive_members(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bundle = root / "example.VPB"
+            bundle.write_bytes(b"standalone")
+            archive = root / "collection.zip"
+            with ZipFile(archive, "w") as entries:
+                entries.writestr("nested/edition.vpb", b"nested")
+            received = []
+            for path in corpus.candidates([root]):
+                corpus.scan(path, root / "scratch", lambda file, _: received.append(file.read_bytes()))
+            self.assertCountEqual(received, [b"standalone", b"nested"])
+
     def test_profile_override_preserves_the_scenario_and_checks_the_engine(self):
         from types import SimpleNamespace
 

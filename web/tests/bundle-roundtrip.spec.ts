@@ -1,5 +1,6 @@
 // Opt-in browser corpus. Inputs are loose VPX, selected ROM ZIP and optional DirectB2S.
-import { test, expect, type Browser, type Page } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+import { addFiles, openContent } from './bundle-import';
 import { readFileSync, createReadStream, mkdtempSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { basename, join, resolve } from 'node:path';
@@ -14,30 +15,6 @@ const cases: Fixture[] = process.env.VPW_BUNDLE_CASES
 const tool = resolve('../target/release/vpw-package' + (process.platform === 'win32' ? '.exe' : ''));
 test.use({ launchOptions: { args: ['--enable-gpu'] } });
 test.describe.configure({ mode: 'parallel' });
-
-async function openContent(browser: Browser, baseURL: string) {
-  const page = await browser.newPage({ baseURL, viewport: { width: 960, height: 640 } });
-  page.setDefaultTimeout(30000);
-  await page.route('**/debug-assets/**', route => route.abort());
-  await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
-  page.on('pageerror', error => console.error(error.message));
-  await page.goto('./');
-  if (preview) await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
-  await page.getByRole('button', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: 'Content' }).click();
-  return page;
-}
-
-async function addFiles(page: Page, files: string[], embedded: boolean) {
-  await page.locator('input[type=file]').setInputFiles(files);
-  const review = page.getByRole('dialog', { name: 'Review import' });
-  await expect(review).toBeVisible({ timeout: 120000 });
-  await expect(review.getByText('Import error')).toHaveCount(0);
-  if (embedded) await expect(review.getByText(/· embedded/)).toBeVisible();
-  await review.getByRole('button', { name: /Add all/ }).click();
-  await expect(review).toBeHidden({ timeout: 120000 });
-  await expect(page.getByRole('button', { name: /Export as Bundle/ }).first()).toBeVisible({ timeout: 120000 });
-}
 
 async function download(page: Page, directory: string, donor = false, editRight = false) {
   const buttons = page.getByRole('button', { name: /Export as Bundle/ });

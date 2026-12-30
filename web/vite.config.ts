@@ -9,7 +9,7 @@ const DEBUG_DIR = resolve(__dirname, 'debug-assets');
 
 const TYPES: Record<string, string> = {
   '.vpx': 'application/octet-stream',
-  '.vpw': 'application/octet-stream',
+  '.vpb': 'application/octet-stream',
   '.zip': 'application/zip',
   '.json': 'application/json',
 };
@@ -35,7 +35,7 @@ function debugAssets(): Plugin {
       if (existsSync(index)) {
         const entries = JSON.parse(readFileSync(index, 'utf8')) as Record<string, string>;
         for (const [name, path] of Object.entries(entries)) {
-          if (/^[a-z0-9_-]+$/i.test(name) && /\.vpw$/i.test(path)) {
+          if (/^[a-z0-9_-]+$/i.test(name) && /\.vpb$/i.test(path)) {
             aliases.set(name + '.vpx', resolve(DEBUG_DIR, path));
           }
         }
@@ -68,7 +68,7 @@ function debugAssets(): Plugin {
         // Only exact aliases may point outside the ignored development folder.
         const registered = aliases.get(name);
         const path = registered ?? resolve(DEBUG_DIR, name);
-        if ((!registered && (!/^(?:roms\/)?[^/\\]+\.(?:vpx|vpw|zip)$/i.test(name))) ||
+        if ((!registered && (!/^(?:roms\/)?[^/\\]+\.(?:vpx|vpb|zip)$/i.test(name))) ||
             !existsSync(path) || !statSync(path).isFile()) {
           res.statusCode = 404;
           res.end(`${name} is not in debug-assets/`);

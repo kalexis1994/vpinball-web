@@ -8,7 +8,7 @@ import { startF14Game } from './f14-game';
 const library = process.env.VPW_VISUAL_TABLES;
 const run = process.env.VPW_VISUAL_RUN ?? 'latest';
 const output = resolve('../target/visual-audit', run);
-const tables = library ? readdirSync(library).filter(name => /\.vpw$/i.test(name)).sort() : [];
+const tables = library ? readdirSync(library).filter(name => /\.vpb$/i.test(name)).sort() : [];
 
 test.use({ viewport: { width: 480, height: 850 }, launchOptions: { args: ['--enable-gpu'] } });
 

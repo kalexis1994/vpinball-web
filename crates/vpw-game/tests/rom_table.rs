@@ -6,7 +6,7 @@
 //! one — the board has to boot, get past its self-test, and start driving the
 //! playfield before anything on it means anything.
 //!
-//! Configure the F-14 VPW fixture with embedded firmware, or supply a
+//! Configure the F-14 VPB fixture with embedded firmware, or supply a
 //! separate `f14_l1.zip` through `VPW_ROMS`. A missing fixture skips these tests.
 
 use std::path::Path;

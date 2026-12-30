@@ -12,7 +12,7 @@ impl RomSource for Firmware {
 }
 
 fn load_package(variable: &str, expected_set: &str) -> (Game, f32) {
-    let path = std::env::var_os(variable).expect("provide the local VPW package");
+    let path = std::env::var_os(variable).expect("provide the local VPB bundle");
     let mut package = vpw_table::ParsedTable::from_path(Path::new(&path)).unwrap();
     let firmware = Firmware(package.embedded_rom.take().expect("embedded firmware"));
     assert_eq!(firmware.0.set, expected_set);

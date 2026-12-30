@@ -1,7 +1,7 @@
 import type { StoredPack } from '../library';
 import type { BundleIndex, BundleSource } from './protocol';
 import { checkPack, packArchive, safeRelative } from './packArchive';
-import { isArtwork, isScript } from '../tableCompanions';
+import { checkMusicLimits, isArtwork, isScript } from '../tableCompanions';
 
 export interface TableMedia {
   pack?: StoredPack;
@@ -29,16 +29,18 @@ function unpackFiles(directory: Directory, data?: Blob): TableMedia {
   const seen = new Set<string>();
   let offset = 0, audioSize = 0, scriptSize = 0, originalSize = 0, artSize = 0;
   for (const { path, size, kind } of directory.files) {
-    if (!data || !safeRelative(path) || !Number.isSafeInteger(size) || size < 0 || size > 64 * MiB) throw invalid();
+    if (!data || !safeRelative(path) || !Number.isSafeInteger(size) || size < 0) throw invalid();
     const key = path.toLowerCase();
     if (seen.has(kind + '/' + key)) throw invalid();
     seen.add(kind + '/' + key);
     const blob = data.slice(offset, offset + size);
     if (kind === 'music') {
-      if (!/\.(mp3|ogg|wav|m4a)$/.test(key) || music.size >= 512 || (audioSize += size) > 512 * MiB)
-        throw invalid();
+      if (!/\.(mp3|ogg|wav|m4a)$/.test(key)) throw invalid();
+      audioSize += size;
+      checkMusicLimits(size, audioSize, music.size + 1);
       music.set(key, blob);
     } else if (kind === 'original') {
+      if (size > 64 * MiB) throw invalid();
       if (isScript(key)) {
         if ((scriptSize += size) > 4 * MiB) throw invalid();
       } else if (isArtwork(key)) {

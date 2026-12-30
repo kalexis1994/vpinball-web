@@ -28,13 +28,13 @@ def compare(source, restored):
 
 
 def verify(args, source, folder):
-    legacy = source.suffix.lower() == ".vpw"
-    if legacy:
+    if source.suffix.lower() in (".vpw", ".vpb"):
         manifest = json.loads(run(args.tool, "list", source))
         run(args.tool, "unpack", source, folder / "original")
-        originals = [folder / "original" / item["name"] for item in manifest["files"]]
-        hashes = {item["name"]: item["sha256"] for item in manifest["files"]}
-        firmware = manifest["rom_set"]
+        key = "path" if "firmware" in manifest else "name"
+        originals = [folder / "original" / item[key] for item in manifest["files"]]
+        hashes = {item[key]: item["sha256"] for item in manifest["files"]}
+        firmware = manifest.get("firmware", {}).get("set", manifest.get("rom_set"))
     else:
         originals = [source]
         rom = args.rom.get(source.name)
@@ -84,7 +84,7 @@ def main():
     parser.add_argument("--report", type=Path, required=True)
     args = parser.parse_args()
     args.rom = {name: Path(path) for name, path in args.rom}
-    tables = sorted(p for p in args.tables.iterdir() if p.suffix.lower() in (".vpw", ".vpx"))
+    tables = sorted(p for p in args.tables.iterdir() if p.suffix.lower() in (".vpw", ".vpx", ".vpb"))
     if not tables or args.rom.keys() - {p.name for p in tables if p.suffix.lower() == ".vpx"}:
         parser.error("Check the table directory and VPX names")
     failures = 0

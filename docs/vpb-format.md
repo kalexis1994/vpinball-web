@@ -23,9 +23,56 @@ to play. Verification checks storage integrity. Script matching happens on
 table load and the board validates the firmware at boot.
 
 The CLI selects VPB when packing to a `.vpb` destination. Use `.vpw` for
-[legacy packages](table-packages.md). To migrate, unpack the VPW and pack
-its original VPX, ROM and every asset into a new VPB. Retain the source.
-The legacy `append` operation only supports VPW.
+[legacy packages](table-packages.md). The legacy `append` operation only supports VPW.
+
+## Stage a reviewed collection
+
+For a directory of legacy packages with cataloged editions, run these commands
+from the repository root. Keep the input directory intact during validation.
+
+```powershell
+cargo build --locked --release -p vpw-package
+cargo run --locked -p vpw-table --example migrate_table_bundles -- $originals $staging
+```
+
+The converter matches editions by the uncompressed VPX digest. Include any
+local donor editions in the same directory. It streams one package at a time,
+checks each original entry, preserves filenames, sizes, hashes and firmware
+selection, then reopens and verifies the staged VPB. The two derived files
+are exceptions. A reviewed schema 2 profile replaces the schema 1
+`launcher.json`, and the player bakes the preview offline instead of using
+the obsolete `launcher.jpg`. Donor prints travel with the new bundle.
+
+The staging filesystem must support hard links. Completed bundles are never
+overwritten. Rerunning the command verifies completed files and retries missing
+ones. Interrupting the process can leave a `.partial` file in staging.
+Unknown editions or missing donor prints fail independently. For a generic
+lossless conversion without profile upgrades, unpack and repack every entry.
+
+After building the web player with the same base URL, validate the staged
+files in isolated Chrome contexts. Each test imports one VPB through Content,
+reloads offline, captures the preview, checks the running firmware and sends
+coin, Start, plunger and flipper inputs. A successful launch requires measured
+ball travel. Use the [autoplay runner](../tools/autoplay.md) for Game Over.
+
+```powershell
+$env:VPW_MIGRATION_ORIGINALS = (Resolve-Path -LiteralPath $originals).Path
+$env:VPW_MIGRATION_BUNDLES = (Resolve-Path -LiteralPath $staging).Path
+$env:VPW_CABINET_SHOTS = "$PWD/target/migration/verified"
+$env:VPW_TEST_PREVIEW = "1"
+$env:VPW_BROWSER_CHANNEL = "chrome"
+$env:VPW_BUNDLE_PLAY = "1"
+$env:VPW_BASE = "/vpinball-web/"
+npm --prefix web run build
+npm --prefix web test -- migrated-library.spec.ts --workers=1
+```
+
+For a separate list of loose editions, set `VPW_MIGRATION_CASES` to a JSON
+file containing an array of objects such as `{"name":"Game","set":"example_01"}`.
+The name is the VPB basename without its extension. Use a null set for script
+games and `"previewOnly": true` only for an explicitly unsupported controller.
+Use `"music": true` to require playback of local music during the launch.
+The converter and tests never delete input packages.
 
 ## Container choice
 
@@ -175,7 +222,10 @@ The display flag must match the playback payload. Original legacy videos
 remain under their project paths alongside any generated WebM playback
 copies. Other originals include project support files, artwork from a
 single-table ZIP and local VBS libraries. Built-in libraries take precedence.
-Music paths are relative to the table's Music directory. All paths are
+Music paths are relative to the table's Music directory. The browser allows
+up to 512 tracks, 80 MiB per track and 768 MiB of music per edition. These
+limits cover the 13 uncompressed WAV tracks in each Primus distribution.
+Other external files remain capped at 64 MiB per file. All paths are
 relative with forward slashes and unique ignoring case within each group.
 Reject traversal, size mismatches and missing originals for converted video.
 
@@ -200,7 +250,7 @@ python tools/verify_bundle_roundtrip.py tables --rom "Loose Game.vpx" roms/examp
 ```
 
 Use a fresh report path. Repeat `--rom` for each loose VPX needing firmware.
-The [verifier](../tools/verify_bundle_roundtrip.py) takes all entries in each VPW.
+The [verifier](../tools/verify_bundle_roundtrip.py) takes all entries in each VPW or VPB.
 For loose tables it includes the specified ZIP and a same-stem DirectB2S.
 It uses temporary directories, runs each CLI operation in a fresh process,
 checks filenames, sizes, SHA-256 and every byte, and opens the bundle in the

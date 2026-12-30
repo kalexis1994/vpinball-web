@@ -134,20 +134,20 @@ the publisher or establish that a table script is safe to run.
 ## Local fixtures
 
 The native F-14 tests share the development server's ignored
-`web/debug-assets/packages.json`. This file maps short names to local VPW
+`web/debug-assets/packages.json`. This file maps short names to local VPB
 paths. Paths may be absolute or relative to the directory containing the file.
 Only mapped packages are exposed by alias. No table or firmware belongs in Git.
 
 ```json
 {
-  "f14": "D:/Tables/F-14 Tomcat.vpw",
-  "circus": "D:/Tables/Circus.vpw"
+  "f14": "D:/Tables/F-14 Tomcat.vpb",
+  "circus": "D:/Tables/Circus.vpb"
 }
 ```
 
 `VPW_F14_TABLE` overrides the F-14 mapping for Rust tests. Use the original
 1.0 table fixture for these tests. A configured path that cannot be read
-fails the test. With no configuration, the tests also look for `f14.vpw`
+fails the test. With no configuration, the tests also look for `f14.vpb`
 or the earlier `f14.vpx` in the debug directory. A loose table still accepts
 `VPW_ROMS`. Browser tests can use `VPW_TABLE` plus `VPW_EMBEDDED_SET` instead
 of a second file in `VPW_ROM`.

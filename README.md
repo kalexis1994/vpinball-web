@@ -184,7 +184,7 @@ crates/
   vpw-physics   Physics engine (port of src/physics/)
   vpw-render    WebGPU renderer (replaces src/renderer/)
   vpw-table     Reading .vpx: metadata, ROM detection and geometry
-  vpw-package   Direct VPW reads for native and WASM, lossless packaging CLI
+  vpw-package   Direct VPB reads for native and WASM, lossless packaging CLI
   vpw-bus       Memory bus trait, shared by the CPUs
   vpw-m6800     Motorola MC6800/MC6808 CPU (the one in Williams System 11)
   vpw-m6809     Motorola MC6809 CPU (the CS sound board, and the WPC families)
@@ -746,7 +746,7 @@ mechanical companion.
 
 ```json
 [
-  { "table": "/tables/Pin-Bot.vpw", "set": "pb_l5", "leds": 6 },
+  { "table": "/tables/Pin-Bot.vpb", "set": "pb_l5", "leds": 6 },
   { "table": "/tables/Big Shot.vpx", "backglass": "/tables/Big Shot.directb2s", "set": null, "leds": 0 },
   { "table": "/tables/Godzilla.vpx", "firmware": "/roms/godzilla.zip", "set": "godzilla" }
 ]

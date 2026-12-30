@@ -2,6 +2,12 @@ import { readZipEntry, type ZipEntry } from './archive';
 import { safeRelative } from './bundle/packArchive';
 
 const MiB = 1024 * 1024;
+// Uncompressed PCM collections can exceed 512 MiB. Keep per-track and total
+// limits identical on ZIP import, bundle export and offline restoration.
+export function checkMusicLimits(bytes: number, total: number, count: number) {
+  if (bytes > 80 * MiB || total > 768 * MiB || count > 512)
+    throw new Error('Table music exceeds import limits');
+}
 export const isScript = (path: string) => /^(?:scripts\/)?[^/\\]+\.vbs$/i.test(path);
 export const isArtwork = (path: string) =>
   /^(?:(?:backglass|dmd|wheel|topper)\/.+|[^/]*wheel[^/]*)\.(?:png|webp|jpe?g|gif|mov|mp4|webm)$/i.test(path);
@@ -38,8 +44,7 @@ export async function collectMusic(archive: File, table: ZipEntry, entries: ZipE
     const relative = entry.path.slice(directory.length);
     if (!safeRelative(relative) || tracks.has(relative)) throw new Error('Invalid music path');
     total += entry.size;
-    if (entry.size > 64 * MiB || total > 512 * MiB || tracks.size >= 512)
-      throw new Error('Table music exceeds import limits');
+    checkMusicLimits(entry.size, total, tracks.size + 1);
     const bytes = await readZipEntry(archive, entry);
     if (bytes.length !== entry.size) throw new Error('Invalid music entry size');
     tracks.set(relative, new Blob([bytes as BlobPart]));

@@ -1,4 +1,4 @@
-"""Run independent seeded VPX or VPW sessions at full CPU speed, without a display.
+"""Run independent seeded VPX, VPB or legacy VPW sessions without a display.
 
 All supported sets use Rust by default. On x64 Windows VPW_PINMAME_DLL
 selects the optional PinMAME reference for comparisons. See tools/autoplay.md.
@@ -40,7 +40,7 @@ def session(executable, path, args, seed):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("roots", nargs="+", type=Path, help="VPX, VPW, ZIP or directory")
+    parser.add_argument("roots", nargs="+", type=Path, help="VPX, VPB, VPW, ZIP or directory")
     parser.add_argument("--roms", action="append", type=Path, default=[],
                         help="external ROM directory for tables without embedded firmware")
     parser.add_argument("--scripts", type=Path, default=corpus.ROOT / "web/src/scripts")

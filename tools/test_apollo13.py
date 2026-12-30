@@ -13,7 +13,7 @@ import table_corpus as corpus
 class ApolloLaunchTests(unittest.TestCase):
     def test_shooter_lane_releases_all_three_numbered_balls(self):
         table = Path(os.environ["VPW_APOLLO13_TABLE"])
-        embedded = table.suffix.lower() == ".vpw"
+        embedded = table.suffix.lower() in (".vpb", ".vpw")
         roms = [] if embedded else [Path(os.environ["VPW_ROMS"])]
         probe = corpus.build_probe(True)
         args = SimpleNamespace(scripts=corpus.ROOT / "web/src/scripts", seconds=240,

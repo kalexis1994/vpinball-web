@@ -7,7 +7,7 @@ const baseURL = preview ? origin + (process.env.VPW_BASE ?? '/') : origin;
 
 export default defineConfig({
   testDir: './tests',
-  testMatch: preview ? ['**/first-install.spec.ts', '**/bundle-roundtrip.spec.ts', '**/bundle-media.spec.ts'] : '**/*.spec.ts',
+  testMatch: preview ? ['**/first-install.spec.ts', '**/bundle-roundtrip.spec.ts', '**/bundle-media.spec.ts', '**/migrated-library.spec.ts'] : '**/*.spec.ts',
   testIgnore: preview ? [] : '**/first-install.spec.ts',
   outputDir: '../target/browser-tests',
   use: {

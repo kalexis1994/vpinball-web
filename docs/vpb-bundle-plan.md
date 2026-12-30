@@ -1,7 +1,8 @@
 # Visual Pinball Bundle implementation plan
 
-**Status** — Stages 0 and 1 complete. Stages 2 through 6 implemented in desktop
-Chrome. Physical Samsung S24 Ultra validation remains open.
+**Status** — Stages 0 through 6 complete on desktop. Stage 7 covers local
+collection migration and offline Chrome validation. Browser batch export
+and physical Samsung S24 Ultra validation remain open.
 
 **Goal** — From **Settings → Content**, choose **Export as Bundle** on a table,
 save one `.vpb` locally, then import it into an empty library and play offline.
@@ -300,10 +301,34 @@ bundle in place and importing remote artwork remain outside this workflow.
 
 ### 7. Validate the collection and consider batch export
 
-- [ ] Rehearse migration on copies of all 30 packages. Compare payload
+- [x] Rehearse migration on copies of all 30 packages. Compare payload
   hashes, firmware selection, cabinet captures, playability and memory.
 - [ ] Add batch export only after individual exports pass. Process one
   table at a time with independent results, cancellation and retry.
 
 **Exit** — Each table has an explicit pass, failure or unverified result.
 Keep original packages until the restored collection has been checked.
+
+The [native migration tool](vpb-format.md#stage-a-reviewed-collection)
+streams one edition at a time and verifies existing outputs on retry.
+The workflow uses a separate staging directory. Batch download in the
+browser remains a separate decision. The measured memory footprint varies
+widely even among editions of the same title.
+
+The first 30 VPBs preserve the 30 VPX digests, 27 selected ROM ZIPs,
+three DirectB2S files and one PDF. The native seed 1 simulation reached
+Game Over on all 27 firmware games with matching archive digests. Big Shot,
+El Dorado and Fireball showed ball travel but have no ROM Game Over signal.
+Offline desktop Chrome reproduced all 30 reviewed preview JPEGs byte for byte.
+Every launch showed ball travel and flipper movement. All 27 boards reported
+the expected running set and a nonzero audio sample rate. The largest final
+WASM allocation was 1,789 MiB for Medieval Madness. This is linear memory in
+one player instance, excluding browser and GPU allocations. Measurements
+from concurrent browser tests are unsuitable for FPS comparisons.
+
+The extended collection includes the original and SPIKE editions of Primus,
+The Pabst Can Crusher and Whoa Nellie as separate VPX identities.
+All 46 distinct editions imported offline in desktop Chrome. The 34 firmware
+editions ran their embedded sets. Seven script editions passed launch checks
+and four more completed multimedia games. Godzilla Pro S2V passed preview
+validation only. The other 45 preview JPEGs matched their reviewed references.

@@ -12,7 +12,7 @@ from zipfile import BadZipFile, ZipFile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-TABLE_SUFFIXES = (".vpx", ".vpw")
+TABLE_SUFFIXES = (".vpx", ".vpb", ".vpw")
 
 def fingerprint(path):
     with Path(path).open("rb") as stream:

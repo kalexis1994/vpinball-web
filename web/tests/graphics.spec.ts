@@ -62,7 +62,7 @@ test('graphics presets and individual overrides survive a reload', async ({ page
 });
 
 const library = process.env.VPW_VISUAL_TABLES;
-const table = library && readdirSync(library).find(name => /^F-14 .*PHPR.*\.vpw$/i.test(name));
+const table = library && readdirSync(library).find(name => /^F-14 .*PHPR.*\.vpb$/i.test(name));
 
 test('live graphics settings resize the scene and keep the F-14 ROM running', async ({ page }) => {
   test.skip(!table, 'Requires the local F-14 PHPR package.');

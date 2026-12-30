@@ -22,7 +22,7 @@ fn table_path() -> Option<PathBuf> {
             return Some(dir.join(path));
         }
     }
-    ["f14.vpw", "f14.vpx"]
+    ["f14.vpb", "f14.vpw", "f14.vpx"]
         .map(|name| dir.join(name))
         .into_iter()
         .find(|path| path.is_file())
@@ -30,7 +30,7 @@ fn table_path() -> Option<PathBuf> {
 
 fn package(path: &Path) -> Option<Package<File>> {
     path.extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("vpw"))
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("vpb") || ext.eq_ignore_ascii_case("vpw"))
         .then(|| {
             Package::open(File::open(path).expect("missing configured F-14 package"))
                 .expect("invalid F-14 package")

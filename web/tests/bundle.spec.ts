@@ -130,6 +130,23 @@ test('external scripts and music survive re-export and stay scoped to the editio
   expect(result).toEqual({ scripts: { 'local.vbs': 'Const Sample = 1' }, music: 'sample', projected: true, unchanged: true });
 });
 
+test('large PCM tracks fit within bounded music imports', async ({ page }) => {
+  const limits = await page.evaluate(async () => {
+    const { checkMusicLimits } = await import('/src/lib/tableCompanions.ts');
+    const accepts = (bytes: number, total: number, count: number) => {
+      try { checkMusicLimits(bytes, total, count); return true; }
+      catch { return false; }
+    };
+    return [
+      accepts(67466314, 700 << 20, 13),
+      accepts((80 << 20) + 1, 700 << 20, 13),
+      accepts(10, (768 << 20) + 1, 13),
+      accepts(10, 10000, 513),
+    ];
+  });
+  expect(limits).toEqual([true, false, false, false]);
+});
+
 test('unsafe paths, truncated media and playback-only conversions fail validation', async ({ page }) => {
   const messages = await page.evaluate(async () => {
     const { mediaSources, openMedia } = await import('/src/lib/bundle/media.ts');

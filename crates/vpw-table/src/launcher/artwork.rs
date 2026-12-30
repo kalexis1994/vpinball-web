@@ -1,8 +1,8 @@
 //! One exterior coordinate convention for launcher and live cabinet prints.
 mod proofs;
-pub use proofs::Proofs;
 use crate::geometry::Image;
 use image::{RgbaImage, imageops};
+pub use proofs::Proofs;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
