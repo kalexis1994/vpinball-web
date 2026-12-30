@@ -1,5 +1,8 @@
 # Lossless table packages
 
+For the proposed **Export as Bundle** workflow and cabinet artwork convention,
+see the [VPB implementation plan](vpb-bundle-plan.md).
+
 `vpw-package` provides a Rust reader and a native CLI. A VPW v1 package preserves one
 VPX and optional loose assets byte for byte. It never parses or rewrites the
 table. File contents and basenames survive extraction. Directory structure,

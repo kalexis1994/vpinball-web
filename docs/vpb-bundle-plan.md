@@ -1,0 +1,202 @@
+# Visual Pinball Bundle implementation plan
+
+**Status** — Baseline reviewed. The next change is a small Rust round trip.
+All VPB behavior below is proposed until its acceptance checks pass.
+
+**Goal** — From **Settings → Content**, choose **Export as Bundle** on a table,
+save one `.vpb` locally, then import it into an empty library and play offline.
+The same cabinet artwork should appear in the library and during play.
+
+## Stage 0 — Baseline and design decisions
+
+- [x] Compare the upstream cabinet model with local tables.
+- [x] Check the existing package, artwork and browser storage boundaries.
+- [x] Define the proposed panel convention and the first round trip.
+
+### What Visual Pinball standardizes
+
+Reviewed Visual Pinball at `8e216d8c`. Its [example cabinet](https://github.com/vpinball/vpinball/blob/8e216d8cf8aba853c66689124f12ded85a6c2806/src/assets/blankTable.vpz/parts/VRCab.json)
+and [backbox](https://github.com/vpinball/vpinball/blob/8e216d8cf8aba853c66689124f12ded85a6c2806/src/assets/blankTable.vpz/parts/VRBackbox.json)
+pair individual meshes with named images. Both GLB meshes have their own
+`TEXCOORD_0` data. The [primitive renderer](https://github.com/vpinball/vpinball/blob/8e216d8cf8aba853c66689124f12ded85a6c2806/src/parts/primitive.cpp)
+uses the object's texture coordinates. We found no required cabinet atlas
+layout across tables. A template for one mesh cannot reliably decode another.
+
+Upstream [VPZ](https://github.com/vpinball/vpinball/blob/8e216d8cf8aba853c66689124f12ded85a6c2806/docs/VPZ%20File%20Format.md)
+stores editable table data. [VPXZ](https://github.com/vpinball/vpinball/blob/8e216d8cf8aba853c66689124f12ded85a6c2806/docs/Mobile.md)
+wraps a table and its companions in a ZIP. Evaluate that folder layout when
+designing the manifest. VPB is our own format. Keep existing VPX and
+[VPW v1](table-packages.md) input support. Never rename an existing VPW to VPB.
+
+### Evidence from the local library
+
+The 30 VPW packages cover 26 VPS machines. All 30 embedded profiles match
+their VPX digest. Of 17 editions with a VPX side texture, 11 rotate it 270°
+and six use no rotation. There are nine distinct crop and rotation pairs.
+Three more side profiles refer to another local edition and ten have no
+side texture. Four backglass profiles also reference a local donor.
+
+The [current profile reader](../crates/vpw-table/src/launcher/artwork.rs)
+reads one `cabinetSide`. The [game renderer](../crates/vpw-render/src/cabinet/live.rs)
+applies it to both sides and the [preview](../crates/vpw-render/src/preview/cabinet.rs)
+shows the right side. A baked thumbnail alone cannot restore a donor texture.
+
+## Cabinet artwork convention
+
+Store one mapping per surface. A source can be reused by several mappings.
+The generated preview and live cabinet must use the same Rust resolver.
+Preserve authored VR geometry, UVs, script bindings and display surfaces.
+Custom VR surface substitution remains a separate, paused task.
+
+| Surface ID | Physical location |
+| --- | --- |
+| `cabinetLeft`, `cabinetRight` | Body sides, named from the player's position at the flippers |
+| `cabinetFront` | Front panel surrounding the coin door and controls |
+| `backboxLeft`, `backboxRight` | Outer sides of the head |
+| `backglass` | Static glass artwork behind any live display layers |
+| `speakerPanel` | Surround for speakers and score displays |
+
+- View every panel directly from outside. Its top-left corner is (0, 0).
+  U increases to the viewer's right and V increases downward. Keep lettering
+  readable. Mirroring requires an explicit transform.
+- Reference a texture in the exact VPX by name or a bundled image by ID.
+  Apply a source crop, then clockwise rotation (0, 90, 180 or 270 degrees),
+  then optional flips, then fit to the destination. Default to centered
+  contain. Define cover and explicit stretch separately.
+- Use normalized crop coordinates in the new schema. Record rounding and
+  bounds checks in the format specification. Preserve the legacy percentage
+  calculation when reading VPW profiles.
+- Resolve each side independently. Prefer a user override, then an exact
+  edition profile, then a confident local match. When only one side exists,
+  allow explicit reuse in readable orientation. Otherwise use the house design.
+- Keep the original playfield, coin door, lights, DMD windows and moving
+  controls separate from printed art. Avoid baking live pixels into a skin.
+
+Example mapping derived from the Apollo 13 profile, in proposed VPB syntax.
+
+```json
+{
+  "cabinetRight": {
+    "source": { "kind": "vpx", "name": "Cab" },
+    "crop": { "x": 0.05, "y": 0.19, "width": 0.20, "height": 0.79 },
+    "clockwise": 270,
+    "fit": "contain"
+  }
+}
+```
+
+## Delivery sequence
+
+Complete and verify each stage before starting the next. Record evidence
+under `target/` and keep local tables, firmware and artwork out of Git.
+
+### 1. Specify VPB v1 and prove the Rust round trip
+
+- [ ] Write the binary and manifest specification in `docs/vpb-format.md`.
+  Define a distinct signature and version, a bounded index, relative paths,
+  roles, codecs, byte offsets, sizes and SHA-256 for each logical payload.
+  Compare ZIP-compatible storage with the existing indexed VPW frames
+  before committing to a container.
+- [ ] Implement the smallest native reader and sequential writer in
+  [vpw-package](../crates/vpw-package/src/lib.rs). Support one exact VPX,
+  optional firmware ZIP, DirectB2S, launcher profile and preview. Model
+  required, optional and missing dependencies explicitly.
+- [ ] Test stream output without seeking. Reject unsafe paths, duplicate
+  case-folded names, overlapping ranges, oversized reads, truncated content,
+  unknown required codecs and digest mismatches.
+- [ ] Use synthetic fixtures in CI. Locally test a script-only table, a
+  ROM table and a package with DirectB2S. Compare every original entry
+  byte for byte after extraction, including the ZIP. Keep originals untouched.
+
+**Exit** — A fresh process reads each bundle, verifies every entry and
+loads the same table and firmware. Existing VPW tests pass. No UI required.
+
+### 2. Bound memory on import and export
+
+- [ ] Share Rust format logic between native and WASM. Prototype streaming
+  Zstandard and a stored mode for compressed media. Verify encoder support
+  on WASM before choosing a dependency. Load export code on demand.
+- [ ] Read IndexedDB Blobs in slices. Use a dedicated worker, incremental
+  hashing and backpressure. Start with 1 MiB chunks and two in flight.
+  Bound codec windows separately. Read the index and requested ranges on
+  import. Avoid whole-bundle copies in JS or WASM.
+- [ ] Stream to a writable file where supported. Evaluate a quota-checked
+  temporary file and download fallback. Handle cancellation, disk limits
+  and unsupported large exports before starting. Clean up temporary data.
+- [ ] Measure peak JS heap, WASM linear memory, in-flight bytes, temporary
+  storage, elapsed time and final size. Compare a small fixture, TNA
+  (~388 MB PuP ZIP) and Nirvana (~1.77 GB PuP ZIP) on desktop Chrome and
+  a physical Samsung S24 Ultra. Use synthetic large payloads before stage 4.
+
+**Exit** — Additional export memory stays bounded as media size grows.
+Publish measurements and a device budget. Confirm cancellation and a
+successful retry. Report device results separately from desktop emulation.
+
+### 3. Add Export as Bundle to Content
+
+- [ ] Add the per-table action in the [Rust Content screen](../crates/vpw-ui/src/interface/library.rs)
+  with keyboard, touch, controller and accessible labels. Keep selection,
+  review, progress, cancellation and errors in Rust. Limit browser code to
+  file access, worker transport and storage.
+- [ ] Resolve the exact active firmware, including embedded and compatible
+  sets, using the same rules as playback. Show included files, missing
+  requirements, size estimate and final filename. Exclude saves, scores,
+  settings and caches by default.
+- [ ] Import VPB into a separate empty browser profile. Keep assets scoped
+  to the table. Prevent accidental replacement of another edition or ROM.
+  Block a complete export when required media is missing or unsupported.
+
+**Exit** — Export, reimport and complete a local game with the original
+library unavailable. Verify a second export preserves the selected assets.
+Test dismissing the save dialog and removing a required ROM.
+
+### 4. Include multimedia and external companions
+
+- [ ] Add explicit table-to-pack associations. Preserve PuP root, selected
+  layout, alternate layouts, folder hierarchy, FlexDMD, UltraDMD, music
+  and supported script companions. Keep already compressed files intact
+  when recompression provides little benefit.
+- [ ] Distinguish originals from converted playback files. Older imports
+  may only contain a WebM conversion. Report that limitation and offer to
+  reattach source media before promising a byte-exact archive.
+- [ ] Test TNA, Nirvana, One Punch Man and Game of Thrones LE offline.
+  Check live scores, video, audio, pause, camera changes and Game Over.
+
+**Exit** — No resource lookup depends on the source machine, another
+library entry, a global PuP selection or a network URL.
+
+### 5. Implement the panel template and portable profiles
+
+- [ ] Migrate the 30 reviewed mappings by VPX digest. Keep the old reader
+  and test crop and rotation order against the original profiles.
+- [ ] Use one panel resolver for both renderers. Test asymmetric text,
+  two different sides, missing panels and authored VR cabinets.
+- [ ] Resolve permitted donor art during export and embed only the required
+  asset with attribution. If unavailable, show the fallback before saving.
+  Never serialize a local path or the donor table as a dependency.
+
+**Exit** — Preview and gameplay agree after a clean import without donor
+tables. Compare both sides, front and head against reference captures.
+
+### 6. Enrich and review artwork
+
+- [ ] Use [VPS](https://github.com/VirtualPinballSpreadsheet/vps-db) and
+  IPDB references as optional identification aids. Match exact table hashes
+  first. Ask for confirmation when editions are ambiguous.
+- [ ] Suggest local images from mesh bindings, UV regions and dimensions.
+  Let users inspect and correct each panel. Save those choices in the bundle.
+- [ ] Track source, author and reuse permission for external art. Keep
+  restricted or unverified downloads out of automated exports.
+
+**Exit** — A manually corrected edition reopens identically offline.
+Changing its mapping leaves other editions of the same machine untouched.
+
+### 7. Validate the collection and consider batch export
+
+- [ ] Rehearse migration on copies of all 30 packages. Compare payload
+  hashes, firmware selection, cabinet captures, playability and memory.
+- [ ] Add batch export only after individual exports pass. Process one
+  table at a time with independent results, cancellation and retry.
+
+**Exit** — Each table has an explicit pass, failure or unverified result.
+Keep original packages until the restored collection has been checked.
