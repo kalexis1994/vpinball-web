@@ -12,6 +12,7 @@ let ready: Promise<unknown> | null = null;
 
 export interface ParseRequest {
   id: string;
+  scopedSet?: string;
   bytes: ArrayBuffer;
 }
 
@@ -28,7 +29,7 @@ self.onmessage = async (event: MessageEvent<ParseRequest>) => {
       throw error;
     });
     await ready;
-    const info = readTable(new Uint8Array(bytes));
+    const info = readTable(new Uint8Array(bytes), event.data.scopedSet);
     const screenshot = info.screenshot ?? null;
     const preview = info.preview;
     const machine = info.machine;

@@ -5,6 +5,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::rc::Rc;
 use web_sys::{Blob, FileReaderSync};
 
+#[derive(Clone)]
 pub struct BlobReader {
     blob: Blob,
     reader: FileReaderSync,

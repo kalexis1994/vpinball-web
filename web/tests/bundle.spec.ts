@@ -4,6 +4,58 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/src/lib/library.ts');
 });
 
+test('bundle identity separates editions and embedded firmware stays private', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const storage = await import('/src/lib/library.ts');
+    const { exportBundle } = await import('/src/lib/bundle/transfer.ts');
+    const { inspectImport } = await import('/src/lib/bundle/import.ts');
+    const { selectBundle } = await import('/src/lib/bundle/selection.ts');
+    const zip = (revision: number) => new File([new Uint8Array([80, 75, 3, 4, revision])], 'set.zip');
+    await storage.addRom(zip(1));
+    const ids = [];
+    for (const revision of [2, 3, 2]) {
+      const parts = [];
+      const report = await exportBundle({ kind: 'export', romSet: 'set', sources: [
+        { path: 'table.vpx', blob: new Blob(['fixture']) },
+        { path: 'set.zip', blob: zip(revision) },
+        { path: 'artwork.png', blob: new Blob(['art']) },
+      ] }, new WritableStream({ write(bytes) { parts.push(bytes); } }));
+      const file = new File(parts, 'Edition.vpb');
+      const { identity } = await inspectImport(file);
+      const rom = { name: 'set', status: 'required', embedded: true, alternates: [] };
+      const entry = await storage.addTable(file, { meta: { bundleId: identity, rom }, screenshot: null });
+      ids.push(entry.id);
+      const { request } = await selectBundle(entry.id);
+      const copied = await exportBundle(request, new WritableStream());
+      if (JSON.stringify(copied.index) !== JSON.stringify(report.index)) throw new Error('Bundle changed');
+      if (copied.readBytes !== request.originalBytes) throw new Error('Incorrect export progress');
+      const damage = report.index.files[1].offset + 4;
+      const corrupted = new File([file.slice(0, damage), new Uint8Array([0]), file.slice(damage + 1)], file.name);
+      if (await inspectImport(corrupted).then(() => true, () => false)) throw new Error('Bad ROM accepted');
+    }
+    const bytes = async blob => new Uint8Array(await blob.arrayBuffer()).at(-1);
+    return {
+      count: (await storage.loadLibrary()).length,
+      same: ids[0] === ids[2],
+      revisions: await Promise.all(ids.map(async id => bytes(await storage.readBundleRom(id, 'set')))),
+      global: await bytes(await storage.readRom('set')),
+    };
+  });
+  expect(result).toEqual({ count: 2, same: true, revisions: [2, 3, 2], global: 1 });
+});
+
+test('table-linked unsupported media blocks complete export', async ({ page }) => {
+  const problem = await page.evaluate(async () => {
+    const { selectBundle } = await import('/src/lib/bundle/selection.ts');
+    const { addTable } = await import('/src/lib/library.ts');
+    const table = await addTable(new File(['fixture'], 'Media.vpx'), {
+      meta: { rom: { status: 'none', alternates: [] } }, screenshot: null,
+    }, undefined, new Blob(['media']));
+    return (await selectBundle(table.id)).review.problem;
+  });
+  expect(problem).toContain('External media');
+});
+
 test('without temporary storage only small downloads can use the memory fallback', async ({ page }) => {
   const result = await page.evaluate(async () => {
     const { withTemporaryBundle } = await import('/src/lib/bundle/destination.ts');

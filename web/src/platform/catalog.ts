@@ -5,13 +5,18 @@ import * as storage from '../lib/library';
 import { forgetLoadedTable } from '../lib/player';
 import type { TableEntry } from '../lib/types';
 import type { Dispatch } from './surface';
+import { BundleExport } from './bundleExport';
 
 export class Catalog {
   tables: TableEntry[] = [];
   private pending: Plan | null = null;
   private busy = false;
 
-  constructor(private dispatch: Dispatch) {}
+  private exports: BundleExport;
+
+  constructor(private dispatch: Dispatch) {
+    this.exports = new BundleExport(dispatch);
+  }
 
   async refresh() {
     if (!storage.storageAvailable()) return this.dispatch('catalog', { unavailable: true });
@@ -55,6 +60,9 @@ export class Catalog {
   }
 
   async execute(action: string, value: unknown) {
+    if (action === 'prepare-bundle') return this.exports.prepare(String(value));
+    if (action === 'save-bundle') return this.exports.save();
+    if (action === 'close-bundle') return this.exports.close();
     if (action === 'cancel') { this.pending = null; return; }
     if (action === 'apply' && this.pending) {
       const plan = this.pending;

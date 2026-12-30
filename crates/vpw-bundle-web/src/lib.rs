@@ -2,6 +2,7 @@
 #![cfg(target_arch = "wasm32")]
 
 mod blob;
+mod sources;
 
 use blob::BlobReader;
 use std::cell::Cell;
@@ -16,7 +17,7 @@ fn error(e: impl std::fmt::Display) -> JsValue {
 }
 
 enum Operation {
-    Export(BundleEncoder<BlobReader>),
+    Export(BundleEncoder<Box<dyn Read>>),
     Extract(EntryDecoder<BlobReader>),
 }
 
@@ -25,6 +26,7 @@ pub struct BundleJob {
     operation: Option<Operation>,
     bytes_read: Rc<Cell<u64>>,
     index: Option<String>,
+    footer: Option<Vec<u8>>,
 }
 
 #[wasm_bindgen]
@@ -35,23 +37,13 @@ impl BundleJob {
         blobs: Vec<Blob>,
         rom_set: Option<String>,
     ) -> Result<Self, JsValue> {
-        if names.len() != blobs.len() {
-            return Err(error("Missing bundle sources"));
-        }
         let bytes_read = Rc::default();
-        let mut files = Vec::new();
-        for (name, blob) in names.into_iter().zip(blobs) {
-            files.push((
-                name,
-                blob.size() as u64,
-                BlobReader::new(blob, &bytes_read)?,
-            ));
-        }
-        let encoder = BundleEncoder::new(files, rom_set).map_err(error)?;
+        let encoder = sources::encoder(names, blobs, rom_set, &bytes_read)?;
         Ok(Self {
             operation: Some(Operation::Export(encoder)),
             bytes_read,
             index: None,
+            footer: None,
         })
     }
 
@@ -63,6 +55,11 @@ impl BundleJob {
         let index = package
             .bundle_index()
             .ok_or_else(|| error("Expected a VPB bundle"))?;
+        let footer = if entry.is_none() && package.manifest().rom_index().is_some() {
+            Some(index.without_firmware_footer().map_err(error)?)
+        } else {
+            None
+        };
         let index = serde_json::to_string(index).map_err(error)?;
         let operation = match entry {
             Some(i) => Some(Operation::Extract(
@@ -74,6 +71,7 @@ impl BundleJob {
             operation,
             bytes_read,
             index: Some(index),
+            footer,
         })
     }
 
@@ -84,6 +82,10 @@ impl BundleJob {
 
     pub fn index(&self) -> Option<String> {
         self.index.clone()
+    }
+
+    pub fn footer(&mut self) -> Option<Vec<u8>> {
+        self.footer.take()
     }
 
     /// Return one transferable buffer. The next call waits for the sink's acknowledgement.

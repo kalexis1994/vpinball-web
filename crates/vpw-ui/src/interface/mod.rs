@@ -1,6 +1,7 @@
 //! Portable screen state, navigation, focus and semantic controls. Platform
 //! effects are returned to the caller so rendering never performs file I/O.
 mod cabinet;
+mod export;
 pub use cabinet::CabinetAction;
 mod gallery;
 mod graphics;
@@ -27,6 +28,7 @@ pub enum Screen {
     Home,
     Content,
     Review,
+    Export,
     Settings,
     PauseAudio,
     Graphics {
@@ -46,6 +48,7 @@ pub struct Interface {
     index: usize,
     ready_only: bool,
     capture: Option<String>,
+    export: export::Export,
 }
 
 impl Default for Interface {
@@ -59,6 +62,7 @@ impl Default for Interface {
             index: 0,
             ready_only: false,
             capture: None,
+            export: Default::default(),
         }
     }
 }
@@ -70,7 +74,7 @@ impl Interface {
         self.index = 0;
         self.capture = None;
         self.ready_only = false;
-        if screen != Screen::Content {
+        if !matches!(screen, Screen::Content | Screen::Export) {
             self.model.search.clear();
         }
         if screen == Screen::Pause {
@@ -83,6 +87,7 @@ impl Interface {
             Home => "Pinball",
             Content => "Content",
             Review => "Review import",
+            Export => "Export as Bundle",
             Settings => "Settings",
             PauseAudio => "Audio",
             Graphics { .. } => "Graphics",
@@ -98,6 +103,7 @@ impl Interface {
             }
             Home => home::empty(&mut page, m),
             Content | Review => library::draw(&mut page, m, self.index),
+            Export => export::draw(&mut page, &self.export, self.index),
             Settings => {
                 settings::draw(&mut page, m, &self.tab, self.capture.as_deref(), self.index)
             }
@@ -169,6 +175,7 @@ impl Interface {
                 self.focus.clear();
             }
             "back" | "cancel" => match self.screen {
+                Export => return self.close_export(),
                 Review => {
                     self.model.review = None;
                     self.show(Content);
@@ -201,6 +208,12 @@ impl Interface {
                 settings::change(&mut self.model.settings, arg, amount);
                 return json!(["settings", self.model.settings]);
             }
+            "export" if self.screen == Content => {
+                if let Some(row) = index {
+                    return self.prepare_export(row);
+                }
+            }
+            "save-bundle" if self.screen == Export => return self.save_export(),
             "launch" | "drop-table" => {
                 if let Some(t) = index.and_then(|i| self.model.catalog.tables.get(i)) {
                     let id = t.id.clone();

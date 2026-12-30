@@ -91,6 +91,14 @@ pub fn detect(script: &str) -> RomRequirement {
         return RomRequirement::NotNeeded;
     }
 
+    if names.len() > 1
+        && let Some(selected) = selection::active_set(&lower)
+        && let Some(index) = names
+            .iter()
+            .position(|name| name.eq_ignore_ascii_case(&selected))
+    {
+        names[..=index].rotate_right(1);
+    }
     match names.split_first() {
         Some((first, rest)) => RomRequirement::Required {
             game_name: first.clone(),
@@ -99,6 +107,8 @@ pub fn detect(script: &str) -> RomRequirement {
         None => RomRequirement::RequiredUnknown,
     }
 }
+
+mod selection;
 
 fn uses_pinmame(line: &str, in_display: bool) -> bool {
     PINMAME_MARKERS.iter().any(|&marker| match marker {

@@ -21,9 +21,10 @@ self.onmessage = async ({ data }: MessageEvent<BundleRequest | 'next'>) => {
       self.postMessage({ kind: 'chunk', bytes, readBytes } satisfies BundleResponse, [bytes.buffer]);
     } else {
       const index = JSON.parse(job.index()!);
+      const footer = job.footer() as Uint8Array<ArrayBuffer> | undefined;
       job.free();
       job = undefined;
-      self.postMessage({ kind: 'done', index, readBytes, wasmBytes: memory.buffer.byteLength } satisfies BundleResponse);
+      self.postMessage({ kind: 'done', index, footer, readBytes, wasmBytes: memory.buffer.byteLength } satisfies BundleResponse);
     }
   } catch (error) {
     self.postMessage({ kind: 'error', message: error instanceof Error ? error.message : String(error) } satisfies BundleResponse);

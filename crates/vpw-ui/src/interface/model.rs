@@ -64,6 +64,7 @@ impl Table {
                     .rsplit_once('.')
                     .filter(|(_, extension)| {
                         extension.eq_ignore_ascii_case("vpx")
+                            || extension.eq_ignore_ascii_case("vpb")
                             || extension.eq_ignore_ascii_case("vpw")
                     })
                     .map_or(&self.file_name, |(stem, _)| stem)

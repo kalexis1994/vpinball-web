@@ -7,6 +7,8 @@ export interface ExportRequest {
   kind: 'export';
   sources: BundleSource[];
   romSet?: string;
+  /** Total uncompressed size when repacking a verified VPB. */
+  originalBytes?: number;
 }
 
 export type BundleRequest = ExportRequest | { kind: 'read'; blob: Blob; entry?: number };
@@ -26,5 +28,5 @@ export interface BundleIndex {
 
 export type BundleResponse =
   | { kind: 'chunk'; bytes: Uint8Array<ArrayBuffer>; readBytes: number }
-  | { kind: 'done'; index: BundleIndex; readBytes: number; wasmBytes: number }
+  | { kind: 'done'; index: BundleIndex; footer?: Uint8Array<ArrayBuffer>; readBytes: number; wasmBytes: number }
   | { kind: 'error'; message: string };

@@ -32,6 +32,54 @@ fn center(ui: &Runtime, id: &str) -> Vec2 {
 }
 
 #[test]
+fn bundle_review_requires_valid_files_and_returns_to_the_selected_row() {
+    for (width, height) in [(320, 640), (390, 844), (844, 390), (1280, 720)] {
+        let mut ui = start();
+        send(&mut ui, "resize", json!({"width":width,"height":height}));
+        send(
+            &mut ui,
+            "catalog",
+            json!({"tables":[{"id":"one","fileName":"One.vpx"}]}),
+        );
+        send(&mut ui, "activate", json!(["settings"]));
+        send(&mut ui, "activate", json!(["content"]));
+        center(&ui, "export:0");
+        assert_eq!(
+            send(&mut ui, "activate", json!(["export:0"]))["effect"],
+            json!(["prepare-bundle", "one"])
+        );
+        send(
+            &mut ui,
+            "bundle",
+            json!(["review", {"problem":"Missing firmware"}]),
+        );
+        assert!(
+            ui.dispatch("activate", json!(["save-bundle"]))
+                .unwrap()
+                .is_empty()
+        );
+        send(
+            &mut ui,
+            "bundle",
+            json!(["review", {"filename":"One.vpb", "files":[["One.vpx",42],["one.zip",10]]}]),
+        );
+        center(&ui, "save-bundle");
+        assert_eq!(
+            send(&mut ui, "submit", Value::Null)["effect"],
+            json!(["save-bundle"])
+        );
+        send(&mut ui, "bundle", json!(["progress", 12, 9]));
+        center(&ui, "cancel");
+        assert_eq!(
+            send(&mut ui, "back", Value::Null)["effect"],
+            json!(["close-bundle"])
+        );
+        assert_eq!(ui.state.screen, Screen::Content);
+        assert_eq!(ui.page.as_ref().unwrap().focus, "export:0");
+    }
+}
+
+#[test]
 fn bound_keys_do_not_duplicate_and_escape_cancels_capture() {
     let mut ui = start();
     send(&mut ui, "activate", json!(["settings"]));

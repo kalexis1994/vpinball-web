@@ -10,6 +10,7 @@ struct Row {
     status: String,
     ok: bool,
     action: String,
+    export: Option<usize>,
     thumbnail: Option<String>,
 }
 
@@ -39,6 +40,7 @@ fn catalog(m: &Model) -> Vec<Row> {
             ok,
             thumbnail: (t.thumb_mime.is_some() || t.machine.is_some()).then(|| t.id.clone()),
             action: format!("drop-table:{index}"),
+            export: (!t.file_name.to_ascii_lowercase().ends_with(".vpw")).then_some(index),
         });
     }
     for (index, pack) in m.catalog.packs.iter().enumerate() {
@@ -49,6 +51,7 @@ fn catalog(m: &Model) -> Vec<Row> {
                 status: "Stored locally".into(),
                 ok: true,
                 action: format!("drop-pack:{index}"),
+                export: None,
                 thumbnail: None,
             });
         }
@@ -63,6 +66,7 @@ fn catalog(m: &Model) -> Vec<Row> {
             status: "Stored locally".into(),
             ok: true,
             action: format!("drop-rom:{index}"),
+            export: None,
             thumbnail: None,
         });
     }
@@ -81,6 +85,7 @@ fn review(m: &Model) -> Vec<Row> {
             status,
             ok,
             action: String::new(),
+            export: None,
             thumbnail: None,
         })
     };
@@ -146,6 +151,7 @@ fn review(m: &Model) -> Vec<Row> {
                 } else {
                     String::new()
                 },
+                export: None,
                 ok: true,
                 thumbnail: None,
             },
@@ -208,9 +214,9 @@ pub(super) fn draw(p: &mut Page, m: &Model, index: usize) {
     }
     if !reviewing && bottom - y > 134. {
         let tip = if m.catalog.loose_only {
-            "Loose VPX, VPW and ROM files only"
+            "VPX, VPB and ROM files only"
         } else {
-            "Drop VPX, VPW and ZIP files here"
+            "Drop VPX, VPB and ZIP files here"
         };
         let usage = if w > 550. {
             format!(
@@ -236,7 +242,15 @@ pub(super) fn draw(p: &mut Page, m: &Model, index: usize) {
         return;
     }
     p.start_body();
-    let step = (if w < 500. { 110_f32 } else { 96. }).min((bottom - y).max(70.));
+    let stacked = w < 560. && rows.iter().any(|row| row.export.is_some());
+    let step = (if stacked {
+        140_f32
+    } else if w < 500. {
+        110.
+    } else {
+        96.
+    })
+    .min((bottom - y).max(70.));
     let range = p.page_range(index, rows.len(), ((bottom - y) / step) as usize);
     for (line, i) in range.enumerate() {
         let row = &rows[i];
@@ -248,7 +262,7 @@ pub(super) fn draw(p: &mut Page, m: &Model, index: usize) {
             .fill(Rect::new(x + 5., top + 10., 3., b.size.y - 20.), 1., ink);
         let mut left = x + 18.;
         if let Some(id) = &row.thumbnail
-            && w > 530.
+            && w > 630.
         {
             p.node(
                 id,
@@ -260,7 +274,16 @@ pub(super) fn draw(p: &mut Page, m: &Model, index: usize) {
                 .image(id, Rect::new(left, top + 6., 92., b.size.y - 12.));
             left += 106.;
         }
-        let available = x + w - left - if row.action.is_empty() { 14. } else { 112. };
+        let stacked_actions = stacked && row.export.is_some();
+        let available = x + w
+            - left
+            - if row.action.is_empty() || stacked_actions {
+                14.
+            } else if row.export.is_some() {
+                278.
+            } else {
+                112.
+            };
         p.frame.line(
             &row.title,
             Rect::new(left, top + 7., available, 24.),
@@ -291,12 +314,27 @@ pub(super) fn draw(p: &mut Page, m: &Model, index: usize) {
             Rect::new(left, top + 6., available, 26.),
         );
         p.node("", &row.status, if row.ok { "ok" } else { "warn" }, status);
+        let button_y = if stacked_actions {
+            top + step - 58.
+        } else {
+            top + 11.
+        };
+        if let Some(table) = row.export {
+            let bx = if stacked_actions { left } else { x + w - 266. };
+            p.button(
+                &format!("export:{table}"),
+                "Export as Bundle",
+                Rect::new(bx, button_y, x + w - 108. - bx, 42.),
+                true,
+            );
+            p.nodes.last_mut().unwrap().label = format!("Export as Bundle · {}", row.title);
+        }
         if !row.action.is_empty() {
             let layout = row.action.starts_with("layout:");
             p.button(
                 &row.action,
                 if layout { "Next layout" } else { "Remove" },
-                Rect::new(x + w - 100., top + 11., 86., 42.),
+                Rect::new(x + w - 100., button_y, 86., 42.),
                 false,
             );
             p.nodes.last_mut().unwrap().label = if layout {

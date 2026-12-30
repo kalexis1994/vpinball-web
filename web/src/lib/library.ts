@@ -121,7 +121,6 @@ export async function loadLibrary(): Promise<TableEntry[]> {
 let worker: Worker | null = null;
 let nextRequestId = 0;
 
-/** Parses a `.vpx` in the worker, off the main thread. */
 /**
  * Reads a `.vpx` without storing anything.
  *
@@ -133,7 +132,21 @@ export function parseTable(bytes: ArrayBuffer): Promise<ParsedTable> {
   return parseInWorker(bytes);
 }
 
-function parseInWorker(bytes: ArrayBuffer): Promise<ParsedTable> {
+export async function parseTableFile(file: File): Promise<ParsedTable> {
+  if (!/\.vpb$/i.test(file.name)) return parseTable(await file.arrayBuffer());
+  const { inspectImport } = await import('./bundle/import');
+  const { identity, view, set } = await inspectImport(file);
+  const parsed = await parseInWorker(await view.arrayBuffer(), set);
+  parsed.meta.bundleId = identity;
+  return parsed;
+}
+
+export function sameEdition(entry: TableEntry, file: File, parsed: ParsedTable | null) {
+  return entry.fileName === file.name && entry.fileSize === file.size
+    && entry.bundleId === parsed?.meta.bundleId;
+}
+
+function parseInWorker(bytes: ArrayBuffer, scopedSet?: string): Promise<ParsedTable> {
   const current = (worker ??= new ParseWorker());
   const id = String(nextRequestId++);
 
@@ -162,7 +175,7 @@ function parseInWorker(bytes: ArrayBuffer): Promise<ParsedTable> {
     current.addEventListener('messageerror', onError);
     // We transfer the buffer: no copy, but `bytes` becomes unusable here.
     try {
-      current.postMessage({ id, bytes } satisfies ParseRequest, [bytes]);
+      current.postMessage({ id, bytes, scopedSet } satisfies ParseRequest, [bytes]);
     } catch (error) {
       cleanup();
       reject(error);
@@ -171,8 +184,8 @@ function parseInWorker(bytes: ArrayBuffer): Promise<ParsedTable> {
 }
 
 /**
- * Adds a table to the library. If there is already one with the same name and
- * size, it replaces it instead of duplicating it.
+ * Match loose tables by name and size. A bundle must also have the same
+ * verified index digest before it can replace an existing edition.
  */
 export async function addTable(file: File, known?: ParsedTable, glass?: File, flexMedia?: Blob,
   music?: Map<string, Blob>): Promise<TableEntry> {
@@ -198,10 +211,10 @@ function newId(): string {
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
-  const parsed = known ?? (await parseInWorker(await file.arrayBuffer()));
+  const parsed = known ?? (await parseTableFile(file));
 
   const existing = (await loadLibrary()).find(
-    (e) => e.fileName === file.name && e.fileSize === file.size,
+    (e) => sameEdition(e, file, parsed),
   );
   const id = existing?.id ?? newId();
 
@@ -315,11 +328,22 @@ async function readCompanion(key: string): Promise<Uint8Array | undefined> {
   return blob && new Uint8Array(await blob.arrayBuffer());
 }
 
-/** Bytes of the `.vpx`, for when the player can load it. */
+/** The player gets a VPX or a VPB with separately paged firmware. */
 export async function readTableFile(id: string): Promise<Uint8Array> {
   const blob = await readLibraryBlob(id);
   if (!blob) throw new Error(`table ${id} is not in the library`);
+  if (blob instanceof File && /\.vpb$/i.test(blob.name)) {
+    const { playbackBlob } = await import('./bundle/import');
+    return new Uint8Array(await (await playbackBlob(blob)).arrayBuffer());
+  }
   return new Uint8Array(await blob.arrayBuffer());
+}
+
+export async function readBundleRom(id: string, set: string) {
+  const blob = await readLibraryBlob(id);
+  if (!blob) throw new Error('Missing bundle');
+  const { scopedFirmware } = await import('./bundle/import');
+  return scopedFirmware(blob, set);
 }
 
 // Derived previews are independent of the original screenshot and can be

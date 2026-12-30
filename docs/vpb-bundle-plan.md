@@ -1,7 +1,7 @@
 # Visual Pinball Bundle implementation plan
 
-**Status** — Stages 0 and 1 complete. Stage 2 is implemented and tested
-in desktop Chrome. Physical Samsung S24 Ultra validation remains open.
+**Status** — Stages 0 and 1 complete. Stages 2 and 3 implemented in desktop
+Chrome. Physical Samsung S24 Ultra validation remains open.
 
 **Goal** — From **Settings → Content**, choose **Export as Bundle** on a table,
 save one `.vpb` locally, then import it into an empty library and play offline.
@@ -142,21 +142,57 @@ successful retry. Report device results separately from desktop emulation.
 
 ### 3. Add Export as Bundle to Content
 
-- [ ] Add the per-table action in the [Rust Content screen](../crates/vpw-ui/src/interface/library.rs)
+- [x] Add the per-table action in the [Rust Content screen](../crates/vpw-ui/src/interface/library.rs)
   with keyboard, touch, controller and accessible labels. Keep selection,
   review, progress, cancellation and errors in Rust. Limit browser code to
   file access, worker transport and storage.
-- [ ] Resolve the exact active firmware, including embedded and compatible
+- [x] Resolve the exact active firmware, including embedded and compatible
   sets, using the same rules as playback. Show included files, missing
   requirements, size estimate and final filename. Exclude saves, scores,
   settings and caches by default.
-- [ ] Import VPB into a separate empty browser profile. Keep assets scoped
+- [x] Import VPB into a separate empty browser profile. Keep assets scoped
   to the table. Prevent accidental replacement of another edition or ROM.
   Block a complete export when required media is missing or unsupported.
 
 **Exit** — Export, reimport and complete a local game with the original
 library unavailable. Verify a second export preserves the selected assets.
 Test dismissing the save dialog and removing a required ROM.
+
+The [browser corpus](../web/tests/bundle-roundtrip.spec.ts) starts from loose
+VPX files, ZIPs and optional DirectB2S files. Export accepts VPX and VPB.
+It keeps the original bundle in IndexedDB and supplies the player with a
+separate firmware range. Re-export verifies the original payloads and uses
+any replacement DirectB2S attached to the same edition. The current media
+guard checks linked FlexDMD files, music and matching ROM-keyed PinUp packs.
+Packs selected by script under other names still need stage 4 associations.
+
+For a local run, build both WASM modules and the release `vpw-package` CLI.
+Set `VPW_BUNDLE_CASES` to an absolute JSON file path. Each array entry has
+`name`, `inputs` (absolute file paths) and `set` (expected firmware name or
+`null`). Set `VPW_BUNDLE_PLAY=1` to verify startup and `VPW_FULL_GAME=1` to
+play through Whoa Nellie in development. Run
+`npm --prefix web test -- bundle-roundtrip.spec.ts --workers=2`.
+With `VPW_TEST_PREVIEW=1` and the same `VPW_BASE` as the production build,
+the test goes offline after reimport and reloads before the second export.
+Keep the fixtures, ROMs and generated bundles outside version control.
+
+Desktop Chrome validation covered 33 editions with 30 firmware ZIP inputs
+and four DirectB2S files. Three tables ran without firmware. The native
+verifier checked both downloads, the first index against every input SHA-256
+and the second index against the first. Each restored table started in a new
+browser context with an empty global ROM store and development assets blocked.
+Whoa Nellie completed three balls and reached Game Over with 177 points.
+The first Twilight Zone run exposed a numeric `Select Case` in the script.
+The corrected detector selected `tz_94h` and the repeat run passed.
+In the production build under `/vpinball-web/`, Circus survived an offline
+reload, exported a matching second bundle and entered gameplay. The service
+worker now caches the default environment map and tolerates differing Origin
+headers for same-origin versioned assets.
+
+The [Content tests](../web/tests/content-export.spec.ts) use a simulated file
+picker and real browser storage to exercise dismissal, retry and ROM removal.
+The corpus uses the browser's download path. Physical devices and the
+operating system's native save dialog still require manual testing.
 
 ### 4. Include multimedia and external companions
 

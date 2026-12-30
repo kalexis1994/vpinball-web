@@ -44,7 +44,7 @@ impl FileRole {
 }
 
 /// Describes the caller's selection. The table loader validates it against the script.
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Firmware {
     Undeclared {},
@@ -62,7 +62,7 @@ impl Firmware {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BundleFile {
     pub path: String,
@@ -74,7 +74,7 @@ pub struct BundleFile {
     pub sha256: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BundleIndex {
     pub firmware: Firmware,

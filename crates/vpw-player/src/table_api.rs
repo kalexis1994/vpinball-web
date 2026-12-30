@@ -1,4 +1,4 @@
-//! Bridge to JS for reading VPX and VPW files from the menu.
+//! Bridge to JS for reading tables and bundles from the menu.
 //!
 //! This crate is the app's only wasm<->JS boundary, so the bindings for the
 //! table library live here even though the logic is in `vpw-table`.
@@ -126,10 +126,14 @@ impl TableInfo {
     }
 }
 
-/// Reads a VPX or VPW and returns its summary for the menu.
+/// Validate a paged VPB firmware set against the same script rules as native loading.
 #[wasm_bindgen(js_name = readTable)]
-pub fn read_table(bytes: &[u8]) -> Result<TableInfo, JsError> {
-    let inner = vpw_table::summarize(bytes).map_err(|e| JsError::new(&e.to_string()))?;
+pub fn read_table(bytes: &[u8], scoped_set: Option<String>) -> Result<TableInfo, JsError> {
+    let mut inner = vpw_table::summarize(bytes).map_err(|e| JsError::new(&e.to_string()))?;
+    if let Some(set) = scoped_set {
+        inner.rom = inner.rom.with_embedded_set(&set)?;
+        inner.rom_embedded = true;
+    }
     Ok(TableInfo {
         inner,
         launcher: vpw_table::launcher::read(bytes),

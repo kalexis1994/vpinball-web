@@ -127,7 +127,9 @@ async function provideHostLibraries(h: PlayerHost): Promise<void> {
  * A table whose ROM is missing still loads: the ball rolls, the flippers work,
  * and nothing scores, which is the honest outcome rather than a failure.
  */
-async function provideRom(h: PlayerHost, rom: RomInfo | undefined): Promise<void> {
+async function provideRom(h: PlayerHost, rom: RomInfo | undefined, scopedZip?: Blob): Promise<void> {
+  await h.call('clearRoms');
+  runningSet = null;
   // Both of these used to be silent, and both leave the player with a table
   // that renders, rolls a ball, takes a coin and starts nothing — because the
   // rules of the game are on a board that was never handed over.
@@ -135,8 +137,8 @@ async function provideRom(h: PlayerHost, rom: RomInfo | undefined): Promise<void
     console.warn('[player] this table did not say which ROM it needs');
     return;
   }
-  if (!rom.embedded) {
-    const zip = (await readRom(rom.name)) ?? (await devRom(rom.name));
+  if (scopedZip || !rom.embedded) {
+    const zip = scopedZip ?? (await readRom(rom.name)) ?? (await devRom(rom.name));
     if (!zip) {
       console.warn(`[player] import ${rom.name}.zip to start the machine`);
       return;
@@ -300,6 +302,7 @@ export function loadTable(
   rom?: RomInfo,
   fetchBackglass?: () => Promise<Uint8Array | undefined>,
   fetchFlexMedia?: () => Promise<Uint8Array | undefined>,
+  scopedZip?: Blob,
 ): Promise<LoadStats> {
   const cacheKey = `${key}|${rom?.name ?? ''}`;
   if (loaded?.key === cacheKey) return loaded.stats;
@@ -307,7 +310,7 @@ export function loadTable(
 
   const stats = (async () => {
     const h = await host();
-    await provideRom(h, rom);
+    await provideRom(h, rom, scopedZip);
     const t0 = performance.now();
     const bytes = await fetchBytes();
     const fetchMs = performance.now() - t0;
@@ -327,7 +330,7 @@ export function loadTable(
     return { ...s, bytes: size, fetchMs };
   })();
 
-  loaded = { key: cacheKey, stats, bake: signal => ensureGiBake(signal, key, fetchBytes, rom) };
+  loaded = { key: cacheKey, stats, bake: signal => ensureGiBake(signal, key, fetchBytes, rom, scopedZip) };
   // If it fails, forget it so it can be retried.
   stats.catch(() => {
     if (loaded?.stats === stats) forgetLoadedTable();
@@ -404,6 +407,7 @@ async function ensureGiBake(
   key: string,
   fetchBytes: () => Promise<Uint8Array>,
   rom?: RomInfo,
+  scopedZip?: Blob,
 ): Promise<void> {
   const h = await host();
   signal.throwIfAborted();
@@ -435,7 +439,7 @@ async function ensureGiBake(
   // it switches together instead of guessing from names.
   const bytes = await fetchBytes();
   signal.throwIfAborted();
-  const zip = rom?.name && !rom.embedded ? ((await readRom(rom.name)) ?? (await devRom(rom.name))) : null;
+  const zip = scopedZip ?? (rom?.name && !rom.embedded ? ((await readRom(rom.name)) ?? (await devRom(rom.name))) : null);
   signal.throwIfAborted();
   setBakeStep('tracing');
   const result = await new Promise<BakeResponse>((resolve, reject) => {

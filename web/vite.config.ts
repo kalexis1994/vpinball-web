@@ -187,7 +187,7 @@ function pwa(): Plugin {
       // table images and the ROMs are not here and never will be — they are the
       // player's own files and they live in IndexedDB.
       assets = Object.keys(bundle).filter(name => !name.endsWith('.map') && !name.includes('ffmpeg-core')
-        && !/^assets\/(bundle-|transfer\.worker-|vpw_bundle_web_bg-)/.test(name));
+        && !/^assets\/(bundle-|transfer-|transfer\.worker-|vpw_bundle_web_bg-)/.test(name));
 
       this.emitFile({
         type: 'asset',
@@ -241,6 +241,7 @@ function pwa(): Plugin {
       const shell = [
         base,
         ...assets.map((a) => base + a),
+        `${base}env/bar.hdr`,
         `${base}manifest.webmanifest`,
         `${base}favicon-32.png`,
         `${base}icon-192.png`,
@@ -252,9 +253,9 @@ function pwa(): Plugin {
       // reuses the cache and a build that changed anything gets a new one and
       // sweeps the old away.
       const hash = createHash('sha256').update(shell.join('\n'));
-      // Public icons and the manifest keep their URLs across artwork updates.
+      // Public artwork and the manifest keep their URLs across updates.
       for (const url of shell) {
-        if (url.endsWith('.png') || url.endsWith('.webmanifest')) {
+        if (url.endsWith('.png') || url.endsWith('.hdr') || url.endsWith('.webmanifest')) {
           hash.update(readFileSync(resolve(__dirname, 'dist', url.slice(base.length))));
         }
       }
@@ -314,7 +315,9 @@ self.addEventListener('fetch', (event) => {
   // Everything else carries a content hash in its name, so what is in the cache
   // under a given URL is what that URL means, for ever.
   event.respondWith(
-    caches.match(request).then(
+    // Precache fetches and module requests can carry different Origin headers.
+    // Only the build's immutable, same-origin assets are independent of Vary.
+    caches.match(request, { ignoreVary: url.pathname.startsWith(${JSON.stringify(base + 'assets/')}) }).then(
       (hit) =>
         hit ??
         fetch(request).then((response) => {
@@ -356,6 +359,8 @@ export default defineConfig({
   // than written in: the dev server and a local `vite preview` both live at the
   // root, and hardcoding the repository name would break both.
   base: process.env.VPW_BASE ?? '/',
+  // The preview worker loads the VPB reader only for bundled tables.
+  worker: { format: 'es' },
   plugins: [debugAssets(), telemetrySink(), pwa()],
   // `host: true` binds every interface, not just loopback, so a phone on the
   // same network can open the dev server — which is where "good performance on

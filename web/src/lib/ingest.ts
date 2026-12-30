@@ -19,7 +19,7 @@
 // to remember which table it was for.
 
 import { listZip, NotAZip, readZipEntry, isTableFile, isZip, type ZipEntry } from './archive';
-import { loadLibrary, listRoms, parseTable } from './library';
+import { loadLibrary, listRoms, parseTableFile, sameEdition } from './library';
 import { playableRom } from './romCompatibility';
 import { collectFlexMedia, isFlexMedia } from './flexMedia';
 import { discoverPacks, type PinUpPack } from './pinUpPack';
@@ -145,7 +145,7 @@ export async function planImport(
       continue;
     }
     if (!isZip(file.name)) {
-      errors.push(file.name + ': expected a .vpx, .vpw, .directb2s or .zip file');
+      errors.push(file.name + ': expected a .vpx, .vpb, .directb2s or .zip file');
       continue;
     }
 
@@ -216,7 +216,7 @@ export async function planImport(
     let parsed: ParsedTable | null = null;
     let error: string | null = null;
     try {
-      parsed = await parseTable(await file.arrayBuffer());
+      parsed = await parseTableFile(file);
     } catch (e) {
       error = message(e);
       errors.push(`${candidate.origin}: ${error}`);
@@ -237,7 +237,7 @@ export async function planImport(
       romStatus: rom?.status ?? 'unknown',
       alternates: (rom?.alternates ?? []).map((a) => a.toLowerCase()),
       replaces:
-        stored.find((e) => e.fileName === candidate.name && e.fileSize === file.size) ?? null,
+        stored.find((e) => sameEdition(e, file, parsed)) ?? null,
     });
   }
 

@@ -4,6 +4,36 @@ use std::io::{self, Cursor, Read};
 use vpw_package::{BundleEncoder, CHUNK_BYTES, Package};
 
 #[test]
+fn player_projection_skips_firmware_and_keeps_subsequent_assets_readable() {
+    let mut encoder = BundleEncoder::new(
+        vec![
+            ("game.vpx".into(), 5, &b"table"[..]),
+            ("game.zip".into(), 4, b"PK\x03\x04"),
+            ("game.directb2s".into(), 5, b"glass"),
+        ],
+        Some("game".into()),
+    )
+    .unwrap();
+    let mut bytes = Vec::new();
+    while let Some(block) = encoder.next_chunk().unwrap() {
+        bytes.extend(block);
+    }
+    let index = encoder.finish(&mut bytes).unwrap();
+    let mut view = bytes[..8].to_vec();
+    for file in [&index.files[0], &index.files[2]] {
+        view.extend_from_slice(
+            &bytes[file.offset as usize..(file.offset + file.stored_size) as usize],
+        );
+    }
+    view.extend(index.without_firmware_footer().unwrap());
+    let mut package = Package::open(Cursor::new(view)).unwrap();
+    assert!(package.manifest().rom_index().is_none());
+    assert_eq!(package.read_entry(0).unwrap(), b"table");
+    assert_eq!(package.read_entry(1).unwrap(), b"glass");
+    assert_eq!(index.files.len(), 3);
+}
+
+#[test]
 fn variable_reads_match_native_extraction_across_chunk_boundaries() {
     let source: Vec<_> = (0..2 * CHUNK_BYTES + 1).map(|n| (n % 251) as u8).collect();
     let mut encoder = BundleEncoder::new(

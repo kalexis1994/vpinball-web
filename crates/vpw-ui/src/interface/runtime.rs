@@ -49,6 +49,7 @@ impl Runtime {
             "catalog" => {
                 ui.model.catalog = serde_json::from_value(data).map_err(|e| e.to_string())?
             }
+            "bundle" if ui.screen == Screen::Export => ui.export_event(data)?,
             "review" => {
                 ui.model.review = Some(serde_json::from_value(data).map_err(|e| e.to_string())?);
                 ui.show(Screen::Review);

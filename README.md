@@ -49,7 +49,7 @@ The deployed page ships **no tables and no ROMs**, and neither does this
 repository. A `.vpx` is a hundred megabytes and somebody else's work; a ROM is
 copyrighted firmware. What is deployed is the machine that runs them.
 
-Open **Settings → Content** and add a `.vpw` or `.vpx` by button or by dropping it
+Open **Settings → Content** and add a `.vpb` or `.vpx` by button or by dropping it
 in. It is parsed in a worker and kept in your browser's IndexedDB, so it is
 there next time. If the table needs a ROM the menu says which one — `f14_l1.zip`
 for F-14 Tomcat — and you add the zip the same way. A zip with several tables
@@ -57,6 +57,14 @@ and their ROMs in it can be dropped whole; you are shown what was found before
 anything is kept. Return to **Library** to launch a table. The home screen
 shows available tables and reads [embedded previews and machine profiles](docs/table-packages.md#launcher-artwork)
 when present.
+
+Choose **Export as Bundle** beside a table in **Settings → Content**.
+Review the VPX, active ROM ZIP and optional DirectB2S file, then choose
+**Save Bundle** or **Download**. For downloads, wait for the browser to
+finish before choosing **Done**. Import the resulting `.vpb` on another
+device using the same Content screen. Embedded ROMs stay with their table.
+Scores, settings and generated previews stay local. External multimedia
+packs are [planned separately](docs/vpb-bundle-plan.md#4-include-multimedia-and-external-companions).
 
 For a scripted FullDMD table such as Total Nuclear Annihilation VPW 2.3,
 add the table ZIP and the separate PinUp media ZIP in **Settings → Content**.

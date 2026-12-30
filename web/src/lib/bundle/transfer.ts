@@ -8,6 +8,7 @@ export interface TransferOptions {
 
 export interface TransferResult {
   index: BundleIndex;
+  footer?: Uint8Array<ArrayBuffer>;
   readBytes: number;
   writtenBytes: number;
   peakChunkBytes: number;
@@ -66,7 +67,7 @@ async function transfer(request: BundleRequest, output?: Destination, options: T
     signal?.throwIfAborted();
     await writer?.close();
     return {
-      index: done.index, readBytes: done.readBytes, wasmBytes: done.wasmBytes,
+      index: done.index, footer: done.footer, readBytes: done.readBytes, wasmBytes: done.wasmBytes,
       writtenBytes, peakChunkBytes, elapsedMs: performance.now() - start,
     } satisfies TransferResult;
   } catch (error) {

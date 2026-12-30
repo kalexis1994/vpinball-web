@@ -114,20 +114,25 @@ impl<'a> TableInput<'a> {
         let Some(rom) = &self.rom else {
             return Ok(detected);
         };
-        let matches = match &detected {
+        detected.with_embedded_set(&rom.set)
+    }
+}
+
+impl RomRequirement {
+    /// The browser can page a verified firmware range separately from the VPX.
+    pub fn with_embedded_set(&self, set: &str) -> io::Result<Self> {
+        let matches = match self {
             RomRequirement::Required {
                 game_name,
                 alternates,
             } => {
-                game_name.eq_ignore_ascii_case(&rom.set)
+                game_name.eq_ignore_ascii_case(set)
                     || vpw_spike1::find(game_name)
                         .and_then(vpw_spike1::Game::compatible_parent)
-                        .is_some_and(|set| set.eq_ignore_ascii_case(&rom.set))
-                    || alternates
-                        .iter()
-                        .any(|name| name.eq_ignore_ascii_case(&rom.set))
+                        .is_some_and(|parent| parent.eq_ignore_ascii_case(set))
+                    || alternates.iter().any(|name| name.eq_ignore_ascii_case(set))
                     || (game_name.eq_ignore_ascii_case("tom_14hb")
-                        && rom.set.eq_ignore_ascii_case("tom_13"))
+                        && set.eq_ignore_ascii_case("tom_13"))
             }
             RomRequirement::RequiredUnknown => true,
             RomRequirement::NotNeeded => false,
@@ -135,11 +140,11 @@ impl<'a> TableInput<'a> {
         if !matches {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                format!("embedded ROM {} does not match the table script", rom.set),
+                format!("embedded ROM {set} does not match the table script"),
             ));
         }
         Ok(RomRequirement::Required {
-            game_name: rom.set.clone(),
+            game_name: set.to_owned(),
             alternates: Vec::new(),
         })
     }

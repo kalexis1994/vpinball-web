@@ -13,6 +13,8 @@ export interface RomInfo {
 
 /** A table in the local library. */
 export interface TableEntry {
+  /** Validated VPB index digest. Different editions can have identical names and sizes. */
+  bundleId?: string;
   id: string;
   fileName: string;
   fileSize: number;
@@ -45,7 +47,7 @@ export interface ParsedTable {
 
 /** Title to show: plenty of old tables ship no metadata. */
 export function displayName(t: TableEntry): string {
-  return t.tableName ?? t.fileName.replace(/\.vp[xw]$/i, '');
+  return t.tableName ?? t.fileName.replace(/\.vp[xwb]$/i, '');
 }
 
 export function formatBytes(n: number): string {

@@ -44,7 +44,7 @@ export class Surface {
     private tables: () => TableEntry[], inspect: (files: File[]) => void) {
     this.layer.className = 'semantics';
     this.files.type = 'file';
-    this.files.accept = '.zip,.vpx,.vpw,.directb2s';
+    this.files.accept = '.zip,.vpx,.vpb,.directb2s';
     this.files.multiple = true;
     this.files.hidden = true;
     this.files.onchange = () => {

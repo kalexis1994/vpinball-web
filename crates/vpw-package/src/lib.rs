@@ -5,6 +5,8 @@ mod bundle;
 mod bundle_encoder;
 mod entry_decoder;
 mod format;
+#[cfg(feature = "encode")]
+mod projection;
 pub use bundle::{BundleFile, BundleIndex, Codec, FileRole, Firmware};
 #[cfg(feature = "encode")]
 pub use bundle_encoder::{BundleEncoder, CHUNK_BYTES};

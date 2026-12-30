@@ -1231,6 +1231,12 @@ thread_local! {
     static SAVES: RefCell<HashMap<String, Rc<[u8]>>> = RefCell::new(HashMap::new());
 }
 
+/// Do not resolve a new table's script against an earlier table's private ZIP.
+#[wasm_bindgen(js_name = clearRoms)]
+pub fn clear_roms() {
+    ROMS.with(|roms| roms.borrow_mut().clear());
+}
+
 /// Hands the player a machine's ROM, as the bytes of its `.zip`.
 ///
 /// The name is the set — `f14_l1` — which is what the table's script asks for.

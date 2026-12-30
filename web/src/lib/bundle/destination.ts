@@ -6,7 +6,7 @@ const memoryFallbackLimit = 16 * MiB;
 
 // Leave room for incompressible Zstandard blocks, small frame headers and the index.
 export function outputBudget(request: ExportRequest) {
-  const bytes = request.sources.reduce((sum, file) => sum + file.blob.size, 0);
+  const bytes = request.originalBytes ?? request.sources.reduce((sum, file) => sum + file.blob.size, 0);
   return Math.ceil(bytes * 1.01) + 1024 * request.sources.length + MiB + 44;
 }
 

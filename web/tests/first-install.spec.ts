@@ -48,6 +48,17 @@ test('first offline install keeps the current screen open', async ({ page }) => 
   )).toBe('navigate');
 });
 
+test('the installed player can open Content after an offline reload', async ({ page, context }) => {
+  await page.goto('./');
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await context.setOffline(true);
+  await page.reload();
+  expect(await page.evaluate(async () => (await fetch('env/bar.hdr')).ok)).toBe(true);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Content' }).click();
+  await expect(page.getByRole('button', { name: 'Add files' })).toBeVisible();
+});
+
 test('the installed player caches each launcher and tab icon under its base path', async ({ page }) => {
   await page.goto('./');
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
