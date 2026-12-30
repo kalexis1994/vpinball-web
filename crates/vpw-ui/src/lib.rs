@@ -9,5 +9,5 @@ pub mod theme;
 pub mod widgets;
 
 pub use input::{Control, Input, Interaction, Panel, Rect};
-pub use paint::{Finish, Frame, FrameImage, GlyphAtlas, Quad};
+pub use paint::{Border, Finish, Frame, FrameImage, GlyphAtlas, Quad};
 pub use pause::{PauseAction, PauseMenu};

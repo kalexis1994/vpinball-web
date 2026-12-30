@@ -18,7 +18,7 @@ impl Image {
         Instance {
             bounds: [origin.x, origin.y, extent.x, extent.y],
             colour: [1.; 4],
-            glyph: [0., 0., 1., 1.],
+            glyph_or_border: [0., 0., 1., 1.],
             shape: [fitted.x, fitted.y, 3., vpw_ui::Finish::Image as u8 as f32],
             geometry: [0.; 4],
         }

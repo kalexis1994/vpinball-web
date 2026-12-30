@@ -146,8 +146,8 @@ impl Card<'_> {
             image_height,
         );
         let frame = &mut page.frame;
-        widgets::plate(frame, b, 10., if selected { CHERRY } else { LINE });
-        widgets::plate(frame, b.expand(if selected { -3. } else { -1. }), 8., PANEL);
+        let (border, width) = if selected { (CHERRY, 3.) } else { (LINE, 1.) };
+        widgets::outlined_plate(frame, b, 10., PANEL, border, width);
         // The photo's antialiased edge must resolve against the card enamel,
         // even when the card lands between physical pixels.
         let poster = frame.fill(image.expand(-2.), 0., accent);

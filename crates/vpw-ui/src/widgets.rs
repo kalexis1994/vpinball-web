@@ -1,6 +1,6 @@
 //! Reusable decorations and control states. All dimensions are logical pixels.
 mod spinner;
-use crate::{Finish, Frame, Rect, theme::*};
+use crate::{Border, Finish, Frame, Quad, Rect, theme::*};
 pub use spinner::spinner;
 use vpw_math::Vec2;
 
@@ -24,6 +24,25 @@ impl State {
 
 pub fn plate(frame: &mut Frame, b: Rect, cut: f32, ink: Ink) {
     frame.fill(b, 0., ink).cut = cut;
+}
+
+/// Measure the border perpendicular to the same contour on all eight edges.
+pub fn outlined_plate(
+    frame: &mut Frame,
+    bounds: Rect,
+    cut: f32,
+    fill: Ink,
+    border: Ink,
+    width: f32,
+) -> &mut Quad {
+    let face = frame.fill(bounds, 0., fill);
+    face.cut = cut;
+    let [red, green, blue, _] = border;
+    face.border = Some(Border {
+        width,
+        rgb: [red, green, blue],
+    });
+    face
 }
 
 pub fn ribbon(frame: &mut Frame, b: Rect) {
@@ -93,9 +112,8 @@ pub fn button(frame: &mut Frame, b: Rect, state: State) {
         State::Focused | State::Pressed => PAPER,
         _ => LINE,
     };
-    plate(frame, b, CUT * s, border);
-    let face = frame.fill(b.expand(-s), 0., base);
-    face.cut = (CUT - 1.) * s;
+    // Only the corner cut scales down on compact controls.
+    let face = outlined_plate(frame, b, CUT * s, base, border, 1.);
     if matches!(state, State::Focused | State::Pressed) {
         face.finish = Finish::Enamel;
     }

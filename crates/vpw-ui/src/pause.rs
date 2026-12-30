@@ -120,8 +120,14 @@ impl PauseMenu {
             0.,
             [4, 4, 18, 210],
         );
-        widgets::plate(&mut frame, panel.expand(2. * s), CUT * s, ICE);
-        widgets::plate(&mut frame, panel, CUT * s, NIGHT);
+        widgets::outlined_plate(
+            &mut frame,
+            panel.expand(2. * s),
+            CUT * s,
+            NIGHT,
+            ICE,
+            2. * s,
+        );
         widgets::cabinet_trim(
             &mut frame,
             Rect {

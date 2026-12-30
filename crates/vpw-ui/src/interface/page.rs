@@ -140,13 +140,14 @@ impl Page {
         }
     }
     pub fn search(&mut self, query: &str, b: Rect) {
-        widgets::plate(
+        widgets::outlined_plate(
             &mut self.frame,
             b,
             6.,
+            PANEL,
             if self.focus == "search" { ICE } else { LINE },
+            1.,
         );
-        widgets::plate(&mut self.frame, b.expand(-1.), 5., PANEL);
         self.frame.line(
             if query.is_empty() {
                 "Search tables"

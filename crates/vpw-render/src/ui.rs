@@ -8,7 +8,9 @@ mod images;
 struct Instance {
     bounds: [f32; 4],
     colour: [f32; 4],
-    glyph: [f32; 4],
+    // Outlined plates have no texture, so their linear border RGB and width
+    // can share the same instance attribute as a glyph's atlas rectangle.
+    glyph_or_border: [f32; 4],
     shape: [f32; 4],
     geometry: [f32; 4],
 }
@@ -156,9 +158,14 @@ impl UiRenderer {
                 self.instances.push(Instance {
                     bounds: [origin.x, origin.y, size.x, size.y],
                     colour: [linear(r), linear(g), linear(b), a],
-                    glyph: quad.uv.map_or([0.; 4], |uv| {
-                        [uv.origin.x, uv.origin.y, uv.size.x, uv.size.y]
-                    }),
+                    glyph_or_border: if let Some(border) = quad.border {
+                        let [r, g, b] = border.rgb.map(|v| linear(v as f32 / 255.));
+                        [r, g, b, border.width]
+                    } else {
+                        quad.uv.map_or([0.; 4], |uv| {
+                            [uv.origin.x, uv.origin.y, uv.size.x, uv.size.y]
+                        })
+                    },
                     shape: [
                         quad.bounds.size.x,
                         quad.bounds.size.y,
@@ -169,7 +176,7 @@ impl UiRenderer {
                         quad.slant * quad.bounds.size.y / frame.size.x,
                         quad.cut,
                         frame.cabinet_progress,
-                        0.0,
+                        f32::from(quad.border.is_some()),
                     ],
                 });
             }

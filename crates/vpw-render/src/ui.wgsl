@@ -5,6 +5,7 @@ struct Out {
     @location(2) colour: vec4f,
     @location(3) uv: vec2f,
     @location(4) material: vec4f,
+    @location(5) @interpolate(flat) border: vec4f,
 }
 
 @group(0) @binding(0) var atlas: texture_2d<f32>;
@@ -12,15 +13,23 @@ struct Out {
 
 @vertex fn vertex(@builtin(vertex_index) index: u32,
     @location(0) bounds: vec4f, @location(1) colour: vec4f,
-    @location(2) glyph: vec4f, @location(3) shape: vec4f, @location(4) geometry: vec4f) -> Out {
+    @location(2) glyph_or_border: vec4f, @location(3) shape: vec4f, @location(4) geometry: vec4f) -> Out {
     let corner = vec2f(f32(index & 1u), f32(index >> 1u));
-    let xy = bounds.xy + corner * bounds.zw + vec2f((0.5-corner.y)*geometry.x,0.);
+    var xy = bounds.xy + corner * bounds.zw + vec2f((0.5-corner.y)*geometry.x,0.);
     var result: Out;
-    result.position = vec4f(xy * vec2f(2.,-2.) + vec2f(-1.,1.), 0., 1.);
     result.local = (corner - 0.5) * shape.xy;
+    if geometry.w > 0. {
+        // Leave room for partial coverage outside a fractional pixel boundary.
+        let padding = corner * 2. - 1.;
+        xy += padding * bounds.zw / max(shape.xy, vec2f(0.001));
+        result.local += padding;
+        result.border = glyph_or_border;
+    } else {
+        result.uv = glyph_or_border.xy + corner * glyph_or_border.zw;
+    }
+    result.position = vec4f(xy * vec2f(2.,-2.) + vec2f(-1.,1.), 0., 1.);
     result.half_size = shape.xy * 0.5;
     result.colour = colour;
-    result.uv = glyph.xy + corner * glyph.zw;
     result.material = vec4f(shape.zw,geometry.yz);
     return result;
 }
@@ -89,7 +98,8 @@ fn steel(p: vec2f) -> vec3f {
     let distance = max(rounded,(q.x+q.y+corner)*0.7071);
     let unit = input.local / input.half_size;
     let uv = unit*0.5+0.5;
-    var coverage = select(clamp(0.5-distance/max(fwidth(distance),0.001),0.,1.),glyph,radius<0.);
+    let pixel = max(fwidth(distance), 0.001);
+    var coverage = select(clamp(0.5-distance/pixel,0.,1.),glyph,radius<0.);
     var colour = input.colour.rgb;
     switch effect {
         case 1: {colour=chrome(uv.y);}
@@ -102,6 +112,13 @@ fn steel(p: vec2f) -> vec3f {
         case 8, 9, 10: {colour=cover(uv,input.half_size*2.,colour,effect);}
         case 11: {colour=steel(unit);}
         default: {}
+    }
+    if input.border.w > 0. {
+        // Offset the signed distance, keeping the same normal width at 45 degrees.
+        // The two areas share a pixel without blending the face over the stroke.
+        let face = clamp(0.5 - (distance + input.border.w) / pixel, 0., 1.);
+        let stroke = coverage - face;
+        return vec4f(colour * face + input.border.rgb * stroke, coverage) * input.colour.a;
     }
     let opacity=input.colour.a*coverage;
     return vec4f(colour*opacity,opacity);

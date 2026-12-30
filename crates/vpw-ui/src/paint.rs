@@ -54,6 +54,13 @@ pub enum Finish {
     CabinetTrim,
 }
 
+/// An inward stroke in logical pixels, sharing the face's opacity during fades.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Border {
+    pub width: f32,
+    pub rgb: [u8; 3],
+}
+
 /// Backends can send rectangles and glyphs through the same ordered draw.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Quad {
@@ -65,6 +72,7 @@ pub struct Quad {
     /// Horizontal displacement per logical unit of height.
     pub slant: f32,
     pub cut: f32,
+    pub border: Option<Border>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -126,6 +134,7 @@ impl Frame {
             finish: Finish::Solid,
             slant: 0.0,
             cut: 0.0,
+            border: None,
         });
         self.quads.last_mut().unwrap()
     }
@@ -172,6 +181,7 @@ impl Frame {
                 finish: Finish::Solid,
                 slant: 0.0,
                 cut: 0.0,
+                border: None,
                 rgba,
                 uv: Some(Rect {
                     origin: origin / atlas,

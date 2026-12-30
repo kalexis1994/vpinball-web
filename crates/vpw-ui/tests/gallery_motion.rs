@@ -23,6 +23,34 @@ fn gallery(count: usize) -> Runtime {
 }
 
 #[test]
+fn gallery_cards_and_search_keep_their_borders_when_focus_moves() {
+    let mut runtime = gallery(2);
+    for (focus, widths) in [("launch:0", [1., 3., 1.]), ("launch:1", [1., 1., 3.])] {
+        runtime.dispatch("focus", json!(focus)).unwrap();
+        let page = runtime.page.as_ref().unwrap();
+        for (id, width) in ["search", "launch:0", "launch:1"].into_iter().zip(widths) {
+            let bounds = page
+                .nodes
+                .iter()
+                .find(|node| node.id == id)
+                .unwrap()
+                .bounds();
+            let plate = page
+                .frame
+                .quads
+                .iter()
+                .find(|quad| quad.bounds == bounds)
+                .unwrap();
+            assert_eq!(
+                plate.border.unwrap().width,
+                width,
+                "{id} with {focus} focused"
+            );
+        }
+    }
+}
+
+#[test]
 fn search_uses_machine_credits_even_when_the_file_was_renamed() {
     let mut runtime = gallery(0);
     runtime

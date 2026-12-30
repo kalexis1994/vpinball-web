@@ -16,8 +16,7 @@ pub(super) fn draw(page: &mut Page) {
     let height = (available - 16.).min(370.);
     let top = 84. + (available - height) * 0.5;
     let panel = Rect::new(column.origin.x, top, column.size.x, height);
-    widgets::plate(&mut page.frame, panel, 12., LINE);
-    widgets::plate(&mut page.frame, panel.expand(-1.5), 11., PANEL);
+    widgets::outlined_plate(&mut page.frame, panel, 12., PANEL, LINE, 1.5);
 
     let center = page.frame.size.x * 0.5;
     let width = (panel.size.x - 32.).min(500.);
