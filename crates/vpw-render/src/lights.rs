@@ -458,7 +458,6 @@ impl Lights {
         )
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn swap_pipelines(&mut self, other: &mut Self) {
         std::mem::swap(&mut self.pipeline, &mut other.pipeline);
         std::mem::swap(&mut self.flat, &mut other.flat);

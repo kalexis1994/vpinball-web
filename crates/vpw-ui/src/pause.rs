@@ -6,6 +6,7 @@ use vpw_math::Vec2;
 pub enum PauseAction {
     Resume,
     Monitor,
+    Benchmark,
     Graphics,
     Audio,
     Camera,
@@ -24,6 +25,7 @@ pub struct PauseMenu {
     pub monitor: MonitorMode,
     pub camera: String,
     pub fullscreen: Option<bool>,
+    pub benchmark: Option<[String; 2]>,
 }
 
 impl PauseMenu {
@@ -34,6 +36,7 @@ impl PauseMenu {
             monitor: monitor.into(),
             camera: "Front".into(),
             fullscreen: Some(false),
+            benchmark: None,
         }
     }
     pub fn handle(&mut self, size: Vec2, event: Input<PauseAction>) -> Option<PauseAction> {
@@ -45,7 +48,7 @@ impl PauseMenu {
         } else {
             1
         };
-        let count = 6 + usize::from(self.fullscreen.is_some());
+        let count = 7 + usize::from(self.fullscreen.is_some());
         let height = 168. + count.div_ceil(columns) as f32 * 60.;
         let scale = (size.x / (columns as f32 * 340.))
             .min(size.y / (height + 16.))
@@ -75,6 +78,7 @@ impl PauseMenu {
                 "Performance monitor",
                 Some(self.monitor != MonitorMode::Off),
             ),
+            (Benchmark, "GPU benchmark", None),
             (Graphics, "Graphics", None),
             (Audio, "Audio", None),
             (Camera, "Camera", None),
@@ -195,6 +199,7 @@ impl PauseMenu {
             let icon = match action {
                 PauseAction::Resume => Icon::Play,
                 PauseAction::Monitor => Icon::Monitor,
+                PauseAction::Benchmark => Icon::Play,
                 PauseAction::Graphics => Icon::Display,
                 PauseAction::Audio => Icon::Speaker,
                 PauseAction::Camera => Icon::Camera,
@@ -219,6 +224,12 @@ impl PauseMenu {
             record(b, start..frame.quads.len());
         }
         let footer = panel.size.y / s - 26.;
+        if let Some(lines) = &self.benchmark {
+            for (line, offset, ink) in [(&lines[0], -9., ICE), (&lines[1], 9., PAPER)] {
+                frame.text(line, at(footer + offset), true, 14. * s, width, ink);
+            }
+            return frame;
+        }
         widgets::ribbon(
             &mut frame,
             Rect::new(center - width / 2., at(footer - 5.).y, 50. * s, 9. * s),

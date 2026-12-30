@@ -32,7 +32,7 @@ for (const table of tables) {
     page.on('console', message => {
       const text = message.text();
       if (/GPU adapter|WebGPU|WebGL|adapter:/.test(text)) adapter.push(text.slice(0, 250));
-      if (/device lost|validation error|panicked|out of memory/i.test(text)) errors.push(text.slice(0, 250));
+      if (/device lost|validation error|graphics device rejected|GI bake failed|panicked|out of memory/i.test(text)) errors.push(text.slice(0, 250));
     });
     const call = (op: string, ...args: unknown[]) => page.evaluate(async ({ op, args }) => {
       const host = await (await import('/src/lib/host.ts')).getHost();
@@ -40,6 +40,40 @@ for (const table of tables) {
     }, { op, args });
     const loop = (): Promise<Loop> => call('loopStats');
     const press = (key: string, ms: number) => page.keyboard.press(key, { delay: ms });
+    const compareShaders = async (phase: string) => {
+      if (process.env.VPW_SHADER_BENCHMARK !== '1') return;
+      const before = await loop();
+      await page.getByRole('button', { name: /^Pause / }).click();
+      const trials = [];
+      const path = resolve(output, name + '.' + phase + '.shaders');
+      for (let round = 0; round < 3; round++) {
+        await page.getByRole('button', { name: 'GPU benchmark' }).click();
+        const status = async () => JSON.parse(await call('shaderBenchmarkStatus'));
+        await expect.poll(async () => (await status())?.state, { timeout: 30000 })
+          .toMatch(/^(done|error)$/);
+        const trial = await status();
+        trials.push(trial);
+        writeFileSync(path + '.json', JSON.stringify({
+          name, phase, revision, bundle, browser: browser.version(), adapter, before, trials,
+        }));
+        await page.screenshot({ path: path + '.png' });
+        expect(trial, JSON.stringify(trial)).toMatchObject({
+          state: 'done', width, height, reference: 'bfb90e3', msaa: before.msaa,
+        });
+        expect.soft(trial.visuallyEquivalent, JSON.stringify(trial)).toBe(true);
+        expect.soft(Math.max(trial.maxDelta, trial.driftMaxDelta)).toBeLessThanOrEqual(1);
+        expect.soft(Math.max(trial.changedPixels, trial.driftPixels)).toBeLessThanOrEqual(width * height / 10000);
+        for (const times of [trial.referenceMs, trial.currentMs]) {
+          expect(times).toHaveLength(12);
+          expect(times.every((ms: number) => Number.isFinite(ms) && ms > 0)).toBe(true);
+        }
+        console.log(name, phase, round, trial.source, trial.beforeMs, trial.afterMs);
+      }
+      await page.getByRole('button', { name: 'Resume' }).click();
+      await expect(page.getByRole('button', { name: /^Pause / })).toBeVisible();
+      await page.waitForTimeout(600);
+      expect(await loop()).toMatchObject({ romRunning: true, romName: before.romName, qualityTier: 0 });
+    };
     const capture = async (phase: string, attempt: number, exercise: () => Promise<void>) => {
       const before = await loop();
       await call('beginFrameCapture');
@@ -80,8 +114,19 @@ for (const table of tables) {
       await page.getByRole('button', { name: /^Pause / }).waitFor({ timeout: 90000 });
       await call('setPerformanceMonitor', true);
       await page.waitForTimeout(6500);
+      if (process.env.VPW_SHADER_BENCHMARK === '1') {
+        // A late lighting upload would invalidate the paused comparison.
+        await expect.poll(() => page.evaluate(async () => {
+          const { onBake } = await import('/src/lib/player.ts');
+          let current = '';
+          const unsubscribe = onBake((step: string) => { current = step; });
+          unsubscribe();
+          return current;
+        }), { timeout: 90000 }).toMatch(/^(done|idle)$/);
+      }
       expect((await loop()).romRunning).toBe(true);
       await capture('attract', 0, () => page.waitForTimeout(5000));
+      await compareShaders('attract');
       let launched = false;
       for (let attempt = 1; !launched && attempt <= 3; attempt++) {
         for (let i = 0; i < 2; i++) {
@@ -99,6 +144,7 @@ for (const table of tables) {
         });
       }
       expect(launched, 'No active ball crossed 500 table units in the measurement window').toBe(true);
+      await compareShaders('launch');
       expect(errors).toEqual([]);
     } finally {
       await page.close();

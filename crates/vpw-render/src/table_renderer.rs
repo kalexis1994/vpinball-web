@@ -15,7 +15,9 @@ use crate::scene::{GpuScene, SceneStats};
 use crate::{FrameError, GpuContext, GpuInitError};
 use vpw_math::Vec3;
 use wgpu::util::DeviceExt;
+mod benchmark;
 mod media_panel;
+pub use benchmark::{BenchmarkReport, ShaderBenchmark};
 
 /// The light shader reads the camera matrix and the lamp rows. Geometry
 /// belongs to the table and a flat bake temporarily overwrites the target.
@@ -1471,28 +1473,7 @@ impl TableRenderer {
                     mirror,
                 );
             }
-            // The head is left out of the views that do not show it. Looking
-            // straight down it is a vertical panel seen edge-on — a grey stripe
-            // across the top of the picture, standing where the glass would be —
-            // and the whole point of that view is that the screen is the glass.
-            let (color, resolve) = self.post.scene_color();
-            crate::pass::draw_full(
-                &mut encoder,
-                color,
-                resolve,
-                &self.post.depth,
-                &self.pipeline,
-                scene,
-                self.dynamic.as_ref(),
-                Some(&self.lights),
-                Some(&self.flashers),
-                self.backdrop
-                    .as_ref()
-                    .filter(|_| desktop)
-                    .map(|glass| &glass.binding),
-                overlay,
-                move |b| b.visible_in(head, room),
-            );
+            self.draw_scene(&mut encoder, scene, head, room, desktop);
         }
         self.post.build_bloom(&mut encoder);
         self.post
@@ -1509,5 +1490,34 @@ impl TableRenderer {
         }
         self.gpu.present(frame);
         Ok(true)
+    }
+
+    /// Replayable once the camera, light lists and probe textures are prepared.
+    fn draw_scene(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        scene: &GpuScene,
+        head: bool,
+        room: bool,
+        desktop: bool,
+    ) {
+        let (color, resolve) = self.post.scene_color();
+        crate::pass::draw_full(
+            encoder,
+            color,
+            resolve,
+            &self.post.depth,
+            &self.pipeline,
+            scene,
+            self.dynamic.as_ref(),
+            Some(&self.lights),
+            Some(&self.flashers),
+            self.backdrop
+                .as_ref()
+                .filter(|_| desktop)
+                .map(|glass| &glass.binding),
+            self.overlay.as_ref().filter(|_| desktop),
+            move |batch| batch.visible_in(head, room),
+        );
     }
 }

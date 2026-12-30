@@ -171,6 +171,8 @@ pub struct Model {
     pub pup_score_window: Option<[f32; 4]>,
     pub notice: String,
     pub monitor: crate::telemetry::MonitorMode,
+    pub benchmark_requested: bool,
+    pub benchmark: Option<[String; 2]>,
     pub fullscreen: Option<bool>,
     pub frame_history: crate::telemetry::FrameHistory,
     pub update: bool,

@@ -70,6 +70,8 @@ def summarize(trace):
 def read_run(directory):
     rows = {}
     for path in sorted(directory.glob("*.json")):
+        if path.name.endswith(".shaders.json"):
+            continue
         trace = json.loads(path.read_text(encoding="utf-8"))
         row = summarize(trace)
         if rows and row.keys() != next(iter(rows.values())).keys():

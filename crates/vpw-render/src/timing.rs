@@ -85,6 +85,21 @@ impl Timer {
         self.skip = 5;
     }
 
+    /// Benchmark passes use a private timer. Resolve before reusing its slots.
+    pub(crate) fn record_scenes(&mut self) {
+        self.recording = true;
+    }
+
+    pub(crate) fn resolve_scene(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        read: &wgpu::Buffer,
+        offset: u64,
+    ) {
+        encoder.resolve_query_set(&self.queries, 3..5, &self.resolve, 0);
+        encoder.copy_buffer_to_buffer(&self.resolve, 0, read, offset, 16);
+    }
+
     pub fn resolve(&self, encoder: &mut wgpu::CommandEncoder) {
         if !self.recording {
             return;

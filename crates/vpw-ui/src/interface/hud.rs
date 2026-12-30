@@ -11,12 +11,14 @@ pub(super) fn pause(p: &mut Page, m: &Model) {
         .unwrap_or("front")
         .to_uppercase();
     menu.fullscreen = m.fullscreen;
+    menu.benchmark.clone_from(&m.benchmark);
     let size = p.frame.size;
     for control in menu.controls(size) {
         use crate::PauseAction::*;
         let id = match control.action {
             Resume => "resume",
             Monitor => "monitor",
+            Benchmark => "benchmark",
             Graphics => "graphics",
             Audio => "audio",
             Camera => "set:camera",

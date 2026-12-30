@@ -15,6 +15,7 @@ mod interface;
 mod pin_display;
 mod rom_archive;
 mod scripted_score;
+mod shader_benchmark;
 pub mod table_api;
 mod touch_switches;
 
@@ -231,6 +232,7 @@ struct Player {
     /// Whether the game is held still. See [`set_paused`].
     paused: bool,
     interface: vpw_ui::interface::Runtime,
+    benchmark: shader_benchmark::Trial,
     next_score: f64,
     touch_switches: touch_switches::TouchSwitches,
 }
@@ -1180,6 +1182,7 @@ pub fn set_camera_view(name: &str) {
         return;
     };
     with_player(|player| {
+        player.cancel_benchmark("Camera changed");
         player.renderer.set_view(view);
         player.interface.state.model.settings["camera"] = serde_json::json!(view_name(view));
         player.interface.rebuild = true;
@@ -2059,6 +2062,7 @@ fn install_and_run(renderer: TableRenderer, surface: Surface) {
         adaptive: true,
         paused: false,
         interface: Default::default(),
+        benchmark: Default::default(),
         next_score: 0.,
         touch_switches: Default::default(),
     }));
@@ -2110,6 +2114,7 @@ pub fn resize_surface(width: u32, height: u32) {
             }
             Surface::Dom { .. } => return,
         }
+        player.cancel_benchmark("Window resized");
         player.full_size = (width, height);
         player.renderer.resize(width, height);
         player.interface.rebuild = true;
@@ -2125,6 +2130,9 @@ pub fn resize_surface(width: u32, height: u32) {
 #[wasm_bindgen(js_name = setVisible)]
 pub fn set_visible(visible: bool) {
     with_player(|player| {
+        if !visible {
+            player.cancel_benchmark("Window hidden");
+        }
         if let Surface::Offscreen { visible: v, .. } = &mut player.surface {
             *v = visible;
         }
@@ -2305,6 +2313,7 @@ pub fn apply_gi_bake(
         })
         .collect();
     with_player(|player| {
+        player.cancel_benchmark("Lighting changed");
         player.renderer.apply_gi_bake(&bake, &group_names);
     });
     Ok(())
@@ -2327,6 +2336,7 @@ pub fn apply_gi_bake(
 #[wasm_bindgen(js_name = setEnvironment)]
 pub fn set_environment(bytes: &[u8]) -> bool {
     with_player(|player| {
+        player.cancel_benchmark("Environment changed");
         player
             .renderer
             .set_environment((!bytes.is_empty()).then_some(bytes))
@@ -2344,6 +2354,7 @@ pub fn set_paused(on: bool) {
             return;
         }
         player.paused = on;
+        player.cancel_benchmark("Pause changed");
         player.interface.state.model.frame_history.interrupt();
         player.stats.interrupt();
         // Coming back, the clock starts from now: the time spent in the menu
@@ -2427,6 +2438,7 @@ pub fn set_adaptive(on: bool) {
 #[wasm_bindgen(js_name = setFlat)]
 pub fn set_flat(on: bool) {
     with_player(|player| {
+        player.cancel_benchmark("Renderer changed");
         player.renderer.set_flat(on);
         // The photographs deserve every pixel: whatever rung the governor
         // was on when the mode arrived, the flat frame is cheap enough for
@@ -2444,6 +2456,7 @@ pub fn set_flat(on: bool) {
 #[wasm_bindgen(js_name = setDayNight)]
 pub fn set_day_night(scale: f32) {
     with_player(|player| {
+        player.cancel_benchmark("Lighting changed");
         player
             .renderer
             .set_day_night((scale >= 0.0).then_some(scale));

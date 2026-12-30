@@ -1,5 +1,8 @@
 # Frame budget and visual regression
 
+For on-device A/B tests of the scene shaders, see the
+[paused WebGPU benchmark](webgpu-benchmark.md).
+
 The first comparison isolates one change to `Items::by_index`. The old renderer
 searched every named item for each primitive's image, appearance, transform
 and linked lamp. With P dynamic primitives and N items, that portion of

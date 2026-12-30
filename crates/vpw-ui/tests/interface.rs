@@ -586,6 +586,24 @@ fn controls_stay_in_bounds_and_reachable_on_small_and_wide_panels() {
 }
 
 #[test]
+fn benchmark_only_runs_from_pause_and_clears_when_leaving() {
+    let mut ui = start();
+    send(&mut ui, "game", Value::Null);
+    assert_eq!(ui.dispatch("activate", json!(["benchmark"])).unwrap(), "");
+    assert!(!ui.state.model.benchmark_requested);
+    send(&mut ui, "togglePause", Value::Null);
+    let settings = ui.state.model.settings.clone();
+    let page = send(&mut ui, "activate", json!(["benchmark"]));
+    assert_eq!(page["live"], false);
+    assert!(ui.state.model.benchmark_requested);
+    assert!(ui.state.model.benchmark.is_some());
+    send(&mut ui, "activate", json!(["resume"]));
+    assert!(!ui.state.model.benchmark_requested);
+    assert!(ui.state.model.benchmark.is_none());
+    assert_eq!(ui.state.model.settings, settings);
+}
+
+#[test]
 fn audio_levels_change_without_leaving_the_paused_game() {
     let mut ui = start();
     send(&mut ui, "game", Value::Null);

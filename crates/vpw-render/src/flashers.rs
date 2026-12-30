@@ -151,7 +151,6 @@ impl Flashers {
         )
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn swap_pipelines(&mut self, other: &mut Self) {
         std::mem::swap(&mut self.alpha, &mut other.alpha);
         std::mem::swap(&mut self.add, &mut other.add);

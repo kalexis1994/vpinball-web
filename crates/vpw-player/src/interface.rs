@@ -48,11 +48,13 @@ impl Player {
         let Some(resized) = self.visible_size() else {
             return;
         };
-        let ui = &mut self.interface;
         if let Some((w, h)) = resized {
+            self.cancel_benchmark("Window resized");
             self.renderer.resize(w, h);
-            ui.rebuild = true;
+            self.interface.rebuild = true;
         }
+        self.advance_benchmark();
+        let ui = &mut self.interface;
         if !ui.needs_frame(now_ms) {
             return;
         }
@@ -154,6 +156,11 @@ pub fn interface_event(kind: &str, json: &str) -> Result<String, JsValue> {
             .as_str()
             .and_then(super::view_from_name);
         let response = player.interface.dispatch(kind, data)?;
+        if previous == Screen::Pause && player.interface.state.screen != Screen::Pause {
+            player.cancel_benchmark("Left pause menu");
+        } else if player.interface.state.model.benchmark_requested {
+            player.request_benchmark();
+        }
         if previous == Screen::PauseAudio
             && matches!(kind, "activate" | "range")
             && let Some(table) = player.table.as_mut()
@@ -167,6 +174,7 @@ pub fn interface_event(kind: &str, json: &str) -> Result<String, JsValue> {
             .and_then(super::view_from_name)
             && (kind == "game" || Some(view) != previous_camera)
         {
+            player.cancel_benchmark("Camera changed");
             player.renderer.set_view(view);
             // Camera changes can land between telemetry samples. Recompute both
             // the score dock and the side column before drawing the new view.

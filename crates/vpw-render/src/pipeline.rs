@@ -333,9 +333,8 @@ impl TablePipeline {
         });
 
         let vertex_attrs = [Some(GpuVertex::layout())];
-        // Native shader trials can load a pre-specialization material module.
-        // The player always uses the dedicated read-only depth entry points.
-        let legacy = cfg!(not(target_arch = "wasm32")) && !material.contains("fn fs_blended(");
+        // The benchmark reference predates the read-only depth entry points.
+        let legacy = !material.contains("fn fs_blended(");
         let make_with = |name: &str,
                          module: &wgpu::ShaderModule,
                          pipeline_layout: &wgpu::PipelineLayout,

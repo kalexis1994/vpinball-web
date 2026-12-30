@@ -66,17 +66,18 @@ def series(path: Path):
     return {key: [(t, fmean(group)) for t, group in data.items()] for key, data in samples.items()}
 
 
-def panel(label, old, new, old_mean, new_mean):
+def panel(label, old, new, old_mean, new_mean, *, paired=False):
     end = max(old[-1][0], new[-1][0], 1)
     peak = max(v for _, v in old + new)
     unit = .02 if peak < .2 else .1 if peak < 1 else 1
     top = max(1, math.ceil(peak / unit)) * unit
-    precision = 3 if max(old_mean, new_mean) < .1 else 2
+    precision = 3 if paired or max(old_mean, new_mean) < .1 else 2
     svg = ['<svg viewBox="0 0 320 118" role="img">',
-           f'<title>{label} in milliseconds over time</title>']
+           f'<title>{label} in milliseconds</title>']
     for y, value in [(10, top), (53, top / 2), (96, 0)]:
         svg.append(f'<path stroke="#344264" d="M26 {y}h282"/><text x="0" y="{y+3}">{value:g}</text>')
-    svg.append(f'<text x="26" y="112">0 s</text><text x="280" y="112">{end / 10:.1f} s</text>')
+    start_label, end_label = ("Pair 1", f"Pair {end+1}") if paired else ("0 s", f"{end / 10:.1f} s")
+    svg.append(f'<text x="26" y="112">{start_label}</text><text x="280" y="112">{end_label}</text>')
     for color, samples in [("#ff89a8", old), ("#63e4ce", new)]:
         points = " ".join(f"{26+282*t/end:.1f},{96-86*v/top:.2f}" for t, v in samples)
         svg.append(f'<polyline points="{points}" fill="none" stroke="{color}" stroke-width="1.8"/>')

@@ -15,10 +15,28 @@ use crate::scene::GpuScene;
 use vpw_table::geometry::Scene;
 use wgpu::util::DeviceExt;
 
-mod shader_variants;
 #[cfg(test)]
 mod ui_test;
-pub use shader_variants::ShaderVariant;
+pub use crate::shader_variants::ShaderVariant;
+
+impl Offscreen {
+    pub fn compile_variant(&self, material: &str, light: &str, flasher: &str) -> ShaderVariant {
+        ShaderVariant::compile(
+            &self.device,
+            &self.queue,
+            self.hdr,
+            self.samples,
+            material,
+            light,
+            flasher,
+        )
+    }
+
+    pub fn swap_variant(&mut self, variant: &mut ShaderVariant) {
+        variant.swap_into(&mut self.pipeline, &mut self.lights, &mut self.flashers);
+        self.reflection_cache.invalidate();
+    }
+}
 
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 

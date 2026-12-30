@@ -92,6 +92,9 @@ impl Interface {
         }
         if screen == Screen::Pause {
             self.focus = "resume".into();
+        } else {
+            self.model.benchmark = None;
+            self.model.benchmark_requested = false;
         }
     }
     pub fn page(&self) -> Page {
@@ -298,6 +301,11 @@ impl Interface {
             }
             "pause" => self.show(Pause),
             "resume" => self.show(Game),
+            "benchmark" if self.screen == Pause => {
+                self.model.benchmark_requested = true;
+                self.model.benchmark =
+                    Some(["Comparing shaders".into(), "Keep the table paused".into()]);
+            }
             "fullscreen" if self.model.fullscreen.is_some() => return json!(["fullscreen"]),
             "monitor" => {
                 self.model.monitor = self.model.monitor.next();

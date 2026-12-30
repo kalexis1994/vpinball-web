@@ -22,6 +22,7 @@ pub mod pipeline;
 pub mod post;
 pub mod preview;
 mod reflection;
+mod shader_variants;
 mod texture_upload;
 mod timing;
 pub use reflection::ReflectionStats;
