@@ -16,7 +16,7 @@ impl Page {
             .find(|node| {
                 node.id == self.focus
                     && node.interactive()
-                    && matches!(node.role, "button" | "file" | "link" | "search")
+                    && matches!(node.role, "button" | "file" | "link" | "search" | "edit")
             })
             .or_else(|| self.control(self.primary.as_deref()?))
     }
@@ -91,7 +91,7 @@ impl Runtime {
         match kind {
             "down" if press.is_none() && !page.capture => {
                 let Some(node) = page.hit(point) else { return };
-                if !matches!(node.role, "button" | "file" | "link" | "search") {
+                if !matches!(node.role, "button" | "file" | "link" | "search" | "edit") {
                     return;
                 }
                 *press = Some(Press {

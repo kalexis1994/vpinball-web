@@ -69,7 +69,10 @@ export function connectEvents(canvas: HTMLCanvasElement, page: () => Page | unde
       return;
     }
     if (event.target instanceof HTMLInputElement && event.key !== 'Tab') return;
-    const range = p.nodes.some(n => n.id === p.focus && n.range);
+    // Keyboard focus can reach the accessibility mirror before the engine
+    // returns the updated page. Queue the adjustment behind that focus event.
+    const range = (event.target instanceof HTMLElement && event.target.getAttribute('role') === 'slider')
+      || p.nodes.some(n => n.id === p.focus && n.range);
     if (range && ['Home', 'End', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
       event.preventDefault();
       void send('adjust', event.key);

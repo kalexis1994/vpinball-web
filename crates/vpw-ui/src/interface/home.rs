@@ -76,7 +76,21 @@ pub(super) fn empty(p: &mut Page, m: &Model) {
         MUTED,
     );
     p.node("", hint, "text", Rect::new(x, y - height, w, height * 0.5));
-    p.button("settings", "Settings", Rect::new(x, y, w, height), true);
+    let settings_width = if m.online { (w - 10.) / 2. } else { w };
+    p.button(
+        "settings",
+        "Settings",
+        Rect::new(x, y, settings_width, height),
+        true,
+    );
+    if m.online {
+        p.button(
+            "online",
+            "Online",
+            Rect::new(center + 5., y, settings_width, height),
+            false,
+        );
+    }
     p.primary = Some("settings".into());
     if m.update {
         p.button(

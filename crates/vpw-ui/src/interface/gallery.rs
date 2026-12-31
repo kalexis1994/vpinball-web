@@ -19,8 +19,16 @@ pub(super) fn draw(page: &mut Page, model: &Model, index: usize, ready_only: boo
     page.frame
         .fill(Rect::new(0., 0., size.x, size.y), 0., NIGHT);
     widgets::cabinet_trim(&mut page.frame, Rect::new(0., 0., size.x, 74.), 0.);
-    let stacked = model.update && width < 392.;
-    let reserved = if model.update && !stacked { 203. } else { 106. };
+    let stacked = (model.update || model.online) && width < 492.;
+    let reserved = if stacked {
+        if model.update && model.online {
+            188.
+        } else {
+            106.
+        }
+    } else {
+        106. + if model.update { 100. } else { 0. } + if model.online { 82. } else { 0. }
+    };
     let logo = (width - reserved).min(228.);
     widgets::plate(&mut page.frame, Rect::new(x, 3., logo, 68.), 9., NIGHT);
     if model.update {
@@ -34,6 +42,14 @@ pub(super) fn draw(page: &mut Page, model: &Model, index: usize, ready_only: boo
             },
             true,
         );
+    }
+    if model.online {
+        let bounds = match (stacked, model.update) {
+            (true, false) => Rect::new(x + width - 94., 3., 94., 32.),
+            (_, true) if !stacked => Rect::new(x + width - 276., 15., 76., 40.),
+            _ => Rect::new(x + width - 176., 15., 76., 40.),
+        };
+        page.button("online", "Online", bounds, false);
     }
     page.button(
         "settings",

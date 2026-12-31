@@ -63,10 +63,30 @@ export class Surface {
 
   pickFiles() { this.files.click(); }
   editText() { this.editor?.focus({ preventScroll: true }); }
+  accountInput() { return this.editor?.isConnected ? this.editor.value : ''; }
 
   // This mirror is read by assistive technology only. No element receives
   // pointer input, and preview lifetimes are independent of accessibility.
   private create(n: NodeInfo) {
+    if (n.role === 'edit') {
+      const input = document.createElement('input');
+      const code = n.id === 'code';
+      input.type = code ? 'password' : n.id === 'email' ? 'email' : 'text';
+      input.setAttribute('autocomplete', code ? 'one-time-code' : n.id);
+      input.inputMode = code ? 'numeric' : n.id === 'email' ? 'email' : 'text';
+      input.maxLength = code ? 8 : n.id === 'email' ? 254 : 20;
+      input.spellcheck = false;
+      input.oninput = () => void this.dispatch('accountText', code ? '*'.repeat(input.value.length) : input.value);
+      input.onfocus = () => { if (this.focus !== n.id) void this.dispatch('focus', n.id); };
+      input.onkeydown = event => {
+        if (event.key !== 'Enter' || event.isComposing || event.repeat) return;
+        event.preventDefault();
+        input.blur();
+        void this.dispatch('activate', ['account:' + (code ? 'verify' : n.id === 'email' ? 'send' : 'claim')]);
+      };
+      this.editor = input;
+      return input;
+    }
     if (n.role === 'search') {
       const input = document.createElement('input');
       input.type = 'search';
@@ -120,7 +140,7 @@ export class Surface {
       next.set(key, el);
       position(el, n.rect);
       if (el instanceof HTMLInputElement) {
-        if (el.value !== n.value && el !== document.activeElement) el.value = n.value ?? '';
+        if (n.role !== 'edit' && el.value !== n.value && el !== document.activeElement) el.value = n.value ?? '';
         el.setAttribute('aria-label', n.label);
       } else if (n.range) {
         el.setAttribute('aria-label', n.label);
@@ -143,7 +163,10 @@ export class Surface {
       if (n.id && n.id === page.focus) focus = el;
     }
     for (const [key, el] of this.peers) {
-      if (!next.has(key)) el.remove();
+      if (!next.has(key)) {
+        if (el instanceof HTMLInputElement) el.value = '';
+        el.remove();
+      }
     }
     for (const [key, job] of this.images) if (!images.has(key)) job.abort();
     this.images = images;

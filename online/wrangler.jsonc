@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "vpw-accounts",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": { "crons": ["15 * * * *"] },
+  "ratelimits": [{
+    "name": "REQUESTS",
+    "namespace_id": "2401",
+    "simple": { "limit": 90, "period": 60 }
+  }],
+  "vars": {
+    "PLAYER_ORIGIN": "http://127.0.0.1:8091",
+    "SENDER": "login@example.com"
+  },
+  "send_email": [{ "name": "EMAIL" }],
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "vpw-accounts",
+    "database_id": "00000000-0000-0000-0000-000000000000"
+  }]
+}

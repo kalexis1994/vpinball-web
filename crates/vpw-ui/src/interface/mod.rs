@@ -1,6 +1,7 @@
 //! Portable screen state, navigation, focus and semantic controls. Platform
 //! effects are returned to the caller so rendering never performs file I/O.
 mod about;
+mod account;
 mod audio;
 mod branding;
 mod buttons;
@@ -33,6 +34,7 @@ use vpw_math::Vec2;
 pub enum Screen {
     #[default]
     Home,
+    Account,
     Content,
     Review,
     Export,
@@ -81,6 +83,9 @@ impl Default for Interface {
 
 impl Interface {
     pub fn show(&mut self, screen: Screen) {
+        if self.screen == Screen::Account && screen != Screen::Account {
+            self.model.account = Default::default();
+        }
         self.screen = screen;
         self.press = None;
         self.volume_drag = None;
@@ -102,6 +107,7 @@ impl Interface {
         use Screen::*;
         let name = match self.screen {
             Home => branding::NAME,
+            Account => "Online",
             Content => "Content",
             Review => "Review import",
             Export => "Export as Bundle",
@@ -125,6 +131,7 @@ impl Interface {
                 gallery::draw(&mut page, m, self.index, self.ready_only)
             }
             Home => home::empty(&mut page, m),
+            Account => account::draw(&mut page, &m.account),
             Content | Review => library::draw(&mut page, m, self.index),
             Export => export::draw(&mut page, &self.export, self.index),
             Settings => settings::draw(&mut page, self),
@@ -172,6 +179,11 @@ impl Interface {
         let (kind, arg) = id.split_once(':').unwrap_or((id, ""));
         let index = arg.parse::<usize>().ok();
         match kind {
+            "online" if self.model.online && self.screen == Home => {
+                self.show(Account);
+                return json!(["account", "open"]);
+            }
+            "account" if self.screen == Account => return json!(["account", arg]),
             "home" => self.show(Home),
             "content" => self.show(Content),
             "settings" => self.show(Settings),

@@ -1,0 +1,107 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { globSync, readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const origin = 'http://127.0.0.1:8091';
+const send = 'auth/email-otp/send-verification-otp';
+const verify = 'auth/sign-in/email-otp';
+
+function request(path, data, cookie = '', from = origin) {
+  const port = process.env.VPW_WORKER_PORT === '8788' ? 8788 : 8787;
+  return fetch('http://127.0.0.1:' + port + '/api/' + path, {
+    method: data ? 'POST' : 'GET',
+    headers: { origin: from, cookie, 'content-type': 'application/json' },
+    body: data ? JSON.stringify(data) : undefined,
+    redirect: 'manual',
+  });
+}
+
+async function issueCode(email) {
+  const messages = () => globSync('.wrangler/tmp/email/*/email-text/*.txt');
+  const existing = new Set(messages());
+  const response = await request(send, { email });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true });
+  // The local email service can finish writing after the HTTP response.
+  for (let attempt = 0; attempt < 80; attempt++) {
+    const file = messages().find(path => !existing.has(path));
+    const code = file && readFileSync(file, 'utf8').match(/\b\d{8}\b/)?.[0];
+    if (code) return code;
+    await delay(50);
+  }
+  assert.fail('Expected a simulated local email');
+}
+
+test('no public auth passthrough, cross-site writes or anonymous profile claims', async () => {
+  assert.equal((await request('player')).status, 401);
+  assert.equal((await request('player', { nickname: 'Player' })).status, 401);
+  assert.equal((await request('auth/sign-up/email', {})).status, 404);
+  assert.equal((await request('auth/get-session')).status, 404);
+  assert.equal((await request(send, {}, '', 'https://other.example')).status, 403);
+  assert.equal((await request(send, { email: 'bad' })).status, 400);
+});
+
+test('local email, one-time use, signed session, nickname uniqueness and logout', async () => {
+  const nickname = 'Ace_' + randomUUID().slice(0, 8);
+  for (const first of [true, false]) {
+    const email = randomUUID() + '@example.com';
+    const otp = await issueCode(email);
+    if (first) assert.equal((await request(send, { email: email.toUpperCase() })).status, 429);
+    const login = await request(verify, { email, otp });
+    assert.equal(login.status, 200);
+    assert.deepEqual(await login.json(), { ok: true });
+    assert.match(login.headers.get('cache-control'), /no-store/);
+    const session = login.headers.getSetCookie().find(value => value.includes('session_token='));
+    assert.match(session, /HttpOnly/i);
+    assert.match(session, /SameSite=Lax/i);
+    const cookie = session.split(';')[0];
+    assert.equal((await request(verify, { email, otp })).status, 400);
+    assert.equal((await request('player', undefined, cookie + 'x')).status, 401);
+    const profile = await request('player', undefined, cookie);
+    assert.deepEqual(await profile.json(), { signedIn: true, nickname: null });
+    assert.equal((await request('player', { nickname: 'Admin' }, cookie)).status, 400);
+    const claim = await request('player', { nickname: first ? nickname : nickname.toLowerCase() }, cookie);
+    assert.equal(claim.status, first ? 200 : 409);
+    if (first) {
+      assert.deepEqual(await claim.json(), { signedIn: true, nickname });
+      assert.equal((await request('player', { nickname: 'Elsewhere' }, cookie)).status, 409);
+    }
+    assert.equal((await request('auth/sign-out', {}, cookie)).status, 200);
+    assert.equal((await request('player', undefined, cookie)).status, 401);
+  }
+});
+
+test('the correct code stops working after three incorrect attempts', async () => {
+  const email = randomUUID() + '@example.com';
+  const otp = await issueCode(email);
+  const wrong = otp === '00000000' ? '00000001' : '00000000';
+  for (const code of [wrong, wrong, wrong, otp]) {
+    const result = await request(verify, { email, otp: code });
+    assert.equal(result.status, 400);
+    assert.equal(result.headers.has('set-cookie'), false);
+  }
+});
+
+test('Google redirects are fixed by the server and protected by PKCE', async t => {
+  const profile = await (await request('player')).json();
+  if (!profile.google) {
+    assert.equal((await request('auth/sign-in/social', {})).status, 404);
+    t.diagnostic('Google disabled. Configure local test credentials to check the consent URL.');
+    return;
+  }
+  const start = await request('auth/sign-in/social', {
+    callbackURL: 'https://other.example/', scopes: ['profile'], accessType: 'offline',
+  });
+  const redirect = new URL((await start.json()).url);
+  assert.equal(redirect.origin, 'https://accounts.google.com');
+  assert.equal(redirect.searchParams.get('redirect_uri'), origin + '/api/auth/callback/google');
+  assert.deepEqual(redirect.searchParams.get('scope').split(' ').sort(), ['email', 'openid']);
+  assert.equal(redirect.searchParams.get('access_type'), 'online');
+  assert.notEqual(redirect.searchParams.get('include_granted_scopes'), 'true');
+  assert.equal(redirect.searchParams.get('code_challenge_method'), 'S256');
+  assert.ok(redirect.searchParams.has('state') && redirect.searchParams.has('code_challenge'));
+  const cancel = await request('auth/callback/google?error=access_denied');
+  assert.equal(cancel.headers.get('location'), origin + '/?online=error');
+});

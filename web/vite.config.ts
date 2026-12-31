@@ -298,6 +298,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
+  if (url.pathname.startsWith('/api/')) return;
   if (url.origin !== self.location.origin || !url.pathname.startsWith(${JSON.stringify(base)})) {
     return;
   }
@@ -365,7 +366,10 @@ export default defineConfig({
   // `host: true` binds every interface, not just loopback, so a phone on the
   // same network can open the dev server — which is where "good performance on
   // modest devices" actually gets measured.
-  server: { port: 8091, host: true },
+  server: {
+    port: 8091, host: process.env.VITE_ONLINE === 'true' ? '127.0.0.1' : true,
+    proxy: process.env.VITE_ONLINE === 'true' ? { '/api/': 'http://127.0.0.1:8787' } : undefined,
+  },
   // The .wasm comfortably exceeds Vite's inline limit; let it be served as a
   // separate file so the browser can cache it.
   build: {

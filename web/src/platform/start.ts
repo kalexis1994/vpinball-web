@@ -1,4 +1,5 @@
 import { Catalog } from './catalog';
+import { Accounts } from './accounts';
 import { Session } from './session';
 import { Surface, type Page, type Dispatch } from './surface';
 import { connectEvents } from './events';
@@ -27,6 +28,7 @@ export async function start(root: HTMLElement) {
       : await host.call<string>('interfaceEvent', [event, JSON.stringify(data)]);
     if (!response) return;
     const next: Page = JSON.parse(response);
+    if (page?.screen === 'Online' && next.screen !== 'Online') accounts.close();
     if (page?.live && !next.live) clearPointers();
     if (page?.measureGpu !== next.measureGpu) void setPerformanceMonitor(next.measureGpu);
     page = next;
@@ -40,6 +42,12 @@ export async function start(root: HTMLElement) {
         case 'pickFiles': surface.pickFiles(); break;
         case 'openLink': window.open(String(value), '_blank', 'noopener,noreferrer'); break;
         case 'editText': surface.editText(); break;
+        case 'account': {
+          const failed = googleError;
+          googleError = false;
+          await accounts.execute(String(value), surface.accountInput(), failed);
+          break;
+        }
         case 'launch': await session.launch(catalog.tables.find(t => t.id === value)); break;
         case 'settings': updateSettings(value as Settings); break;
         case 'fullscreen':
@@ -62,21 +70,30 @@ export async function start(root: HTMLElement) {
   };
 
   const catalog = new Catalog(send);
+  const accounts = new Accounts(send);
   const session = new Session(send);
   const surface = new Surface(root, send, () => catalog.tables, files => {
     if (page?.nodes.some(n => n.role === 'file')) void catalog.inspect(files);
   });
   const clearPointers = connectEvents(canvas, () => page, send, () => session.audioGesture());
   const params = new URLSearchParams(location.search);
+  const online = import.meta.env.VITE_ONLINE === 'true';
+  let googleError = params.get('online') === 'error';
   const fullscreen = () => document.fullscreenEnabled ? !!document.fullscreenElement : null;
   document.addEventListener('fullscreenchange', () => void send('fullscreen', fullscreen()));
   await send('init', { ...size(), settings: settings(), touch: navigator.maxTouchPoints > 0,
-    fullscreen: fullscreen(),
+    fullscreen: fullscreen(), online,
     monitor: params.get('perf') === '1' });
   new ResizeObserver(() => void send('resize', size())).observe(canvas);
   if (update) await send('update');
   try {
     await catalog.refresh();
+    if (online && params.has('online')) {
+      const address = new URL(location.href);
+      address.searchParams.delete('online');
+      history.replaceState(null, '', address);
+      await send('activate', ['online']);
+    }
     if (import.meta.env.DEV && location.pathname.replace(/\/$/, '') === '/debug') await session.debug();
   } catch (error) { await send('error', String(error)); }
 }

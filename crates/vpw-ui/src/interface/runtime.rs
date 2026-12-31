@@ -51,6 +51,7 @@ impl Runtime {
             .position(|(id, _)| *id == ui.tab);
         match kind {
             "init" => {
+                ui.model.online = data["online"] == true;
                 ui.model.settings = data["settings"].clone();
                 ui.model.touch = data["touch"] == true;
                 ui.model.fullscreen = data["fullscreen"].as_bool();
@@ -61,6 +62,15 @@ impl Runtime {
                         .unwrap_or_default()
                 };
                 ui.size = size(&data);
+            }
+            "account" if ui.screen == Screen::Account => {
+                ui.model.account = serde_json::from_value(data).map_err(|e| e.to_string())?;
+                ui.focus.clear();
+                self.rebuild = true;
+            }
+            "accountText" if ui.screen == Screen::Account => {
+                ui.model.account.input = name.to_owned();
+                ui.model.account.error.clear();
             }
             "resize" => {
                 ui.size = size(&data);
@@ -135,7 +145,7 @@ impl Runtime {
             }
 
             "notice" => ui.model.notice = name.into(),
-            "search" => {
+            "search" if ui.screen != Screen::Account => {
                 ui.index = 0;
                 ui.model.search = name.into();
                 ui.focus("search");
@@ -289,7 +299,7 @@ impl Interface {
         match node.role {
             "file" => json!(["pickFiles"]),
             "link" => json!(["openLink", node.value]),
-            "search" => {
+            "search" | "edit" => {
                 self.focus(&node.id);
                 json!(["editText", node.value])
             }
