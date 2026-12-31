@@ -13,6 +13,7 @@ mod flex_video;
 mod frame_capture;
 mod interface;
 mod pin_display;
+mod ranked;
 mod rom_archive;
 mod scripted_score;
 mod shader_benchmark;
@@ -482,7 +483,9 @@ impl Player {
                 self.stats.measured_frames += 1;
             }
             for _ in 0..ticks {
-                if capturing {
+                if table.is_ranked() {
+                    table.ranked_step();
+                } else if capturing {
                     table.step_with_phase_clock(clock_ms, &mut tick_timings);
                 } else if profile {
                     tick_timings.board_ms += table.step_with_board_clock(clock_ms);
@@ -494,39 +497,41 @@ impl Player {
             if profile {
                 self.stats.board_ms_total += tick_timings.board_ms;
             }
-            // The physics has caught up, so the script may sync with the ROM:
-            // `FireTimers(-2)` sits at exactly this point of the original's
-            // loop, right after `UpdatePhysics` (`player.cpp:1848`). This is
-            // what drives `PinMameTimer`, and it is a per-frame event — not a
-            // per-millisecond one.
-            if capturing {
-                let start = clock_ms();
-                table.game_sync();
-                game_sync_ms = clock_ms() - start;
-            } else {
-                table.game_sync();
-            }
-            // Losing the ball to a tilt has to release the flippers, and the
-            // `keyup` that would do it may never come.
-            if table.controls.check_tilt(&mut table.engine.borrow_mut()) {
-                log::trace!("tilt");
-            }
-            // The machine's flipper relay has the last word: between balls
-            // and in the menus the flippers go dead — which the flipper
-            // *sound* already did, hanging off the same relay, and a flipper
-            // that moves silently is a flipper the machine said no to.
-            let powered = table.machine().flippers_enabled();
-            table
-                .controls
-                .set_flippers_powered(&mut table.engine.borrow_mut(), powered);
-            // The new frame event, before anything is drawn and after the
-            // parts have been brought up to date — the original's order
-            // (`player.cpp:2132`). It is script work like `game_sync` above,
-            // so it is timed with the steps and not with the sync.
-            if capturing {
-                (animation_ms, frame_timers_ms) = table.new_frame_with_clock(clock_ms);
-            } else {
-                table.new_frame();
+            if !table.is_ranked() {
+                // The physics has caught up, so the script may sync with the ROM:
+                // `FireTimers(-2)` sits at exactly this point of the original's
+                // loop, right after `UpdatePhysics` (`player.cpp:1848`). This is
+                // what drives `PinMameTimer`, and it is a per-frame event — not a
+                // per-millisecond one.
+                if capturing {
+                    let start = clock_ms();
+                    table.game_sync();
+                    game_sync_ms = clock_ms() - start;
+                } else {
+                    table.game_sync();
+                }
+                // Losing the ball to a tilt has to release the flippers, and the
+                // `keyup` that would do it may never come.
+                if table.controls.check_tilt(&mut table.engine.borrow_mut()) {
+                    log::trace!("tilt");
+                }
+                // The machine's flipper relay has the last word: between balls
+                // and in the menus the flippers go dead — which the flipper
+                // *sound* already did, hanging off the same relay, and a flipper
+                // that moves silently is a flipper the machine said no to.
+                let powered = table.machine().flippers_enabled();
+                table
+                    .controls
+                    .set_flippers_powered(&mut table.engine.borrow_mut(), powered);
+                // The new frame event, before anything is drawn and after the
+                // parts have been brought up to date — the original's order
+                // (`player.cpp:2132`). It is script work like `game_sync` above,
+                // so it is timed with the steps and not with the sync.
+                if capturing {
+                    (animation_ms, frame_timers_ms) = table.new_frame_with_clock(clock_ms);
+                } else {
+                    table.new_frame();
+                }
             }
             let t1 = clock_ms();
             // And only now, once per frame, the state reaches the GPU. The
@@ -805,11 +810,15 @@ pub fn track_games() {
 #[wasm_bindgen(js_name = takeGames)]
 pub fn take_games(exiting: bool) -> Option<String> {
     with_player(|player| {
-        let games = player.table.as_mut()?.take_games(exiting);
+        let table = player.table.as_mut()?;
+        let games = table.take_games(exiting);
         if games.is_empty() {
             return None;
         }
-        let rows = games.iter().map(|game| game.report()).collect();
+        let mut rows: Vec<_> = games.iter().map(|game| game.report()).collect();
+        if let Some(replay) = table.seal_replay() {
+            rows[0]["replay"] = replay;
+        }
         Some(serde_json::Value::Array(rows).to_string())
     })
     .flatten()
@@ -984,7 +993,7 @@ pub fn release_all_keys() {
     with_player(|player| {
         if let Some(table) = player.table.as_mut() {
             player.touch_switches.cancel(table);
-            table.controls.release_all(&mut table.engine.borrow_mut());
+            table.release_controls();
         }
     });
 }
@@ -2246,6 +2255,7 @@ pub fn load_table(
     bytes: Vec<u8>,
     direct_b2s: Option<Vec<u8>>,
     flex_media: Option<Vec<u8>>,
+    ranked_seed: Option<u32>,
 ) -> Result<SceneStats, JsValue> {
     let t0 = clock_ms();
     trace_load_memory("input");
@@ -2281,9 +2291,13 @@ pub fn load_table(
         // The libraries a table's script pulls in — `core.vbs` and the rest —
         // come from the page, which fetched them and handed them over through
         // `addScriptLibrary` before this ran.
-        let mut resources = Resources::new(Rc::new(PageLibraries))
-            .with_roms(Rc::new(roms))
-            .with_clock(Rc::new(PageClock));
+        let mut resources = if ranked_seed.is_some() {
+            ranked::resources(roms)?
+        } else {
+            Resources::new(Rc::new(PageLibraries))
+                .with_roms(Rc::new(roms))
+                .with_clock(Rc::new(PageClock))
+        };
         let glass = vpw_render::direct_b2s::Backglass::bind(&mut scene, direct_b2s.as_deref(), false);
         drop(direct_b2s);
         resources.backglass = glass.as_ref().map(|g| g.layout.clone());
@@ -2298,9 +2312,17 @@ pub fn load_table(
         trace_load_memory("game");
         // Whatever this table saved last time, before its `Init` goes looking
         // for it. See `vpw_game::Game::restore_table_values`.
-        TABLE_VALUES.with(|v| table.restore_table_values(&v.borrow()));
+        if ranked_seed.is_none() {
+            TABLE_VALUES.with(|v| table.restore_table_values(&v.borrow()));
+        }
         if let Err(e) = table.start() {
+            if ranked_seed.is_some() {
+                return Err(JsValue::from_str("Ranked table failed to initialize"));
+            }
             log::error!("the table's Init failed: {e}");
+        }
+        if let Some(seed) = ranked_seed {
+            table.start_ranked(seed);
         }
         // Whatever the script rewrote with `UpdateMaterial`, before any of it
         // goes to the GPU. See `vpw_game::Game::apply_material_changes`.

@@ -113,6 +113,58 @@ fn history_pages_fit_small_screens_and_keep_scores_above_u32() {
 }
 
 #[test]
+fn ranked_scores_and_actions_fit_phone_and_desktop_layouts() {
+    for (width, height) in [(320, 640), (740, 320), (1920, 1080)] {
+        let mut ui = Runtime::default();
+        dispatch(
+            &mut ui,
+            "init",
+            json!({"online":true, "width":width, "height":height}),
+        );
+        dispatch(&mut ui, "activate", json!(["online"]));
+        let rows: Vec<_> = (1..=10)
+            .map(|place| {
+                json!({
+                    "place":place, "nickname":"TopPlayer", "score":9876543210_u64, "mine":1
+                })
+            })
+            .collect();
+        let data = dispatch(
+            &mut ui,
+            "account",
+            json!({"stage":"rankings", "rankings":{
+                "title":"Test edition", "index":0, "count":3, "latest":"verified", "localId":"bundle", "rows":rows
+            }}),
+        );
+        assert!(data.to_string().contains("9,876,543,210"));
+        let page = ui.page.as_ref().unwrap();
+        for id in [
+            "account:rankings:2",
+            "account:rankings:1",
+            "account:rankings:0",
+            "ranked:bundle",
+        ] {
+            let rect = page.nodes.iter().find(|n| n.id == id).unwrap().bounds();
+            assert!(rect.origin.y + rect.size.y <= page.frame.size.y);
+            assert_eq!(page.hit(rect.origin + rect.size * 0.5).unwrap().id, id);
+        }
+        dispatch(
+            &mut ui,
+            "account",
+            json!({"stage":"rankings", "rankings":{"title":"Missing"}}),
+        );
+        assert!(
+            !ui.page
+                .as_ref()
+                .unwrap()
+                .nodes
+                .iter()
+                .any(|node| node.id.starts_with("ranked:"))
+        );
+    }
+}
+
+#[test]
 fn authentication_events_do_not_change_the_library_after_leaving() {
     let mut ui = Runtime::default();
     dispatch(

@@ -1,8 +1,11 @@
 import type { Dispatch } from './surface';
+import type { TableEntry } from '../lib/types';
 
-type Stage = 'email' | 'code' | 'nickname' | 'player' | 'statistics' | 'unavailable';
+type Stage = 'email' | 'code' | 'nickname' | 'player' | 'statistics' | 'rankings' | 'unavailable';
 type ResponseData = {
   signedIn?: boolean; nickname?: string; badge?: string; joined?: string; google?: boolean; url?: string;
+  tables?: { table: string; title: string }[];
+  latest?: string | null;
 };
 
 export class Accounts {
@@ -12,7 +15,7 @@ export class Accounts {
   private google = false;
   private profile = { nickname: '', badge: '', joined: '' };
 
-  constructor(private send: Dispatch) {}
+  constructor(private send: Dispatch, private tables: () => TableEntry[]) {}
 
   close() {
     this.active?.abort();
@@ -26,14 +29,15 @@ export class Accounts {
     if (this.active) return;
     const badge = action.startsWith('badge:') ? action.slice(6) : '';
     const stats = /^games:(history|records):(\d+)$/.exec(action);
+    const rankings = /^rankings:(\d+)$/.exec(action);
     if (badge && (this.stage !== 'player' || badge === this.profile.badge)) return;
     const job = new AbortController();
     this.active = job;
     const timeout = window.setTimeout(() => job.abort(), 15000);
-    const display = async (stage: Stage, error = '', statistics?: ResponseData) => {
+    const display = async (stage: Stage, error = '', statistics?: ResponseData, rankings?: object) => {
       if (this.active !== job) return;
       this.stage = stage;
-      await this.send('account', { stage, error, google: this.google, ...this.profile, statistics });
+      await this.send('account', { stage, error, google: this.google, ...this.profile, statistics, rankings });
     };
     const call = async (path: string, body?: object) => {
       const response = await fetch('/api/' + path, {
@@ -50,6 +54,18 @@ export class Accounts {
     try {
       if (!badge) await this.send('account', { stage: 'loading' });
       if (this.active !== job) return;
+      if (rankings) {
+        const { tables } = await call('rankings');
+        if (!tables?.length) throw 503;
+        const local = new Map(this.tables().map(t => [t.bundleId, t.id]));
+        tables.sort((a, b) => Number(local.has(b.table)) - Number(local.has(a.table)));
+        const index = Number(rankings[1]) % tables.length;
+        const { table, title } = tables[index];
+        const board = await call('rankings?table=' + encodeURIComponent(table));
+        return await display('rankings', '', undefined, {
+          ...board, latest: board.latest ?? '', title, index, count: tables.length, localId: local.get(table) ?? '',
+        });
+      }
       if (stats) {
         const data = await call(`player/games?view=${stats[1]}&page=${stats[2]}`);
         return await display('statistics', '', data);
@@ -78,6 +94,7 @@ export class Accounts {
       await display(this.profile.nickname ? 'player' : 'nickname');
     } catch (status) {
       if (status === 401) await display('email', 'Session expired. Sign in again.');
+      else if (rankings) await display('player', 'Rankings unavailable. Try again later.');
       else if (status === 429) await display(this.stage, 'Please wait a minute and try again.');
       else if (badge) await display('player', 'Could not save badge. Try again.');
       else if (status === 409) await display('nickname', 'Nickname unavailable.');

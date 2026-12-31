@@ -184,6 +184,14 @@ impl Interface {
                 return json!(["account", "open"]);
             }
             "account" if self.screen == Account => return json!(["account", arg]),
+            "ranked" if self.model.online && self.screen == Account => {
+                if let Some(t) = self.model.catalog.tables.iter().find(|t| t.id == arg) {
+                    self.model.title = t.title().to_owned();
+                    self.model.progress = "Starting ranked game".into();
+                    self.show(Loading);
+                    return json!(["ranked", arg]);
+                }
+            }
             "home" => self.show(Home),
             "content" => self.show(Content),
             "settings" => self.show(Settings),

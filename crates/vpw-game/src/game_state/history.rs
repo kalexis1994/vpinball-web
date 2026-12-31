@@ -107,6 +107,10 @@ impl PlayHistory {
         });
     }
 
+    pub(crate) fn has_record(&self) -> bool {
+        !self.records.is_empty()
+    }
+
     pub(crate) fn take(&mut self, exiting: bool) -> Vec<GameRecord> {
         if exiting {
             self.finish();

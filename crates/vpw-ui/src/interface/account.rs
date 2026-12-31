@@ -3,6 +3,7 @@ use super::Page;
 use crate::{Rect, theme::*, widgets};
 use serde::Deserialize;
 mod profile;
+mod rankings;
 mod statistics;
 
 #[derive(Default, Deserialize)]
@@ -14,6 +15,7 @@ pub(super) struct Account {
     badge: String,
     joined: String,
     statistics: statistics::Statistics,
+    rankings: rankings::Rankings,
     pub input: String,
     pub error: String,
 }
@@ -28,6 +30,7 @@ enum Stage {
     Nickname,
     Player,
     Statistics,
+    Rankings,
     Unavailable,
 }
 
@@ -69,6 +72,7 @@ pub(super) fn draw(page: &mut Page, account: &Account) {
             return profile::draw(page, panel, account);
         }
         Stage::Statistics => return statistics::draw(page, &account.statistics),
+        Stage::Rankings => return rankings::draw(page, &account.rankings),
         Stage::Unavailable => (
             "Server unavailable",
             "You can still play offline",

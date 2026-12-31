@@ -1,7 +1,7 @@
 // Platform services required by a running table. All UI geometry lives in vpw-ui.
 import * as player from '../lib/player';
 import { scriptLibraries } from '../lib/tableCompanions';
-import { readBackglass, readBundleRom, tableMedia, readTableFile } from '../lib/library';
+import { readBackglass, readBundleRom, tableMedia, readTableFile, readLibraryBlob } from '../lib/library';
 import { startAudio, stopAudio } from '../lib/audio';
 import { settings } from '../lib/settings';
 import type { TableEntry } from '../lib/types';
@@ -36,26 +36,33 @@ export class Session {
     await this.launch(undefined, table);
   }
 
-  async launch(table?: TableEntry, debug?: string) {
+  async launch(table?: TableEntry, debug?: string, ranked = false) {
     if (!table && !debug) throw new Error('Missing table');
     const url = '/debug-assets/' + encodeURIComponent(debug ?? '') + '.vpx';
     const rom = this.query.get('rom') ?? (debug === 'f14' ? 'f14_l1' : '');
     const firmware = table?.rom ?? { status: 'required' as const, name: rom, zip: rom + '.zip', alternates: [] };
     this.needsRom = firmware.status !== 'none';
-    const bytes = table ? () => readTableFile(table.id) : async () => {
+    const bytes = table ? async () => {
+      if (!ranked) return readTableFile(table.id);
+      const bundle = await readLibraryBlob(table.id);
+      if (!bundle) throw new Error('Missing ranked bundle');
+      return new Uint8Array(await bundle.arrayBuffer());
+    } : async () => {
       const response = await fetch(url);
       if (!response.ok) throw new Error(response.statusText);
       return new Uint8Array(await response.arrayBuffer());
     };
     try {
-      const history = table && import.meta.env.VITE_ONLINE === 'true' ? GameHistory.open(table) : undefined;
-      const media = table ? await tableMedia(table) : {};
+      const history = table && import.meta.env.VITE_ONLINE === 'true' ? GameHistory.open(table, ranked) : undefined;
+      const seed = ranked ? (await history)?.challenge?.seed : undefined;
+      if (ranked && !seed) throw new Error('Could not start a ranked game. Check your connection and sign in again.');
+      const media = table && !ranked ? await tableMedia(table) : {};
       await player.loadTable(table ? 'db:' + table.id : 'url:' + url, bytes, firmware,
-        table ? () => readBackglass(table.id) : undefined,
+        table && !ranked ? () => readBackglass(table.id) : undefined,
         media.display ? async () => new Uint8Array(await media.display!.arrayBuffer()) : undefined,
-        table?.bundleId && table.rom.embedded && table.rom.name
+        !ranked && table?.bundleId && table.rom.embedded && table.rom.name
           ? await readBundleRom(table.id, table.rom.name) : undefined,
-        await scriptLibraries(media.originals));
+        ranked ? '{}' : await scriptLibraries(media.originals), seed);
       await player.setTelemetry(true);
       this.history = await history;
       await this.history?.start();

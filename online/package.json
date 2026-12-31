@@ -9,6 +9,7 @@
     "dev": "wrangler dev --config wrangler.jsonc --local --port 8787",
     "migrate": "wrangler d1 migrations apply DB --config wrangler.jsonc --local",
     "check": "tsc --noEmit",
+    "verifier": "node verifier/server.mjs",
     "check:cloudflare": "cf deploy --dry-run --provision=false",
     "test": "node --test tests/*.test.mjs"
   },

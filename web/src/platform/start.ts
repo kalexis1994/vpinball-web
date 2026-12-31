@@ -49,6 +49,7 @@ export async function start(root: HTMLElement) {
           break;
         }
         case 'launch': await session.launch(catalog.tables.find(t => t.id === value)); break;
+        case 'ranked': await session.launch(catalog.tables.find(t => t.id === value), undefined, true); break;
         case 'settings': updateSettings(value as Settings); break;
         case 'fullscreen':
           try {
@@ -70,7 +71,7 @@ export async function start(root: HTMLElement) {
   };
 
   const catalog = new Catalog(send);
-  const accounts = new Accounts(send);
+  const accounts = new Accounts(send, () => catalog.tables);
   const session = new Session(send);
   const surface = new Surface(root, send, () => catalog.tables, files => {
     if (page?.nodes.some(n => n.role === 'file')) void catalog.inspect(files);

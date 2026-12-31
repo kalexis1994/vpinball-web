@@ -1,6 +1,7 @@
 import { accounts, digest, googleEnabled, type Bindings } from './auth';
 import { player } from './player';
 import { statistics } from './statistics';
+import { rankings } from './rankings';
 
 function json(data: object, status = 200) {
   return Response.json(data, { status });
@@ -14,6 +15,7 @@ async function handle(request: Request, env: Bindings) {
   if (!(await env.REQUESTS.limit({ key: source })).success) return json({}, 429);
   if (request.method === 'GET' && path === '/api/player') return player(request, env);
   if (request.method === 'GET' && path === '/api/player/games') return statistics(request, env);
+  if (request.method === 'GET' && path === '/api/rankings') return rankings(request, env);
   if (request.method === 'GET' && path === '/api/auth/callback/google' && googleEnabled(env)) {
     const result = await accounts(env).handler(request);
     if (result.headers.get('location')?.startsWith(env.PLAYER_ORIGIN + '/?online=')) return result;
@@ -22,12 +24,14 @@ async function handle(request: Request, env: Bindings) {
   if (request.method !== 'POST') return json({}, 404);
   if (request.headers.get('origin') !== env.PLAYER_ORIGIN) return json({}, 403);
   if (request.headers.get('content-type')?.split(';')[0] !== 'application/json') return json({}, 415);
-  if (Number(request.headers.get('content-length') ?? Infinity) > 2048) return json({}, 413);
+  const limit = path === '/api/rankings' ? 262144 : 2048;
+  if (Number(request.headers.get('content-length') ?? Infinity) > limit) return json({}, 413);
   const body = await request.json<Record<string, unknown>>().catch(() => null);
   if (!body || typeof body !== 'object') return json({}, 400);
   if (path === '/api/player') return player(request, env, { claim: body.nickname });
   if (path === '/api/player/badge') return player(request, env, { badge: body.badge });
   if (path === '/api/player/games') return statistics(request, env, body);
+  if (path === '/api/rankings') return rankings(request, env, body);
 
   // Never proxy arbitrary provider parameters, redirects or additional auth endpoints.
   let payload: object;
@@ -70,6 +74,7 @@ async function handle(request: Request, env: Bindings) {
 export default {
   async scheduled(_event, env) {
     await env.DB.batch([
+      env.DB.prepare("DELETE FROM ranked_game WHERE status <> 'verified' AND issued < unixepoch() - 3600"),
       env.DB.prepare("DELETE FROM email_cooldown WHERE sent_at < unixepoch() - 3600"),
       env.DB.prepare("DELETE FROM rateLimit WHERE lastRequest < (unixepoch() - 86400) * 1000"),
       env.DB.prepare("DELETE FROM verification WHERE expiresAt < strftime('%Y-%m-%dT%H:%M:%fZ','now')"),

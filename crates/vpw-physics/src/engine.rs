@@ -301,6 +301,11 @@ pub struct Engine {
 }
 
 impl Engine {
+    /// Ranked matches start from the server's nonzero scatter seed.
+    pub fn set_scatter_seed(&mut self, seed: u32) {
+        self.rng = seed.max(1);
+    }
+
     /// Builds the engine over a set of shapes.
     pub fn new(shapes: Vec<Shape>, gravity: Vec3) -> Self {
         Self::with_profile(shapes, gravity, crate::PhysicsProfile::default())

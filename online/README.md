@@ -43,6 +43,47 @@ npx playwright test online.spec.ts --workers=1
 
 Run the two suites sequentially. They share the simulated inbox and database. Repeating both within one minute can correctly trigger throttling. The default web build omits the Online entry.
 
+## Local ranked play
+
+Run the migrations, player and local account Worker above. In a third terminal in
+this directory start the loopback verifier with trusted, locally owned bundles.
+For example, in PowerShell:
+
+```powershell
+$env:VPW_RANKED_TABLE = 'D:\Tables\F-14 Tomcat (Williams 1987) [PHPR].vpb'
+npm run verifier -- "$env:VPW_RANKED_TABLE"
+```
+
+Supply one or more absolute VPB paths with embedded firmware and supported
+[game state maps](../tools/game_state_maps.json). The verifier reads them on the host.
+Restart it after rebuilding WASM, updating scripts or changing the bundle list.
+The development Worker calls 127.0.0.1:8790 only for the local player origin.
+This is not a production service. A deployed Worker would need an authenticated
+remote replay service, bounded job scheduling and a licensed server-side library.
+
+Import an identical bundle and use **Online → Rankings → Play ranked**.
+Each edition and WASM/script revision has its own top ten, with one personal
+best per account and shared places for tied scores. Only the nickname and
+verified score are shown to other signed-in players. **Refresh** checks the
+latest submitted result. The ordinary library Play button stays private.
+
+The Worker issues an account-bound single-use ticket and a random physics seed.
+Ranked games cold-boot from the bundle, without local CMOS, saved script values
+or external script overrides. Cabinet events use a 1 ms simulation clock, with
+script frame events every 17 ms. Only the first complete single-player game is
+eligible. Limits include boot time, 900,000 ticks, 8,192 input changes, 256 KiB
+per request and 30 minutes of real time to submit. Keep the page open during
+verification. A fresh WASM instance independently reads the ROM score and game
+duration and checks the exact ending tick. The database stores the verified
+result, not the replay or the bundle. This checks reproducibility and does not
+distinguish automated inputs from human play.
+
+To test the protocol, set the same absolute `VPW_RANKED_TABLE` path in the test
+shell and run `node --test --test-name-pattern=independently tests/accounts.test.mjs`
+with the F-14 PHPR edition. This creates a simulated account and a local ranking.
+For the browser test, set `VPW_HISTORY_F14` to that same path and
+`VPW_RANKED_TEST=true` before running the Playwright suite above.
+
 ## Personal statistics
 
 Sign in before opening a library table. **Online → Statistics** shows private history and personal

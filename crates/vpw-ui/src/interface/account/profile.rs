@@ -127,8 +127,10 @@ pub(super) fn draw(page: &mut Page, panel: Rect, account: &Account) {
         page.node(&id, badge.label, "button", bounds).checked = Some(selected);
     }
     let mut action = row(0.81, 0.15);
-    action.size.x = (width - 8.) * 0.5;
+    action.size.x = (width - 16.) / 3.;
     page.button("account:games:history:0", "Statistics", action, true);
+    action.origin.x += action.size.x + 8.;
+    page.button("account:rankings:0", "Rankings", action, false);
     action.origin.x += action.size.x + 8.;
     page.button("account:logout", "Sign out", action, false);
 }

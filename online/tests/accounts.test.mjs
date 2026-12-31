@@ -35,6 +35,9 @@ async function issueCode(email) {
 }
 
 test('no public auth passthrough, cross-site writes or anonymous profile claims', async () => {
+  assert.equal((await request('rankings')).status, 401);
+  assert.equal((await request('rankings', { action: 'start' })).status, 401);
+  assert.equal((await request('rankings', { action: 'submit' }, '', 'https://other.example')).status, 403);
   assert.equal((await request('player')).status, 401);
   assert.equal((await request('player', { nickname: 'Player' })).status, 401);
   assert.equal((await request('player/badge', { badge: 'heart' })).status, 401);
@@ -42,6 +45,53 @@ test('no public auth passthrough, cross-site writes or anonymous profile claims'
   assert.equal((await request('auth/get-session')).status, 404);
   assert.equal((await request(send, {}, '', 'https://other.example')).status, 403);
   assert.equal((await request(send, { email: 'bad' })).status, 400);
+});
+
+test('only an independently reproduced score reaches its edition leaderboard', {
+  skip: !process.env.VPW_RANKED_TABLE,
+}, async () => {
+  const { playRanked } = await import('./play-ranked.mjs');
+  const email = randomUUID() + '@example.com';
+  const nickname = 'Replay_' + randomUUID().slice(0, 7);
+  const login = await request(verify, { email, otp: await issueCode(email) });
+  const cookie = login.headers.getSetCookie().find(value => value.includes('session_token=')).split(';')[0];
+  assert.equal((await request('player', { nickname }, cookie)).status, 200);
+  const file = process.env.VPW_RANKED_TABLE;
+  const bytes = readFileSync(file);
+  const table = bytes.subarray(-32).toString('hex');
+  const post = body => request('rankings', body, cookie);
+  const board = async key => (await request('rankings?table=' + key, undefined, cookie)).json();
+  const catalog = await request('rankings', undefined, cookie);
+  assert.equal(catalog.status, 200);
+  const { tables } = await catalog.json();
+  assert.ok(tables.some(entry => entry.table === table));
+  assert.equal((await post({ action: 'start', table: 'unknown' })).status, 400);
+  let verifiedScore;
+  for (const tamper of [false, true]) {
+    const start = await post({ action: 'start', table });
+    assert.equal(start.status, 200);
+    const { ticket, seed } = await start.json();
+    const result = playRanked(bytes, seed, /F-14/i.test(file));
+    assert.ok(result?.score > 0, 'Expected a completed single-player game');
+    const { score, durationMs, replay } = result;
+    const submission = { action: 'submit', ticket, score: score + Number(tamper), durationMs, replay };
+    const malformed = { ticks: 300, events: [[100, 'Digit1', true], [0, 'Space', false]] };
+    assert.equal((await post({ ...submission, replay: malformed })).status, 400);
+    assert.equal((await post({ ...submission, replay: { ...replay, ticks: 900001 } })).status, 400);
+    assert.equal((await post({ ...submission, ticket: randomUUID() })).status, 409);
+    const response = await post(submission);
+    assert.equal(response.status, tamper ? 422 : 200);
+    assert.equal((await post(submission)).status, 409);
+    const { rows, latest } = await board(table);
+    assert.equal(latest, tamper ? 'rejected' : 'verified');
+    assert.equal(rows.filter(row => row.mine).length, 1);
+    assert.equal(rows.find(row => row.mine).nickname, nickname);
+    if (!tamper) verifiedScore = score;
+    assert.equal(rows.find(row => row.mine).score, verifiedScore);
+    const other = tables.find(entry => entry.table !== table);
+    if (other) assert.ok(!(await board(other.table)).rows.some(row => row.mine));
+    console.log({ score, durationMs, ticks: replay.ticks, latest });
+  }
 });
 
 test('local email, one-time use, signed session, nickname uniqueness and logout', async () => {

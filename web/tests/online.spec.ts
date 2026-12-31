@@ -94,11 +94,11 @@ test('history, total time and personal bests survive a reload', async ({ page })
   await expect(page.getByRole('heading', { name: 'Player profile' })).toBeVisible();
 });
 
-test('an F-14 game left from pause adds time without a personal best', async ({ page }) => {
+async function launchF14(page: Page, ranked: boolean) {
   const table = process.env.VPW_HISTORY_F14;
   test.skip(!table, 'Provide an F-14 bundle with embedded firmware');
-  test.setTimeout(200_000);
-  const { click } = await signIn(page, { width: 640, height: 480 });
+  const controls = await signIn(page, { width: 640, height: 480 });
+  const { click } = controls;
   await click('Back to the menu');
   await click('Settings');
   await click('Content');
@@ -107,13 +107,37 @@ test('an F-14 game left from pause adds time without a personal best', async ({ 
   await clickControl(review.getByRole('button', { name: /Add all/ }), 60_000);
   await expect(review).toHaveCount(0, { timeout: 45_000 });
   await click('Library');
-  await click('Play');
+  if (ranked) {
+    await click('Online');
+    await click('Rankings');
+    await expect(page.getByRole('heading', { name: /F-14 Tomcat/ })).toBeVisible();
+    const refreshed = page.waitForResponse(r => r.url().includes('/api/rankings?table='));
+    await click('Refresh');
+    expect((await refreshed).ok()).toBe(true);
+    await expect(page.getByText(/Public nickname and score/)).toBeVisible();
+    const ticket = page.waitForResponse(r => r.url().endsWith('/api/rankings') && r.request().method() === 'POST');
+    await click('Play ranked');
+    expect((await ticket).ok()).toBe(true);
+  } else {
+    await click('Play');
+  }
   await expect(page.getByRole('button', { name: /^Pause / })).toBeVisible({ timeout: 60_000 });
-  await startF14Game(page);
+  const read = await startF14Game(page);
+  return { ...controls, read };
+}
+
+test('an F-14 game left from pause adds time without a personal best', async ({ page }) => {
+  test.setTimeout(200_000);
+  const { click } = await launchF14(page, !!process.env.VPW_RANKED_TEST);
   await page.keyboard.press('Space', { delay: 1400 });
   await page.keyboard.press('p');
   await click('Quit');
   await click('Online');
+  if (process.env.VPW_RANKED_TEST) {
+    await click('Rankings');
+    await expect(page.getByText('Only verified scores are ranked')).toBeVisible();
+    await click('Profile');
+  }
   await click('Statistics');
   await expect(page.getByText(/No score.*Left early/)).toBeVisible();
   const summary = await (await page.request.get('/api/player/games')).json();
@@ -122,4 +146,43 @@ test('an F-14 game left from pause adds time without a personal best', async ({ 
   expect(summary.rows[0]).toMatchObject({ outcome: 'quit', score: null, durationMs: summary.durationMs });
   await click('Personal bests');
   await expect(page.getByText('No completed scores yet')).toBeVisible();
+});
+
+test('a complete browser game is replayed before it appears in Rankings', async ({ page }) => {
+  test.skip(!process.env.VPW_RANKED_TEST, 'Requires the local replay verifier');
+  test.setTimeout(420_000);
+  const { click, nickname, read } = await launchF14(page, true);
+  await page.setViewportSize({ width: 320, height: 360 });
+  const submitted = page.waitForResponse(response => response.url().endsWith('/api/rankings')
+    && response.request().postDataJSON()?.action === 'submit', { timeout: 370_000 }).catch(() => null);
+  let finished = false;
+  page.on('request', request => {
+    if (request.url().endsWith('/api/player/games') && request.method() === 'POST') finished = true;
+  });
+  for (let launch = 0; !finished && launch < 110; launch++) {
+    // Pull to the physical stop even if the software renderer falls behind.
+    await page.keyboard.down('Space');
+    await expect.poll(async () => finished || ((await read()).pull ?? 0) > 0.95,
+      { intervals: [160], timeout: 15000 }).toBe(true);
+    await page.keyboard.up('Space');
+    await page.waitForTimeout(1000);
+    if (launch % 15 === 0) console.log('F-14 ROM', (await read()).bottom);
+  }
+  expect(finished).toBe(true);
+  await page.keyboard.press('p');
+  await click('Quit');
+  const response = await submitted;
+  if (!response) throw new Error('Expected a ranked submission');
+  expect(response.status()).toBe(200);
+  // Compare the actual recorded claim against the independently fetched board.
+  // Chromium may evict the response body while the table is being unloaded.
+  const { score } = response.request().postDataJSON();
+  expect(score).toBeGreaterThan(0);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible({ timeout: 30_000 });
+  await click('Online');
+  await click('Rankings');
+  await expect(page.getByText('Last replay verified')).toBeVisible();
+  await expect(page.getByText(new RegExp(nickname + '.*' + score.toLocaleString('en-US')))).toBeVisible();
+  console.log('Verified F-14 score', score);
 });

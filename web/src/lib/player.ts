@@ -38,6 +38,7 @@ let ready: Promise<PlayerHost> | null = null;
 let started: Promise<void> | null = null;
 /** Key of the loaded table, so the work is not repeated. */
 interface LoadedTable {
+  ranked: boolean;
   key: string;
   stats: Promise<LoadStats>;
   bake: (signal: AbortSignal) => Promise<void>;
@@ -186,7 +187,7 @@ let runningSet: string | null = null;
  * is a machine that forgets its high scores every time.
  */
 export async function saveMachineState(): Promise<void> {
-  if (!started) return;
+  if (!started || loaded?.ranked) return;
   const h = await host();
   // Two different memories and only one of them belongs to the machine: the
   // ROM's battery-backed RAM, and whatever the *table's script* put away with
@@ -304,14 +305,18 @@ export function loadTable(
   fetchFlexMedia?: () => Promise<Uint8Array | undefined>,
   scopedZip?: Blob,
   scripts = '{}',
+  rankedSeed?: number,
 ): Promise<LoadStats> {
-  const cacheKey = `${key}|${rom?.name ?? ''}`;
+  const cacheKey = `${key}|${rom?.name ?? ''}|${rankedSeed ?? ''}`;
   if (loaded?.key === cacheKey) return loaded.stats;
   forgetLoadedTable();
 
   const stats = (async () => {
     const h = await host();
-    await provideRom(h, rom, scopedZip);
+    if (rankedSeed) {
+      await h.call('clearRoms');
+      runningSet = null;
+    } else await provideRom(h, rom, scopedZip);
     await h.call('setTableLibraries', [scripts]);
     const t0 = performance.now();
     const bytes = await fetchBytes();
@@ -322,17 +327,18 @@ export function loadTable(
     const size = bytes.byteLength;
     // What this table saved last time, before it is loaded: a table reads its
     // own values inside `Init`, which runs as part of the load.
-    await h.call('restoreTableValues', [await readTableValues(key)]);
+    await h.call('restoreTableValues', [rankedSeed ? [] : await readTableValues(key)]);
     const glass = await fetchBackglass?.();
     const transfer = [bytes.buffer as ArrayBuffer];
     if (glass) transfer.push(glass.buffer as ArrayBuffer);
     const media = await fetchFlexMedia?.();
     if (media) transfer.push(media.buffer as ArrayBuffer);
-    const s = await h.call<SceneStats>('loadTable', [bytes, glass, media], transfer);
+    const s = await h.call<SceneStats>('loadTable', [bytes, glass, media, rankedSeed], transfer);
     return { ...s, bytes: size, fetchMs };
   })();
 
-  loaded = { key: cacheKey, stats, bake: signal => ensureGiBake(signal, key, fetchBytes, rom, scopedZip, scripts) };
+  loaded = { key: cacheKey, stats, ranked: !!rankedSeed,
+    bake: signal => ensureGiBake(signal, key, fetchBytes, rom, scopedZip, scripts) };
   // If it fails, forget it so it can be retried.
   stats.catch(() => {
     if (loaded?.stats === stats) forgetLoadedTable();

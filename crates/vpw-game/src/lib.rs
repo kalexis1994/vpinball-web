@@ -41,6 +41,7 @@ pub mod grouping;
 pub mod items;
 mod light_sequence;
 pub mod pin_display;
+mod ranked;
 pub mod sound;
 mod table_lighting;
 mod table_music;
@@ -303,6 +304,7 @@ pub struct Game {
     clock_ms: f64,
     last_frame_ms: f64,
     history: Option<Box<game_state::PlayHistory>>,
+    ranked: Option<Box<ranked::Recording>>,
     playfield_mid_y: f32,
     /// Snapshot the due items before running handlers that may change timers.
     /// Clock and frame callbacks run in sequence and can share the allocation.
@@ -571,6 +573,7 @@ impl Game {
             ball_radius: DEFAULT_BALL_SIZE,
             clock_ms: 0.0,
             history: None,
+            ranked: None,
             playfield_mid_y: (vpx.gamedata.top + vpx.gamedata.bottom) * 0.5,
             last_frame_ms: 0.0,
             due_timers: Vec::new(),
@@ -1068,6 +1071,9 @@ impl Game {
     /// long as it is held, while a finger says exactly how far back the player
     /// means to pull. See [`vpw_physics::plunger::Plunger::hold_at`].
     pub fn hold_plunger(&mut self, travel: f32) {
+        if let Some(log) = &mut self.ranked {
+            log.push("pull", serde_json::json!(travel));
+        }
         // Launch buttons are wired by the table script, sometimes without a
         // physical plunger. Send one key edge per contact, never per move.
         if !self.touch_plunger_held {
@@ -1081,6 +1087,9 @@ impl Game {
 
     /// Lets go of a rod that was being held. The shot comes from where it is.
     pub fn let_go_of_plunger(&mut self) {
+        if let Some(log) = &mut self.ranked {
+            log.push("release", serde_json::Value::Null);
+        }
         if !std::mem::take(&mut self.touch_plunger_held) {
             return;
         }
@@ -1704,6 +1713,12 @@ impl Game {
     /// A key went down or came up. Also hands it to the script, which is what
     /// gives a table its own key bindings.
     pub fn key(&mut self, code: &str, pressed: bool) -> bool {
+        if let Some(log) = &mut self.ranked {
+            if !ranked::cabinet_key(code) {
+                return false;
+            }
+            log.push(code, serde_json::Value::Bool(pressed));
+        }
         if pressed && code == "Digit1"
             && let Some(history) = &mut self.history
         {
