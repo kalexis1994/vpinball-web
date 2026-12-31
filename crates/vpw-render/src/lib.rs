@@ -54,7 +54,7 @@ pub struct GpuContext {
     /// What the offscreen passes can draw into on this device, decided once.
     /// See [`crate::post::hdr_format`].
     pub hdr_format: wgpu::TextureFormat,
-    surface: wgpu::Surface<'static>,
+    surface: Option<wgpu::Surface<'static>>,
     config: wgpu::SurfaceConfiguration,
     /// Kept so another surface can be made later. See [`GpuContext::attach`].
     ///
@@ -251,7 +251,7 @@ impl GpuContext {
             hdr_format: crate::post::hdr_format(&adapter),
             device,
             queue,
-            surface,
+            surface: Some(surface),
             config,
             instance,
             adapter,
@@ -316,7 +316,7 @@ impl GpuContext {
         self.config.height = height.max(1);
 
         surface.configure(&self.device, &self.config);
-        self.surface = surface;
+        self.surface = Some(surface);
         Ok(())
     }
 
@@ -329,7 +329,9 @@ impl GpuContext {
         }
         self.config.width = width;
         self.config.height = height;
-        self.surface.configure(&self.device, &self.config);
+        if let Some(surface) = &self.surface {
+            surface.configure(&self.device, &self.config);
+        }
     }
 
     /// The format the pipelines have to be built for.
@@ -375,13 +377,16 @@ impl GpuContext {
     /// next tick.
     pub fn acquire(&mut self) -> Result<Option<wgpu::SurfaceTexture>, FrameError> {
         use wgpu::CurrentSurfaceTexture as Cst;
-        Ok(Some(match self.surface.get_current_texture() {
+        let Some(surface) = &self.surface else {
+            return Ok(None);
+        };
+        Ok(Some(match surface.get_current_texture() {
             Cst::Success(f) | Cst::Suboptimal(f) => f,
             // The surface went stale (resize, DPI change): we reconfigure it
             // and retry exactly once.
             Cst::Outdated | Cst::Lost => {
-                self.surface.configure(&self.device, &self.config);
-                match self.surface.get_current_texture() {
+                surface.configure(&self.device, &self.config);
+                match surface.get_current_texture() {
                     Cst::Success(f) | Cst::Suboptimal(f) => f,
                     _ => return Err(FrameError::Unavailable),
                 }

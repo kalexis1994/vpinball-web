@@ -30,13 +30,27 @@ impl Contact {
 }
 
 #[derive(Default)]
-pub(super) struct TouchSwitches {
+pub struct TouchSwitches {
     coin: Contact,
     start: Contact,
     plunger: Contact,
 }
 
 impl TouchSwitches {
+    pub fn apply(&mut self, table: &mut Game, action: vpw_ui::interface::CabinetAction) {
+        use vpw_ui::interface::CabinetAction::*;
+        match action {
+            Key(code, pressed) if code == "Digit1" => self.start(table, pressed),
+            Key(code, pressed) => {
+                table.key(&code, pressed);
+            }
+            Coin => self.coin(table),
+            Pull(amount) => self.pull(table, amount),
+            Release => self.release(table),
+            NewBall => table.request_new_ball(),
+        }
+    }
+
     pub fn coin(&mut self, game: &mut Game) {
         if self.coin.press() {
             game.key("Digit5", true);

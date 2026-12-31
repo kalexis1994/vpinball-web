@@ -198,7 +198,11 @@ pub(super) fn draw(p: &mut Page, m: &Model, index: usize) {
         p.search(&m.search, Rect::new(x, y, w - 138., 42.));
         p.button(
             "files",
-            "Add files",
+            if m.catalog.bundles_only {
+                "Add VPB"
+            } else {
+                "Add files"
+            },
             Rect::new(x + w - 126., y, 126., 42.),
             true,
         );
@@ -216,12 +220,14 @@ pub(super) fn draw(p: &mut Page, m: &Model, index: usize) {
         y += 42.;
     }
     if !reviewing && bottom - y > 134. {
-        let tip = if m.catalog.loose_only {
+        let tip = if m.catalog.bundles_only {
+            "VPB bundles with embedded ROMs"
+        } else if m.catalog.loose_only {
             "VPX, VPB and ROM files only"
         } else {
             "Drop VPX, VPB and ZIP files here"
         };
-        let usage = if w > 550. {
+        let usage = if w > 550. && m.catalog.quota > 0 {
             format!(
                 "    /    {} of {}",
                 bytes(m.catalog.usage),

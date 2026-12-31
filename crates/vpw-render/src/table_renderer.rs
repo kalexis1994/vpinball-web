@@ -936,6 +936,11 @@ impl TableRenderer {
         Ok(())
     }
 
+    /// Release a destroyed native window while keeping the loaded table on the GPU.
+    pub fn detach_surface(&mut self) {
+        self.gpu.surface = None;
+    }
+
     pub fn resize(&mut self, width: u32, height: u32) {
         if width == 0 || height == 0 || self.gpu.size() == (width, height) {
             return;

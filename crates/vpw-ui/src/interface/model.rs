@@ -92,6 +92,7 @@ pub struct Catalog {
     pub quota: u64,
     pub unavailable: bool,
     pub loose_only: bool,
+    pub bundles_only: bool,
 }
 
 impl Catalog {

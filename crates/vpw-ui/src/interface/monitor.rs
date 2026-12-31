@@ -64,10 +64,18 @@ fn details(m: &Model) -> Vec<(&'static str, String)> {
         ("Scene px", dimensions),
         ("MSAA", format!("{}x", count("msaa"))),
         (
-            "WASM",
-            s["wasmMiB"]
-                .as_f64()
-                .map_or_else(|| "--".into(), |v| format!("{v:.0} MiB")),
+            if s["backend"].is_string() {
+                "Backend"
+            } else {
+                "WASM"
+            },
+            if let Some(backend) = s["backend"].as_str() {
+                backend.into()
+            } else {
+                s["wasmMiB"]
+                    .as_f64()
+                    .map_or_else(|| "--".into(), |v| format!("{v:.0} MiB"))
+            },
         ),
         ("Quality tier", count("qualityTier").to_string()),
         ("Light reuse", count("lightsReused").to_string()),

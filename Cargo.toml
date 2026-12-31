@@ -39,3 +39,10 @@ opt-level = 1
 # enough for a backtrace and nothing here is stepped through in a debugger.
 debug = "line-tables-only"
 incremental = false
+
+[profile.android]
+inherits = "release"
+opt-level = 2
+codegen-units = 16
+lto = false
+strip = "debuginfo"

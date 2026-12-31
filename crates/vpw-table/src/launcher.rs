@@ -37,6 +37,11 @@ pub fn read(bytes: &[u8]) -> Option<Card> {
         return None;
     }
     let mut package = Package::open(Cursor::new(bytes)).ok()?;
+    read_package(&mut package)
+}
+
+/// Read the small launcher entries directly from a seekable bundle.
+pub fn read_package<R: std::io::Read + std::io::Seek>(package: &mut Package<R>) -> Option<Card> {
     let mut read_asset = |name: &str, limit| {
         let index = package.manifest().files.iter().position(|file| {
             file.name.eq_ignore_ascii_case(name)

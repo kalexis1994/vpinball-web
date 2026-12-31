@@ -101,25 +101,6 @@ pub fn interface_pointer(kind: &str, pointer: i32, x: f32, y: f32) -> Result<Str
     )
 }
 
-fn cabinet_action(player: &mut Player, action: vpw_ui::interface::CabinetAction) {
-    use vpw_ui::interface::CabinetAction::*;
-    let Some(table) = player.table.as_mut() else {
-        return;
-    };
-    match action {
-        Key(code, pressed) if code == "Digit1" => player.touch_switches.start(table, pressed),
-        Key(code, pressed) => {
-            table.key(&code, pressed);
-        }
-        Coin => player.touch_switches.coin(table),
-        Pull(amount) => player.touch_switches.pull(table, amount),
-        Release => player.touch_switches.release(table),
-        NewBall => {
-            table.request_new_ball();
-        }
-    }
-}
-
 #[wasm_bindgen(js_name=interfacePreviewPending)]
 pub fn interface_preview_pending(key: &str) {
     with_player(|player| player.interface.preview_pending(key));
@@ -179,8 +160,8 @@ fn handle_event(
             .and_then(super::view_from_name);
         let response = if let Some((phase, id, point)) = pointer {
             let input = player.interface.pointer(phase, id, point)?;
-            if let Some(action) = input.cabinet {
-                cabinet_action(player, action);
+            if let Some(action) = input.cabinet && let Some(table) = player.table.as_mut() {
+                player.touch_switches.apply(table, action);
             }
             if input.page.is_empty() {
                 return Ok(String::new());

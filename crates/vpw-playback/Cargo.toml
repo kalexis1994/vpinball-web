@@ -1,0 +1,11 @@
+[package]
+name = "vpw-playback"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+vpw-game = { path = "../vpw-game" }
+vpw-table = { path = "../vpw-table" }
+vpw-render.workspace = true
+vpw-ui = { path = "../vpw-ui" }
