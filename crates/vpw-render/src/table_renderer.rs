@@ -103,12 +103,28 @@ pub struct TableRenderer {
     render_scale: f32,
 }
 
+mod upload;
+use upload::StaticResources;
+pub use upload::UploadedTable;
+
 impl TableRenderer {
     pub async fn new(
         target: impl Into<wgpu::SurfaceTarget<'static>>,
         width: u32,
         height: u32,
     ) -> Result<Self, GpuInitError> {
+        Self::new_scaled(target, width, height, 1.).await
+    }
+
+    /// Allocate the HDR, MSAA and depth targets at their initial scene size.
+    /// The presentable surface and UI always retain full device resolution.
+    pub async fn new_scaled(
+        target: impl Into<wgpu::SurfaceTarget<'static>>,
+        width: u32,
+        height: u32,
+        scale: f32,
+    ) -> Result<Self, GpuInitError> {
+        let scale = scale.clamp(0.1, 1.);
         let gpu = GpuContext::new(target, width, height).await?;
         // What the passes draw into, decided once from what this device can
         // actually draw into. See [`crate::post::hdr_format`].
@@ -117,14 +133,14 @@ impl TableRenderer {
         // where it does not; the whole scene pass follows the answer.
         let samples = gpu.msaa_samples(hdr);
         log::trace!("MSAA {samples}x");
-        let post = Post::new(
+        let post = Post::new_scaled(
             &gpu.device,
             &gpu.queue,
             hdr,
             gpu.format(),
             samples,
-            width,
-            height,
+            (width, height),
+            scale,
         );
         // The table is drawn into the floating-point buffer, not onto the
         // screen, so both it and the lights are built for that format. Only the
@@ -176,7 +192,7 @@ impl TableRenderer {
             reflection_cache: Default::default(),
             transmission: Default::default(),
             flat_on: false,
-            render_scale: 1.0,
+            render_scale: scale,
         })
     }
 
@@ -610,7 +626,8 @@ impl TableRenderer {
         scene: &vpw_table::geometry::Scene,
         animated: &[vpw_table::animation::AnimatedPart],
     ) {
-        let cache = self.upload_table(scene, animated);
+        let resources = self.upload_static(scene, animated);
+        let cache = self.install_table(scene, animated, resources);
         self.install_images(crate::script_images::ScriptImages::new(
             scene.images.iter().map(std::borrow::Cow::Borrowed),
             cache,
@@ -624,7 +641,17 @@ impl TableRenderer {
         scene: vpw_table::geometry::Scene,
         animated: &[vpw_table::animation::AnimatedPart],
     ) -> Option<f32> {
-        let cache = self.upload_table(&scene, animated);
+        let resources = self.upload_static(&scene, animated);
+        self.install_game(UploadedTable { scene, resources }, animated)
+    }
+
+    pub fn install_game(
+        &mut self,
+        uploaded: UploadedTable,
+        animated: &[vpw_table::animation::AnimatedPart],
+    ) -> Option<f32> {
+        let UploadedTable { scene, resources } = uploaded;
+        let cache = self.install_table(&scene, animated, resources);
         // A VR cabinet may own the head and have no mesh referencing the HUD glass.
         let key = vpw_table::backglass::BACKGLASS_IMAGE;
         if let Some(gpu_scene) = self.scene.as_mut()
@@ -722,28 +749,24 @@ impl TableRenderer {
         }
     }
 
-    fn upload_table(
+    fn install_table(
         &mut self,
         scene: &vpw_table::geometry::Scene,
         animated: &[vpw_table::animation::AnimatedPart],
+        resources: StaticResources,
     ) -> crate::scene::SceneImages {
         self.transmission = Default::default();
         self.reflection_cache.stats = Default::default();
-        let mut images = crate::scene::SceneImages::default();
-        let gpu_scene = GpuScene::upload_with_images(
-            &self.gpu.device,
-            &self.gpu.queue,
-            &self.pipeline.material_layout,
-            scene,
-            &mut images,
-            crate::cabinet::GameCabinet::for_table(scene, animated),
-        );
+        let StaticResources {
+            mut images,
+            gpu_scene,
+            table_env,
+        } = resources;
         // The light the table asked to be seen under, or the shipped map when
         // it asked for none (`Renderer.cpp:208-210`). Per table, not per
         // pipeline: on F-14 it is the only light there is. A copy is kept, so
         // that a player who tries a room and comes back gets the table's own
         // light and not a reload.
-        let table_env = crate::env::EnvMap::for_table(&self.gpu.device, &self.gpu.queue, scene);
         self.table_env = Some(table_env.clone());
         self.pipeline.set_envmap(&self.gpu.device, table_env);
         // The floor's picture, for the ball's planar reflection.

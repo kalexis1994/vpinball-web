@@ -69,7 +69,11 @@ pub extern "system" fn Java_org_vpinball_mobile_MainActivity_nativeSurface(
             host.app.resize(width, height).map_err(|e| e.to_string())?;
             host.attached = true;
         } else {
-            let renderer = pollster::block_on(TableRenderer::new(window()?, w, h))
+            let scale = crate::application::resolution::initial_scale(
+                vpw_ui::graphics::Graphics::MEDIUM,
+                density,
+            );
+            let renderer = pollster::block_on(TableRenderer::new_scaled(window()?, w, h, scale))
                 .map_err(|e| e.to_string())?;
             let path: String = env.get_string(&root).map_err(|e| e.to_string())?.into();
             let app = Application::new(renderer, path.into(), width, height)

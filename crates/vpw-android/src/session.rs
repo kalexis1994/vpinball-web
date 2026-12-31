@@ -30,38 +30,58 @@ pub struct Session {
     save_dir: Option<PathBuf>,
 }
 
+/// CPU data that can be prepared away from the thread owning the VBScript VM.
+pub(crate) struct PreparedTable {
+    vpx: vpin::vpx::VPX,
+    scene: Scene,
+    rom: Option<EmbeddedRom>,
+    glass: Option<Backglass>,
+    save_dir: Option<PathBuf>,
+}
+
+impl PreparedTable {
+    pub fn read(path: &Path, root: Option<&Path>) -> Result<Self, String> {
+        let save_dir = if let Some(root) = root {
+            let key = crate::library::table_hash(path).map_err(|e| e.to_string())?;
+            let directory = root.join("state").join(key);
+            fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
+            Some(directory)
+        } else {
+            None
+        };
+        let mut table = ParsedTable::from_path(path).map_err(|e| e.to_string())?;
+        let rom = table.embedded_rom.take();
+        let (vpx, mut scene, _) = table.into_player_scene();
+        let bytes = crate::library::backglass(path).map_err(|e| e.to_string())?;
+        let glass = Backglass::bind(&mut scene, bytes.as_deref(), false);
+        Ok(Self {
+            vpx,
+            scene,
+            rom,
+            glass,
+            save_dir,
+        })
+    }
+}
+
 impl Session {
     pub fn load(path: &Path, scripts: &Path) -> Result<(Self, Scene), String> {
-        Self::open(path, scripts, None)
+        Self::open(PreparedTable::read(path, None)?, scripts)
     }
 
-    pub fn resume_table(path: &Path, root: &Path) -> Result<(Self, Scene), String> {
-        let key = crate::library::table_hash(path).map_err(|e| e.to_string())?;
-        let directory = root.join("state").join(key);
-        fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
-        Self::open(path, &root.join("scripts"), Some(directory))
-    }
-
-    fn open(
-        path: &Path,
-        scripts: &Path,
-        save_dir: Option<PathBuf>,
-    ) -> Result<(Self, Scene), String> {
-        let mut table = ParsedTable::from_path(path).map_err(|e| e.to_string())?;
+    pub(crate) fn open(prepared: PreparedTable, scripts: &Path) -> Result<(Self, Scene), String> {
+        let PreparedTable {
+            vpx,
+            mut scene,
+            rom,
+            glass,
+            save_dir,
+        } = prepared;
         let mut resources = Resources::new(Rc::new(LibraryDir(scripts.to_owned())));
-        let rom = table.embedded_rom.take();
         let expects_rom = rom.is_some();
         if let Some(rom) = rom {
             resources = resources.with_roms(Rc::new(BundledRom(rom, save_dir.clone())));
         }
-        let (vpx, mut scene, _) = table.into_player_scene();
-        let glass = Backglass::bind(
-            &mut scene,
-            crate::library::backglass(path)
-                .map_err(|e| e.to_string())?
-                .as_deref(),
-            false,
-        );
         resources.backglass = glass.as_ref().map(|glass| glass.layout.clone());
         let mut game = Game::load(&vpx, &mut scene, resources).map_err(|e| e.to_string())?;
         let scripted = vpw_table::rom::script_serves_balls(&vpx.gamedata.code.string);

@@ -8,6 +8,8 @@ license.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+vpin = "0.27.0"
+vpw-physics.workspace = true
 vpw-playback = { path = "../vpw-playback" }
 vpw-package = { path = "../vpw-package", default-features = false }
 serde_json = "1"
@@ -24,7 +26,6 @@ raw-window-handle = "0.6"
 pollster = "0.4"
 
 [target.'cfg(windows)'.dev-dependencies]
-vpw-physics.workspace = true
 pollster = "0.4"
 raw-window-handle = "0.6"
 windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader"] }

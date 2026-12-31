@@ -46,6 +46,7 @@ fn replay_stall(app: &mut Application, audio: &mut [f32]) -> Value {
         bounded_ticks.push(bounded.advance_bounded(seconds, MAX_TICKS as u32));
     }
     assert_eq!(bounded_ticks.iter().sum::<u32>(), 150);
+    assert_eq!(native_ticks, [50, 50, 33, 17]);
     json!({"elapsedMs":delays,"nativeTicks":native_ticks,"webClockTicks":web_ticks,
         "boundedClockTicks":bounded_ticks})
 }
@@ -74,26 +75,24 @@ fn profile_mobile_workload() {
         .unwrap();
     assert!(matches!(hz, 60 | 120));
     for (width, height) in [(720, 1560), (1080, 2340), (1440, 3120)] {
-        let renderer = pollster::block_on(TableRenderer::new(
+        let renderer = pollster::block_on(TableRenderer::new_scaled(
             Window::hidden(width, height),
             width,
             height,
+            resolution::initial_scale(Graphics::MEDIUM, width as f32 / 360.),
         ))
         .unwrap();
+        assert_eq!(renderer.scene_size(), (612, 1326));
         let mut app = Application::new(renderer, storage.0.clone(), 360., 780.).unwrap();
         assert_eq!(app.renderer.graphics(), Graphics::MEDIUM);
         app.renderer.set_performance_monitor(true);
         let mut audio = [0.; MAX_TICKS * SAMPLES_PER_MS];
         app.frame(1000, &mut audio).unwrap();
-        tap(&mut app, "launch:0");
-        let start = Instant::now();
-        app.frame(1100, &mut audio).unwrap();
-        let open_ms = milliseconds(start);
+        let loading = launch(&mut app, 1100, &mut audio);
         assert!(app.session.as_ref().unwrap().game.machine().is_running());
-        let first = Instant::now();
-        app.frame(1200, &mut audio).unwrap();
-        let first_frame_ms = milliseconds(first);
         gameplay::start(&mut app, &mut audio, hz);
+        app.resolution.interrupt();
+        app.stats_ms = 15200;
 
         let mut physics = Vec::new();
         let mut board = Vec::new();
@@ -117,6 +116,8 @@ fn profile_mobile_workload() {
             let sample = app.renderer.take_gpu_sample();
             let session = app.session.as_mut().unwrap();
             let profile = session.game.take_profile();
+            let elapsed_ms = i * 1000 / hz - (i - 1) * 1000 / hz;
+            assert_eq!(profile.ticks, elapsed_ms, "Frame {i} at {hz} Hz");
             let active = gameplay::active(session, field);
             served |= active;
             let consecutive = previous_active && active;
@@ -156,7 +157,8 @@ fn profile_mobile_workload() {
             "table":source.file_name().unwrap().to_string_lossy(),
             "game":game,"stall":stall,
             "surface":[width,height],"scene":app.renderer.scene_size(),"msaa":app.renderer.samples(),
-            "simulationHz":hz,"openMs":open_ms,"firstFrameMs":first_frame_ms,"elapsedFrames":elapsed_frames,
+            "simulationHz":hz,"openMs":loading.open_ms,"firstFrameMs":loading.first_frame_ms,"elapsedFrames":elapsed_frames,
+            "loadingCallbacks":loading.callbacks,"longestLoadingCallMs":loading.longest_call_ms,
             "physicsMs":distribution(physics),"romMs":distribution(board),"eventsTimersMs":distribution(scripts),
             "frameCallMs":distribution(wall),"gpuMs":distribution(gpu),
             "gpuSceneMs":distribution(scene),"gpuPostMs":distribution(post),

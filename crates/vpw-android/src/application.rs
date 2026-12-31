@@ -1,4 +1,6 @@
 //! Shared Rust UI and game loop. Only system services cross the JNI boundary.
+mod loading;
+pub(crate) mod resolution;
 #[cfg(all(test, windows))]
 mod tests;
 use crate::{library::Library, session::Session};
@@ -9,6 +11,7 @@ use std::{
     path::PathBuf,
 };
 use vpw_math::Vec2;
+use vpw_physics::FixedStep;
 use vpw_render::{TableRenderer, camera::View};
 use vpw_ui::{
     graphics::Graphics,
@@ -25,8 +28,11 @@ pub struct Application {
     root: PathBuf,
     session: Option<Session>,
     pending: Option<Value>,
+    loading: Option<loading::Loading>,
     export: Option<String>,
     last_ms: Option<u64>,
+    clock: FixedStep,
+    resolution: resolution::Resolution,
     stats_ms: u64,
     ticks: usize,
     submit_ms: f64,
@@ -64,8 +70,11 @@ impl Application {
             library,
             session: None,
             pending: None,
+            loading: None,
             export: None,
             last_ms: None,
+            clock: FixedStep::default(),
+            resolution: resolution::Resolution::default(),
             stats_ms: 0,
             ticks: 0,
             submit_ms: 0.,
@@ -105,9 +114,14 @@ impl Application {
             _ => View::Perspective,
         });
         let graphics = Graphics::read(settings);
+        if graphics != self.renderer.graphics()
+            || self.renderer.flat_enabled() != (settings["flat"] == true)
+        {
+            self.resolution = resolution::Resolution::default();
+        }
         self.renderer.set_graphics(graphics);
-        self.renderer
-            .set_render_scale(graphics.resolution as f32 / 100.);
+        self.resolution
+            .apply(&mut self.renderer, self.ui.state.size.x);
         self.renderer.set_flat(settings["flat"] == true);
         if let Some(session) = &mut self.session {
             let volume = |key: &str| settings[key].as_f64().unwrap_or(1.) as f32;
@@ -122,11 +136,13 @@ impl Application {
             .dispatch("resize", json!({"width":width,"height":height}))
             .map_err(Error::other)?;
         self.last_ms = None;
+        self.resolution.apply(&mut self.renderer, width);
         Ok(())
     }
 
     pub fn report(&mut self, message: String) {
         self.pending = None;
+        self.loading = None;
         self.session = None;
         self.renderer.unload();
         let _ = self.ui.dispatch("error", json!(message));
@@ -254,34 +270,35 @@ impl Application {
                 .map_err(Error::other)?;
         } else {
             let path = self.library.path(effect[1].as_str().unwrap_or_default())?;
-            let (mut session, scene) =
-                Session::resume_table(&path, &self.root).map_err(Error::other)?;
-            self.ui.state.model.integrated_score = session.integrated_score();
-            self.ui.state.model.backglass_aspect =
-                self.renderer.load_game(scene, session.game.parts());
-            session.paint(&mut self.renderer, 0, true);
-            self.session = Some(session);
-            self.bar_environment = false;
-            self.settings();
-            self.ui
-                .dispatch("game", Value::Null)
-                .map_err(Error::other)?;
-            self.last_ms = None;
-            self.stats_ms = 0;
-            self.ticks = 0;
+            self.begin_loading(path)?;
         }
         Ok(())
     }
 
     /// The fixed-step clock never catches up time spent suspended or loading.
     pub fn frame(&mut self, now: u64, audio: &mut [f32]) -> io::Result<usize> {
+        self.poll_loading()?;
         let screen = self.ui.state.screen;
         let mut samples = 0;
         if screen == Screen::Game
             && let Some(session) = &mut self.session
         {
-            let previous = self.last_ms.replace(now).unwrap_or(now);
-            let ticks = now.saturating_sub(previous).min(MAX_TICKS as u64) as usize;
+            let ticks = match self.last_ms.replace(now) {
+                Some(previous) => {
+                    // One tick per millisecond. Converting 9 ms to seconds and
+                    // back can leave a negative remainder on 120 Hz displays.
+                    let elapsed = u32::try_from(now.saturating_sub(previous)).unwrap_or(u32::MAX);
+                    self.clock.advance_ticks_bounded(elapsed, MAX_TICKS as u32) as usize
+                }
+                None => {
+                    // Discard outstanding catch-up work on pause, resize or table change.
+                    self.clock = FixedStep::default();
+                    self.resolution.interrupt();
+                    self.ticks = 0;
+                    self.stats_ms = now;
+                    0
+                }
+            };
             samples = ticks * SAMPLES_PER_MS;
             let start = std::time::Instant::now();
             session.advance(ticks, &mut audio[..samples]);
@@ -297,6 +314,7 @@ impl Application {
                 let engine = session.game.engine.borrow();
                 let stats = json!({
                     "backend":"Vulkan",
+                    "qualityTier":self.resolution.tier,
                     "romRunning":session.game.machine().is_running(),
                     "tilt":engine.is_tilted(), "balls":engine.balls.len(),
                     "tps":self.ticks as f64*1000./elapsed.max(1) as f64,
@@ -328,6 +346,12 @@ impl Application {
                 if screen == Screen::Game {
                     self.submit_ms = start.elapsed().as_secs_f64() * 1000.;
                     self.ui.state.model.frame_history.present(now as f64);
+                    if !self.renderer.flat_enabled()
+                        && self.resolution.present(now, self.renderer.graphics())
+                    {
+                        self.resolution
+                            .apply(&mut self.renderer, self.ui.state.size.x);
+                    }
                 }
                 self.ui.dirty = false;
                 self.ui.rebuild = false;

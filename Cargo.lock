@@ -2182,6 +2182,7 @@ dependencies = [
  "pollster",
  "raw-window-handle",
  "serde_json",
+ "vpin",
  "vpw-game",
  "vpw-math",
  "vpw-package",

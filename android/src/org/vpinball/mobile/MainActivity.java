@@ -26,6 +26,7 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     private static native int nativeFrame(long milliseconds, float[] audio);
 
     private final AtomicBoolean queued = new AtomicBoolean();
+    private volatile long latestFrameNanos;
     private final float[] samples = new float[4800];
     private final BundleDocuments documents = new BundleDocuments(this);
     private PlayerSurface surface;
@@ -157,15 +158,27 @@ public final class MainActivity extends Activity implements SurfaceHolder.Callba
     @Override public void doFrame(long frameNanos) {
         if (!active) return;
         Choreographer.getInstance().postFrameCallback(this);
-        if (!ready || !queued.compareAndSet(false, true)) return;
-        runOnPlayer(() -> {
-            try {
-                if (!active || !ready) return;
-                int count = nativeFrame(frameNanos / 1000000, samples);
-                if (count > 0) play(count);
-                else stopAudio();
-            } finally { queued.set(false); }
-        });
+        latestFrameNanos = frameNanos;
+        scheduleFrame();
+    }
+
+    private void scheduleFrame() {
+        if (active && ready && queued.compareAndSet(false, true)) runOnPlayer(this::renderLatest);
+    }
+
+    private void renderLatest() {
+        long timestamp = latestFrameNanos;
+        try {
+            if (!active || !ready) return;
+            int count = nativeFrame(timestamp / 1000000, samples);
+            if (count > 0) play(count);
+            else stopAudio();
+        } finally {
+            // Keep the newest missed vsync. Queue behind any pending touch
+            // events instead of waiting an extra refresh or replaying stale frames.
+            queued.set(false);
+            if (timestamp != latestFrameNanos) scheduleFrame();
+        }
     }
 
     private void play(int count) {

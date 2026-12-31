@@ -128,6 +128,12 @@ impl FixedStep {
         } else {
             self.accumulator -= steps as f64 * self.step;
         }
+        self.advance_ticks_bounded(steps, budget)
+    }
+
+    /// Schedule elapsed whole ticks without rounding through seconds.
+    /// Integer clocks can submit their exact deltas and share the same backlog.
+    pub fn advance_ticks_bounded(&mut self, steps: u32, budget: u32) -> u32 {
         let owed = steps
             .saturating_add(self.pending_steps)
             .min(self.max_steps_per_frame);
@@ -146,6 +152,21 @@ impl FixedStep {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn integer_display_clock_keeps_every_tick_at_120_hz() {
+        let mut clock = FixedStep::default();
+        let mut simulated = 0;
+        for frame in 1..=1200 {
+            let now = frame * 1000 / 120;
+            let previous = (frame - 1) * 1000 / 120;
+            simulated += clock.advance_ticks_bounded(now - previous, 50);
+            assert_eq!(simulated, now);
+        }
+        assert_eq!(clock.advance_ticks_bounded(100, 50), 50);
+        assert_eq!(clock.advance_ticks_bounded(8, 50), 50);
+        assert_eq!(clock.advance_ticks_bounded(8, 50), 16);
+    }
 
     #[test]
     fn bounded_frames_keep_the_debt_until_caught_up() {

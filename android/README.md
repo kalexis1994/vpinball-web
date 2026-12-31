@@ -43,10 +43,29 @@ adb install -r target/android/VPINBALL-android-arm64.apk
 
 ## Scope and tests
 
-The first build targets touch input and self-contained bundles. Loose VPX/ZIP
-import, external multimedia playback, the shader benchmark, adaptive resolution
-and hardware controller mapping still require native integration. The starting
-graphics preset is Medium. Large imports and table loading can stall rendering.
+This preview targets touch input and self-contained bundles. Loose VPX/ZIP
+import, external multimedia playback, the shader benchmark and hardware
+controller mapping still require native integration.
+
+Medium starts with adaptive resolution enabled. The 3D scene uses up to two
+physical pixels per logical pixel on each axis before the preset scale applies.
+For example, a 360 × 780 panel at 85% starts at 612 × 1326 on displays with
+density 2 or higher. The UI and final composite keep the surface resolution.
+MSAA remains at 4× where supported. During play the renderer can reduce
+reflections and scene resolution when delivered frames fall below 50 per
+second. Disable adaptive resolution to apply the chosen percentage directly
+to the physical surface.
+
+The host keeps the latest missed display callback and runs up to 50 ticks
+per frame. Each integer millisecond maps to one tick, including the 8 and
+9 ms intervals at 120 Hz. Outstanding time carries over within a 250 ms
+limit. Sustained rates below 20 FPS can still slow the game. Pausing or
+resizing clears the backlog.
+
+Bundle reading, geometry preparation, static GPU uploads and the initial
+textures for flashers and moving parts run on workers.
+Large imports, script initialization and final scene binding can still stall
+the render thread.
 
 The optional Windows Vulkan test uses a hidden native window and a temporary
 private library. It exercises the Rust host, including surface replacement.
@@ -86,9 +105,14 @@ Each `VPW_MOBILE` line contains one JSON report. All three runs use a
 360 × 780 logical panel, the Medium preset and different physical surface
 sizes. The 720 × 1560 case models a 2× pixel ratio. All runs use native Vulkan.
 Set `VPW_MOBILE_HZ` to `120` to change the simulated callback cadence.
+Every regular frame checks the number of physics ticks against the elapsed
+integer milliseconds, even before active sampling begins.
 
 - `frameCallMs` includes the desktop swap chain wait. The requested cadence
   advances simulation time independently of wall time.
+- `openMs` measures the entire launch. `loadingCallbacks` counts render calls
+  during launch, `longestLoadingCallMs` records the longest one and
+  `firstFrameMs` measures the call that presents the first game frame.
 - `physicsMs`, `romMs` and `eventsTimersMs` measure the fixed ticks.
   `stepWithAudioMs` already includes those phases. It and `syncMs` use
   the player's periodic telemetry.

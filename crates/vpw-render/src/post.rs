@@ -243,6 +243,26 @@ impl Post {
         width: u32,
         height: u32,
     ) -> Post {
+        Self::new_scaled(
+            device,
+            queue,
+            format,
+            output_format,
+            samples,
+            (width, height),
+            1.,
+        )
+    }
+
+    pub(crate) fn new_scaled(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        output_format: wgpu::TextureFormat,
+        samples: u32,
+        (width, height): (u32, u32),
+        scale: f32,
+    ) -> Post {
         // WebGL2 supports multisampled renderbuffers but cannot bind them as
         // textures. Keep MSAA for the scene and a single-sample placeholder
         // in the shared post layout when depth reads are unavailable.
@@ -385,7 +405,7 @@ impl Post {
             reflection: Target::new(device, format, "vpw-reflection", 1, 1),
             reflection_depth: crate::pipeline::depth_texture(device, 1, 1, 1),
             full: (width.max(1), height.max(1)),
-            scale: 1.0,
+            scale,
             samples,
             scene_msaa: None,
             reflection_msaa: None,
