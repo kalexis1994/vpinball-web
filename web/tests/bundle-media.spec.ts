@@ -1,3 +1,4 @@
+import { clickControl } from './canvas-input';
 import { test, expect, type Page } from '@playwright/test';
 import { resolve, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -22,8 +23,8 @@ async function content(page: Page) {
   await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
   await page.goto('./');
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
-  await page.getByRole('button', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: 'Content' }).click();
+  await clickControl(page.getByRole('button', { name: 'Settings' }));
+  await clickControl(page.getByRole('button', { name: 'Content' }));
 }
 
 async function add(page: Page, paths: string[], options: number) {
@@ -31,22 +32,22 @@ async function add(page: Page, paths: string[], options: number) {
   const review = page.getByRole('dialog', { name: 'Review import' });
   await expect(review).toBeVisible({ timeout: 240000 });
   console.log((await review.innerText()).slice(0, 480));
-  for (let i = 0; i < options; i++) await review.getByRole('button', { name: /Next layout/ }).click();
+  for (let i = 0; i < options; i++) await clickControl(review.getByRole('button', { name: /Next layout/ }));
   if (options) await expect(review.getByRole('button', { name: /Option 2 -/ })).toBeVisible();
-  await review.getByRole('button', { name: /Add all/ }).click();
+  await clickControl(review.getByRole('button', { name: /Add all/ }));
   await expect(page.getByRole('button', { name: /Export as Bundle/ })).toBeVisible({ timeout: 90000 });
 }
 
 async function save(page: Page, path: string) {
-  await page.getByRole('button', { name: /Export as Bundle/ }).click();
+  await clickControl(page.getByRole('button', { name: /Export as Bundle/ }));
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('button', { name: 'Download' })).toBeVisible({ timeout: 30000 });
   console.log(await dialog.innerText());
   const pending = page.waitForEvent('download', { timeout: 300000 });
-  await dialog.getByRole('button', { name: 'Download' }).click();
+  await clickControl(dialog.getByRole('button', { name: 'Download' }));
   const file = await pending;
   await file.saveAs(path);
-  await dialog.getByRole('button', { name: 'Done' }).click();
+  await clickControl(dialog.getByRole('button', { name: 'Done' }));
   execFileSync(tool, ['verify', path]);
   return JSON.parse(execFileSync(tool, ['list', path], { encoding: 'utf8' }));
 }
@@ -93,8 +94,8 @@ if (env.VPW_TEST_PREVIEW && env.VPW_MEDIA_TEST) for (const fixture of fixtures) 
       });
       await restored.context().setOffline(true);
       await restored.reload();
-      await restored.getByRole('button', { name: 'Settings' }).click();
-      await restored.getByRole('button', { name: 'Content' }).click();
+      await clickControl(restored.getByRole('button', { name: 'Settings' }));
+      await clickControl(restored.getByRole('button', { name: 'Content' }));
       await expect(restored.getByRole('button', { name: /^Remove / })).toHaveCount(1);
       await playOffline(restored, name, join(root, name + '-game'));
       expect([...failures]).toEqual([]);

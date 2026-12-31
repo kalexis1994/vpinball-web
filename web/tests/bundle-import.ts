@@ -1,3 +1,4 @@
+import { clickControl } from './canvas-input';
 import { expect, type Browser, type Page } from '@playwright/test';
 
 const preview = process.env.VPW_TEST_PREVIEW === '1';
@@ -10,8 +11,8 @@ export async function openContent(browser: Browser, baseURL: string) {
   page.on('pageerror', error => console.error(error.message));
   await page.goto('./');
   if (preview) await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
-  await page.getByRole('button', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: 'Content' }).click();
+  await clickControl(page.getByRole('button', { name: 'Settings' }));
+  await clickControl(page.getByRole('button', { name: 'Content' }));
   return page;
 }
 
@@ -21,7 +22,7 @@ export async function addFiles(page: Page, files: string[], embedded: boolean) {
   await expect(review).toBeVisible({ timeout: 120000 });
   await expect(review.getByText('Import error')).toHaveCount(0);
   if (embedded) await expect(review.getByText(/· embedded/)).toBeVisible();
-  await review.getByRole('button', { name: /Add all/ }).click();
+  await clickControl(review.getByRole('button', { name: /Add all/ }));
   await expect(review).toBeHidden({ timeout: 120000 });
   await expect(page.getByRole('button', { name: /Export as Bundle/ }).first()).toBeVisible({ timeout: 120000 });
 }

@@ -1,3 +1,4 @@
+import { clickControl } from './canvas-input';
 import { expect, test } from '@playwright/test';
 import { readdirSync } from 'node:fs';
 
@@ -35,8 +36,8 @@ test('first offline install keeps the current screen open', async ({ page }) => 
     };
   });
   await page.goto('./');
-  await page.getByRole('button', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: /^Content/i }).click();
+  await clickControl(page.getByRole('button', { name: 'Settings' }));
+  await clickControl(page.getByRole('button', { name: /^Content/i }));
   const heading = page.getByRole('heading', { name: 'Content', exact: true });
   await expect(heading).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event('install-now')));
@@ -54,8 +55,8 @@ test('the installed player can open Content after an offline reload', async ({ p
   await context.setOffline(true);
   await page.reload();
   expect(await page.evaluate(async () => (await fetch('env/bar.hdr')).ok)).toBe(true);
-  await page.getByRole('button', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: 'Content' }).click();
+  await clickControl(page.getByRole('button', { name: 'Settings' }));
+  await clickControl(page.getByRole('button', { name: 'Content' }));
   await expect(page.getByRole('button', { name: 'Add files' })).toBeVisible();
 });
 

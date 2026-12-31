@@ -1,3 +1,4 @@
+import { tapControl } from './canvas-input';
 // Exercise the on-device workflow, including adapters without timestamps.
 import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
@@ -43,28 +44,28 @@ for (const fallback of [false, true]) {
     const benchmark = page.getByRole('button', { name: 'GPU benchmark' });
     const resume = page.getByRole('button', { name: 'Resume' });
     await page.goto('/');
-    await page.getByRole('button', { name: 'Settings' }).tap();
-    await page.getByRole('button', { name: 'Content' }).tap();
+    await tapControl(page.getByRole('button', { name: 'Settings' }));
+    await tapControl(page.getByRole('button', { name: 'Content' }));
     await addFiles(page, [resolve(table!)], true);
     await page.evaluate(() => localStorage.setItem('vpw.settings', JSON.stringify({
       graphics: { adaptive: false, resolution: 100 }, camera: 'perspective',
     })));
     await page.reload();
-    await page.getByRole('button', { name: 'Play', exact: true }).tap();
+    await tapControl(page.getByRole('button', { name: 'Play', exact: true }));
     await pause.waitFor({ timeout: 90000 });
     await page.waitForTimeout(6500);
     const before = await call('loopStats');
     expect(before.romRunning).toBe(true);
-    await pause.tap();
-    await benchmark.tap();
+    await tapControl(pause);
+    await tapControl(benchmark);
     await expect.poll(async () => (await status())?.state, { timeout: 30000 }).toMatch(/^(done|error)$/);
     await page.screenshot({ path: info.outputPath('portrait.png') });
     expect(await status()).toMatchObject({
       state: 'done', source: fallback ? 'Submit + wait' : 'GPU', visuallyEquivalent: true,
       width: before.sceneWidth, height: before.sceneHeight,
     });
-    await benchmark.tap();
-    await resume.tap();
+    await tapControl(benchmark);
+    await tapControl(resume);
     await pause.waitFor();
     await expect.poll(async () => (await status()).state).toBe('error');
     await page.waitForTimeout(700);

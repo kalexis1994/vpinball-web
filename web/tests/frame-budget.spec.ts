@@ -1,3 +1,4 @@
+import { clickControl } from './canvas-input';
 // Opt-in, serial WebGPU measurements with the same import path as the player.
 import { test, expect } from '@playwright/test';
 import { createReadStream, mkdirSync, writeFileSync } from 'node:fs';
@@ -43,11 +44,11 @@ for (const table of tables) {
     const compareShaders = async (phase: string) => {
       if (process.env.VPW_SHADER_BENCHMARK !== '1') return;
       const before = await loop();
-      await page.getByRole('button', { name: /^Pause / }).click();
+      await clickControl(page.getByRole('button', { name: /^Pause / }));
       const trials = [];
       const path = resolve(output, name + '.' + phase + '.shaders');
       for (let round = 0; round < 3; round++) {
-        await page.getByRole('button', { name: 'GPU benchmark' }).click();
+        await clickControl(page.getByRole('button', { name: 'GPU benchmark' }));
         const status = async () => JSON.parse(await call('shaderBenchmarkStatus'));
         await expect.poll(async () => (await status())?.state, { timeout: 30000 })
           .toMatch(/^(done|error)$/);
@@ -69,7 +70,7 @@ for (const table of tables) {
         }
         console.log(name, phase, round, trial.source, trial.beforeMs, trial.afterMs);
       }
-      await page.getByRole('button', { name: 'Resume' }).click();
+      await clickControl(page.getByRole('button', { name: 'Resume' }));
       await expect(page.getByRole('button', { name: /^Pause / })).toBeVisible();
       await page.waitForTimeout(600);
       expect(await loop()).toMatchObject({ romRunning: true, romName: before.romName, qualityTier: 0 });
@@ -110,7 +111,7 @@ for (const table of tables) {
       })));
       await page.setViewportSize({ width, height });
       await page.reload();
-      await page.getByRole('button', { name: 'Play', exact: true }).click();
+      await clickControl(page.getByRole('button', { name: 'Play', exact: true }));
       await page.getByRole('button', { name: /^Pause / }).waitFor({ timeout: 90000 });
       await call('setPerformanceMonitor', true);
       await page.waitForTimeout(6500);

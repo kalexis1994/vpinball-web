@@ -1,8 +1,6 @@
 // A browser accessibility bridge for engine-provided semantics. Positions
 // come from the same logical rectangles used by the GPU and spatial rays.
-import { readThumbnail } from '../lib/library';
 import { PreviewQueue } from './previews';
-import { getHost } from '../lib/host';
 import type { TableEntry } from '../lib/types';
 
 export type Dispatch = (kind: string, data?: unknown) => Promise<void>;
@@ -31,7 +29,7 @@ export interface Page {
 }
 
 function position(el: HTMLElement, [left, top, width, height]: Bounds) {
-  el.style.cssText = `position:absolute;left:${left}px;top:${top}px;width:${width}px;height:${height}px`;
+  el.style.cssText = `left:${left}px;top:${top}px;width:${width}px;height:${height}px`;
 }
 
 export class Surface {
@@ -40,6 +38,9 @@ export class Surface {
   private peers = new Map<string, HTMLElement>();
   private files = document.createElement('input');
   private screen = '';
+  private focus = '';
+  private images = new Map<string, AbortController>();
+  private editor?: HTMLInputElement;
 
   constructor(root: HTMLElement, private dispatch: Dispatch,
     private tables: () => TableEntry[], inspect: (files: File[]) => void) {
@@ -60,78 +61,35 @@ export class Surface {
     });
   }
 
-  private create(n: NodeInfo) {
-    if (n.role === 'link') {
-      const link = document.createElement('a');
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.dataset.action = n.id;
-      link.onpointermove = event => {
-        if (event.pointerType === 'mouse' && n.id !== this.focus) void this.dispatch('focus', n.id);
-      };
-      return link;
-    }
-    if (n.role === 'image') {
-      const peer = document.createElement('span');
-      peer.setAttribute('role', 'img');
-      peer.setAttribute('aria-label', n.label);
-      const entry = this.tables().find(t => t.id === n.id);
-      if (entry && (n.value === 'preview' || entry.machine)) this.previews.request(entry, peer);
-      else if (entry) void readThumbnail(entry).then(async bytes => {
-        if (bytes && peer.isConnected)
-          await (await getHost()).call('interfaceThumbnail', [n.id, new Uint8Array(bytes)], [bytes]);
-      }).catch(error => console.warn('Thumbnail unavailable', error));
-      return peer;
-    }
-    if (n.role === 'range' || n.role === 'search') {
-      const field = document.createElement('input');
-      field.type = n.role;
-      if (n.role === 'range') {
-        field.min = '0';
-        field.max = String(n.range!.max);
-        field.step = String(n.range!.step);
-        // Keep keyboard and assistive input native. The engine maps pointers
-        // to the painted rail, independently of the browser's thumb size.
-        const forward = (phase: string, event: PointerEvent) =>
-          void this.dispatch('range', [n.id, phase, event.pointerId, event.clientX, event.clientY]);
-        // Chromium also runs a native touch drag after a cancelled pointerdown.
-        field.addEventListener('touchstart', event => event.preventDefault(), { passive: false });
-        field.onpointerdown = event => {
-          if (event.button !== 0) return;
-          event.preventDefault();
-          field.setPointerCapture(event.pointerId);
-          field.focus({ preventScroll: true });
-          forward('down', event);
-        };
-        field.onpointermove = event => {
-          if (field.hasPointerCapture(event.pointerId)) forward('move', event);
-        };
-        field.onpointerup = event => forward('up', event);
-        field.onlostpointercapture = event => forward('cancel', event);
-        field.oninput = () => void this.dispatch('activate', [n.id, field.valueAsNumber]);
-      } else {
-        field.oninput = () => void this.dispatch('search', field.value);
-      }
-      return field;
-    }
-    if (['button', 'file', 'hold', 'plunger'].includes(n.role)) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.dataset.control = n.role;
-      button.dataset.action = n.id;
-      if (n.role === 'file') button.onclick = () => this.files.click();
-      if (n.role === 'button') button.onclick = () => void this.dispatch('activate', [n.id]);
-      button.onpointermove = event => {
-        if (event.pointerType === 'mouse' && (n.role === 'button' || n.role === 'file') && n.id !== this.focus) void this.dispatch('focus', n.id);
-      };
-      return button;
-    }
-    const node = document.createElement(n.role === 'heading' ? 'h1' : n.role === 'monitor' ? 'aside' : 'span');
-    if (n.role === 'ok' || n.role === 'warn') node.className = 'badge-' + n.role;
-    return node;
-  }
+  pickFiles() { this.files.click(); }
+  editText() { this.editor?.focus({ preventScroll: true }); }
 
-  private focus = '';
+  // This mirror is read by assistive technology only. No element receives
+  // pointer input, and preview lifetimes are independent of accessibility.
+  private create(n: NodeInfo) {
+    if (n.role === 'search') {
+      const input = document.createElement('input');
+      input.type = 'search';
+      input.oninput = () => void this.dispatch('search', input.value);
+      input.onfocus = () => { if (this.focus !== n.id) void this.dispatch('focus', n.id); };
+      this.editor = input;
+      return input;
+    }
+    const peer = document.createElement('span');
+    const role = semanticRoles[n.role];
+    if (role) peer.setAttribute('role', role);
+    if (role === 'heading') peer.setAttribute('aria-level', '1');
+    if (n.role === 'ok' || n.role === 'warn') peer.className = 'badge-' + n.role;
+    if (role === 'button' || role === 'link' || role === 'slider') {
+      peer.tabIndex = -1;
+      peer.onfocus = () => { if (this.focus !== n.id) void this.dispatch('focus', n.id); };
+      // Screen readers can request activation without sending a pointer.
+      peer.onclick = event => {
+        if (event.detail === 0) void this.dispatch('activate', [n.id]);
+      };
+    }
+    return peer;
+  }
 
   show(page: Page, navigate: boolean) {
     this.focus = page.focus;
@@ -144,40 +102,58 @@ export class Surface {
     if (page.nodes.some(n => n.role === 'file')) this.layer.append(this.files);
     else this.files.remove();
     const next = new Map<string, HTMLElement>();
+    const images = new Map<string, AbortController>();
     let focus: HTMLElement | undefined;
     for (const [i, n] of page.nodes.entries()) {
       const key = [page.screen, n.role, n.id || i].join('/');
+      if (n.role === 'image') {
+        const existing = this.images.get(key);
+        const entry = existing ? undefined : this.tables().find(t => t.id === n.id);
+        if (existing) images.set(key, existing);
+        else if (entry) {
+          const job = new AbortController();
+          images.set(key, job);
+          this.previews.request(entry, job.signal, n.value === 'preview' || !!entry.machine);
+        }
+      }
       const el = this.peers.get(key) ?? this.create(n);
       next.set(key, el);
       position(el, n.rect);
       if (el instanceof HTMLInputElement) {
-        if (n.range) {
-          if (el.valueAsNumber !== n.range.value) el.valueAsNumber = n.range.value;
-          el.setAttribute('aria-valuetext', n.range.text);
-        } else if (el.value !== n.value && el !== document.activeElement) el.value = n.value!;
-        el.onfocus = () => { if (this.focus !== n.id) void this.dispatch('focus', n.id); };
+        if (el.value !== n.value && el !== document.activeElement) el.value = n.value ?? '';
         el.setAttribute('aria-label', n.label);
-      } else if (el instanceof HTMLAnchorElement) {
-        el.href = n.value!;
-        el.textContent = n.label;
+      } else if (n.range) {
+        el.setAttribute('aria-label', n.label);
+        el.setAttribute('aria-valuemin', '0');
+        el.setAttribute('aria-valuemax', String(n.range.max));
+        el.setAttribute('aria-valuenow', String(n.range.value));
+        el.setAttribute('aria-valuetext', n.range.text);
+      } else if (n.role === 'image') {
+        el.setAttribute('aria-label', n.label);
       } else {
-        const text = n.value ?? n.label;
+        const text = n.role === 'link' ? n.label : n.value ?? n.label;
         if (el.textContent !== text) el.textContent = text;
         if (n.role === 'monitor') el.setAttribute('aria-label', n.label);
       }
-      if (el instanceof HTMLButtonElement) {
-        el.disabled = n.disabled;
-        if (n.checked != null) el.setAttribute('aria-pressed', String(n.checked));
-        else el.removeAttribute('aria-pressed');
-      }
+      if (n.disabled) el.setAttribute('aria-disabled', 'true');
+      else el.removeAttribute('aria-disabled');
+      if (n.checked != null) el.setAttribute('aria-pressed', String(n.checked));
+      else el.removeAttribute('aria-pressed');
       if (!el.isConnected) this.layer.append(el);
       if (n.id && n.id === page.focus) focus = el;
     }
     for (const [key, el] of this.peers) {
       if (!next.has(key)) el.remove();
     }
+    for (const [key, job] of this.images) if (!images.has(key)) job.abort();
+    this.images = images;
     this.peers = next;
     this.previews.prune();
     if (changed || navigate) focus?.focus({ preventScroll: true });
   }
 }
+
+const semanticRoles: Record<string, string> = {
+  heading: 'heading', image: 'img', monitor: 'complementary', link: 'link',
+  range: 'slider', button: 'button', hold: 'button', plunger: 'button', file: 'button',
+};

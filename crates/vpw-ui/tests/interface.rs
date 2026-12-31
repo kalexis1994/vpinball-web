@@ -314,23 +314,77 @@ fn filtering_a_paged_catalog_keeps_original_table_identity() {
 }
 
 #[test]
+fn panel_contacts_activate_once_and_request_native_services() {
+    let mut ui = start();
+    let tap = |ui: &mut Runtime, id: &str| -> Value {
+        let point = center(ui, id);
+        assert!(ui.pointer("down", 17, point).unwrap().page.is_empty());
+        let response = ui.pointer("up", 17, point).unwrap();
+        assert!(ui.pointer("up", 17, point).unwrap().page.is_empty());
+        serde_json::from_str(&response.page).unwrap()
+    };
+    let settings = center(&ui, "settings");
+    ui.pointer("down", 17, settings).unwrap();
+    ui.pointer("up", 8, settings).unwrap();
+    ui.pointer("up", 17, Vec2::ZERO).unwrap();
+    assert_eq!(ui.state.screen, Screen::Home);
+    assert_eq!(
+        tap(&mut ui, "upstream")["effect"],
+        json!(["openLink", "https://github.com/vpinball/vpinball"])
+    );
+    tap(&mut ui, "settings");
+    tap(&mut ui, "content");
+    assert_eq!(tap(&mut ui, "files")["effect"], json!(["pickFiles"]));
+    assert_eq!(tap(&mut ui, "search")["effect"][0], "editText");
+    assert_eq!(ui.page.as_ref().unwrap().focus, "search");
+}
+
+#[test]
+fn panel_drag_uses_the_captured_slider_and_native_navigation_steps() {
+    let mut ui = start();
+    send(&mut ui, "activate", json!(["settings"]));
+    send(&mut ui, "activate", json!(["tab:sound"]));
+    let machine = center(&ui, "set:volumeMachine");
+    let table = center(&ui, "set:volumeTable");
+    ui.pointer("down", 31, machine).unwrap();
+    ui.pointer("up", 31, table).unwrap();
+    assert_eq!(ui.state.model.settings["volumeMachine"], 0.6);
+    send(&mut ui, "adjust", json!("ArrowRight"));
+    assert_eq!(ui.state.model.settings["volumeMachine"], 0.601);
+    send(&mut ui, "adjust", json!("End"));
+    assert_eq!(ui.state.model.settings["volumeMachine"], 1.2);
+}
+
+#[test]
 fn simultaneous_flippers_and_plunger_keep_independent_capture() {
     let mut ui = start();
     send(&mut ui, "game", Value::Null);
     let left = center(&ui, "KeyZ");
     let right = center(&ui, "KeyM");
     let rod = center(&ui, "plunger");
-    assert_eq!(ui.pointer("down", 1, left), Some(Key("KeyZ".into(), true)));
-    assert_eq!(ui.pointer("down", 2, left), None);
-    assert_eq!(ui.pointer("down", 3, right), Some(Key("KeyM".into(), true)));
-    assert_eq!(ui.pointer("down", 4, rod), Some(Pull(0.)));
-    assert_eq!(ui.pointer("move", 4, rod + Vec2::Y * 48.), Some(Pull(0.5)));
-    assert_eq!(ui.pointer("up", 1, right), None);
-    assert_eq!(ui.pointer("up", 4, left), Some(Release));
-    assert_eq!(ui.pointer("up", 2, right), Some(Key("KeyZ".into(), false)));
+    assert_eq!(
+        ui.pointer("down", 1, left).unwrap().cabinet,
+        Some(Key("KeyZ".into(), true))
+    );
+    assert_eq!(ui.pointer("down", 2, left).unwrap().cabinet, None);
+    assert_eq!(
+        ui.pointer("down", 3, right).unwrap().cabinet,
+        Some(Key("KeyM".into(), true))
+    );
+    assert_eq!(ui.pointer("down", 4, rod).unwrap().cabinet, Some(Pull(0.)));
+    assert_eq!(
+        ui.pointer("move", 4, rod + Vec2::Y * 48.).unwrap().cabinet,
+        Some(Pull(0.5))
+    );
+    assert_eq!(ui.pointer("up", 1, right).unwrap().cabinet, None);
+    assert_eq!(ui.pointer("up", 4, left).unwrap().cabinet, Some(Release));
+    assert_eq!(
+        ui.pointer("cancel", 2, right).unwrap().cabinet,
+        Some(Key("KeyZ".into(), false))
+    );
     send(&mut ui, "back", Value::Null);
     assert!(ui.state.model.held.is_empty());
-    assert_eq!(ui.pointer("up", 3, right), None);
+    assert_eq!(ui.pointer("up", 3, right).unwrap().cabinet, None);
 }
 
 #[test]

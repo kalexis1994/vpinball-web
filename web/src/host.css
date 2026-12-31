@@ -12,6 +12,5 @@ body { color-scheme: dark; }
 /* The engine paints the pressed shape. Browser feedback would expose the
    rectangular hit boxes of the canvas and its invisible accessibility peers. */
 #root { -webkit-tap-highlight-color: transparent; }
-.semantics { position: absolute; inset: 0; pointer-events: none; }
-.semantics > * { opacity: 0; margin: 0; padding: 0; overflow: hidden; border: 0; }
-.semantics :is(input,button,a) { pointer-events: auto; cursor: pointer; touch-action: none; }
+.semantics { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
+.semantics > * { position: absolute; margin: 0; padding: 0; overflow: hidden; border: 0; }

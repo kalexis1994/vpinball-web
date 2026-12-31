@@ -53,7 +53,7 @@ impl Pointers {
             "move" if self.contacts[index?].1 == "plunger" => {
                 Some(Pull(((point.y - self.origin) / 96.).clamp(0., 1.)))
             }
-            "up" => {
+            "up" | "cancel" => {
                 let (_, id) = self.contacts.swap_remove(index?);
                 if self.contacts.iter().any(|(_, key)| key == &id) {
                     return None;
@@ -71,8 +71,12 @@ impl Pointers {
 
 impl Runtime {
     /// Coordinates are local to the panel, even when a captured ray leaves it.
-    pub fn pointer(&mut self, kind: &str, pointer: i32, point: Vec2) -> Option<CabinetAction> {
-        self.button_pointer(kind, pointer, point);
+    pub(super) fn cabinet_pointer(
+        &mut self,
+        kind: &str,
+        pointer: i32,
+        point: Vec2,
+    ) -> Option<CabinetAction> {
         if self.state.screen != Screen::Game {
             return None;
         }

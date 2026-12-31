@@ -11,7 +11,6 @@ export async function start(root: HTMLElement) {
   const canvas = playerCanvas();
   stage.append(canvas);
   root.append(stage);
-  stage.inert = true;
   let page: Page | undefined;
   let update: (() => void) | undefined;
   window.addEventListener('vpw-update', event => {
@@ -23,7 +22,9 @@ export async function start(root: HTMLElement) {
   const size = () => ({ width: canvas.clientWidth, height: canvas.clientHeight });
 
   const send: Dispatch = async (event, data = null) => {
-    const response = await host.call<string>('interfaceEvent', [event, JSON.stringify(data)]);
+    const response = event === 'pointer'
+      ? await host.call<string>('interfacePointer', data as [string, number, number, number])
+      : await host.call<string>('interfaceEvent', [event, JSON.stringify(data)]);
     if (!response) return;
     const next: Page = JSON.parse(response);
     if (page?.live && !next.live) clearPointers();
@@ -31,12 +32,14 @@ export async function start(root: HTMLElement) {
     page = next;
     session.visibility(next.live);
     if (next.bakeIndirect != null) setGiBakeEnabled(next.bakeIndirect);
-    stage.inert = !next.live;
     surface.show(next, event === 'next' || event === 'previous');
     if (!next.effect) return;
     const [command, value] = next.effect;
     try {
       switch (command) {
+        case 'pickFiles': surface.pickFiles(); break;
+        case 'openLink': window.open(String(value), '_blank', 'noopener,noreferrer'); break;
+        case 'editText': surface.editText(); break;
         case 'launch': await session.launch(catalog.tables.find(t => t.id === value)); break;
         case 'settings': updateSettings(value as Settings); break;
         case 'fullscreen':
@@ -63,7 +66,7 @@ export async function start(root: HTMLElement) {
   const surface = new Surface(root, send, () => catalog.tables, files => {
     if (page?.nodes.some(n => n.role === 'file')) void catalog.inspect(files);
   });
-  const clearPointers = connectEvents(host, root, () => page, send, () => session.audioGesture());
+  const clearPointers = connectEvents(canvas, () => page, send, () => session.audioGesture());
   const params = new URLSearchParams(location.search);
   const fullscreen = () => document.fullscreenEnabled ? !!document.fullscreenElement : null;
   document.addEventListener('fullscreenchange', () => void send('fullscreen', fullscreen()));

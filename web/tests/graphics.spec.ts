@@ -1,3 +1,4 @@
+import { clickControl } from './canvas-input';
 import { readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
@@ -7,10 +8,10 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 test('a saved cabinet camera starts in perspective and cycles through all three views', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('vpw.settings', JSON.stringify({ camera: 'cabinet' })));
   await page.goto('/');
-  await button(page, 'Settings').click();
-  await button(page, 'View').click();
-  await button(page, 'Camera PERSPECTIVE').click();
-  await button(page, 'Camera OVERHEAD').click();
+  await clickControl(button(page, 'Settings'));
+  await clickControl(button(page, 'View'));
+  await clickControl(button(page, 'Camera PERSPECTIVE'));
+  await clickControl(button(page, 'Camera OVERHEAD'));
   await expect(button(page, 'Camera FRONT')).toBeVisible();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('vpw.settings')!).camera)).toBe('front');
 });
@@ -19,30 +20,30 @@ test('graphics presets and individual overrides survive a reload', async ({ page
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   const open = async () => {
-    await page.getByRole('button', { name: /^Settings/ }).click();
-    await button(page, 'Graphics').click();
+    await clickControl(page.getByRole('button', { name: /^Settings/ }));
+    await clickControl(button(page, 'Graphics'));
   };
   await open();
   await expect(button(page, 'High')).toHaveAttribute('aria-pressed', 'true');
-  await button(page, 'Low').click();
+  await clickControl(button(page, 'Low'));
   await expect(button(page, 'Render resolution 70%')).toBeVisible();
   await expect(button(page, 'Dynamic shadows')).toHaveAttribute('aria-pressed', 'false');
-  await button(page, 'Medium').click();
+  await clickControl(button(page, 'Medium'));
   await expect(button(page, 'Dynamic shadows')).toHaveAttribute('aria-pressed', 'true');
   await expect(button(page, 'Playfield reflections')).toHaveAttribute('aria-pressed', 'false');
-  await button(page, 'Playfield reflections').click();
+  await clickControl(button(page, 'Playfield reflections'));
   // WebGL2 with multisampling has no readable depth texture.
   const occlusion = page.getByRole('button', { name: /^Ambient occlusion/ });
   const canSampleDepth = await occlusion.isEnabled();
   if (canSampleDepth) {
     await expect(occlusion).toHaveAttribute('aria-pressed', 'false');
-    await occlusion.click();
+    await clickControl(occlusion);
   } else {
     await expect(occlusion).toHaveAccessibleName('Ambient occlusion unavailable');
   }
-  await button(page, 'HDR exposure 100%').click();
+  await clickControl(button(page, 'HDR exposure 100%'));
   await expect(button(page, 'HDR exposure 125%')).toBeVisible();
-  await button(page, 'Tone mapping Table').click();
+  await clickControl(button(page, 'Tone mapping Table'));
   // A previous override already deselected Medium. Wait for the worker to
   // apply the last change before reloading the page and checking persistence.
   await expect(button(page, 'Tone mapping Reinhard')).toBeVisible();
@@ -53,8 +54,8 @@ test('graphics presets and individual overrides survive a reload', async ({ page
   if (canSampleDepth) await expect(occlusion).toHaveAttribute('aria-pressed', 'true');
   await expect(button(page, 'Tone mapping Reinhard')).toBeVisible();
   await expect(button(page, 'HDR exposure 125%')).toBeVisible();
-  await button(page, 'Flat renderer').click();
-  await button(page, 'High').click();
+  await clickControl(button(page, 'Flat renderer'));
+  await clickControl(button(page, 'High'));
   await expect(button(page, 'Flat renderer')).toHaveAttribute('aria-pressed', 'false');
   await expect(button(page, 'Tone mapping Table')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -75,20 +76,20 @@ test('live graphics settings resize the scene and keep the F-14 ROM running', as
   });
   await page.setViewportSize({ width: 480, height: 850 });
   await page.goto('/');
-  await page.getByRole('button', { name: /^Settings/ }).click();
-  await button(page, 'Graphics').click();
-  await button(page, 'Low').click();
-  await button(page, 'Back to settings').click();
-  await button(page, 'View').click();
-  await button(page, 'Camera PERSPECTIVE').click();
+  await clickControl(page.getByRole('button', { name: /^Settings/ }));
+  await clickControl(button(page, 'Graphics'));
+  await clickControl(button(page, 'Low'));
+  await clickControl(button(page, 'Back to settings'));
+  await clickControl(button(page, 'View'));
+  await clickControl(button(page, 'Camera PERSPECTIVE'));
   await expect(button(page, 'Camera OVERHEAD')).toBeVisible();
-  await page.getByRole('button', { name: /^Content/i }).click();
+  await clickControl(page.getByRole('button', { name: /^Content/i }));
   await page.locator('input[type=file]').setInputFiles(resolve(library!, table!));
   const review = page.getByRole('dialog');
-  await review.getByRole('button', { name: /Add all/ }).click({ timeout: 60_000 });
+  await clickControl(review.getByRole('button', { name: /Add all/ }), 60_000);
   await expect(review).toHaveCount(0, { timeout: 30_000 });
-  await button(page, 'Library').click();
-  await button(page, 'Play').click();
+  await clickControl(button(page, 'Library'));
+  await clickControl(button(page, 'Play'));
   const pause = page.getByRole('button', { name: /^Pause/i });
   await pause.waitFor({ timeout: 150_000 });
   const stats = () => page.evaluate(async () => (await import('/src/lib/player.ts')).loopStats());
@@ -115,19 +116,19 @@ test('live graphics settings resize the scene and keep the F-14 ROM running', as
   await expect.poll(fullscreen).toBe(false);
   await page.keyboard.press('p');
   await expect(pause).toBeVisible();
-  await pause.click();
-  await button(page, 'Full screen').click();
+  await clickControl(pause);
+  await clickControl(button(page, 'Full screen'));
   await expect(button(page, 'Exit full screen')).toBeVisible();
   expect(await page.evaluate(() => document.fullscreenElement === document.documentElement)).toBe(true);
-  await button(page, 'Exit full screen').click();
+  await clickControl(button(page, 'Exit full screen'));
   await expect(button(page, 'Full screen')).toBeVisible();
-  await button(page, 'Graphics').click();
-  await button(page, 'Flat renderer').click();
-  await button(page, 'Back to pause').click();
-  await button(page, 'Camera OVERHEAD').click();
+  await clickControl(button(page, 'Graphics'));
+  await clickControl(button(page, 'Flat renderer'));
+  await clickControl(button(page, 'Back to pause'));
+  await clickControl(button(page, 'Camera OVERHEAD'));
   await expect(button(page, 'Camera FRONT')).toBeVisible();
   await expect.poll(camera).toBe('front');
-  await button(page, 'Resume').click();
+  await clickControl(button(page, 'Resume'));
   await pause.waitFor();
   await page.keyboard.press('c');
   await expect.poll(camera).toBe('perspective');
@@ -137,12 +138,12 @@ test('live graphics settings resize the scene and keep the F-14 ROM running', as
   await expect.poll(camera).toBe('front');
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('vpw.settings')!).camera)).toBe('front');
   for (const [preset, scale] of [['Low', 0.7], ['Medium', 0.85], ['High', 1]] as const) {
-    await pause.click();
-    await button(page, 'Graphics').click();
-    await button(page, preset).click();
-    await button(page, 'Adaptive resolution').click();
-    await button(page, 'Back to pause').click();
-    await button(page, 'Resume').click();
+    await clickControl(pause);
+    await clickControl(button(page, 'Graphics'));
+    await clickControl(button(page, preset));
+    await clickControl(button(page, 'Adaptive resolution'));
+    await clickControl(button(page, 'Back to pause'));
+    await clickControl(button(page, 'Resume'));
     await expect.poll(async () => (await stats())?.sceneWidth).toBe(Math.round(480 * scale));
     await expect.poll(async () => (await stats())?.romRunning).toBe(true);
     expect((await stats())?.romName).toBe('f14_l1');

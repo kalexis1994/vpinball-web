@@ -1,3 +1,4 @@
+import { clickControl } from './canvas-input';
 // Opt-in browser sessions using real local assets and the normal import path.
 import { test, expect } from '@playwright/test';
 import { resolve } from 'node:path';
@@ -44,21 +45,21 @@ for (const [name, table, rom, expectedSet, troughCoil] of tables) {
         errors.push(text.slice(0, 250));
     });
     await page.goto('/');
-    await page.getByRole('button', { name: 'Settings' }).click();
-    await page.getByRole('button', { name: 'Content' }).click();
+    await clickControl(page.getByRole('button', { name: 'Settings' }));
+    await clickControl(page.getByRole('button', { name: 'Content' }));
     const start = Date.now();
     const inputs = [resolve(table!), resolve(rom!)];
     if (backglass) inputs.push(resolve(backglass));
     await page.locator('input[type=file]').setInputFiles(inputs);
     const review = page.getByRole('dialog');
-    await review.getByRole('button', { name: /Add all/ }).click({timeout: 90_000});
+    await clickControl(review.getByRole('button', { name: /Add all/ }), 90_000);
     await expect(review).toHaveCount(0, {timeout: 60_000});
-    await page.getByRole('button', {name: 'Library'}).click();
+    await clickControl(page.getByRole('button', {name: 'Library'}));
     const play = page.getByRole('button', {name: 'Play', exact: true});
     await play.waitFor();
     const launch = Date.now();
     console.log('Imported in', launch-start, 'ms');
-    await play.click();
+    await clickControl(play);
     const read = () => page.evaluate(async checkReels => {
       const player = await import('/src/lib/player.ts');
       const loop = await player.loopStats();

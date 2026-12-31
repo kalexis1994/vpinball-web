@@ -59,7 +59,7 @@ export class Session {
       void player.setFlat(s.flat || this.query.get('flat') === '1');
       void player.setAdaptive(s.adaptive);
       void player.setMix(s.volumeMachine, s.volumeTable);
-      this.disconnect = player.connectInput(player.playerCanvas());
+      this.disconnect = player.connectInput(() => this.visible);
       this.running = true;
       this.pinUp = await PinUpDecoder.open(media.pack, !!table?.bundleId).catch(error => {
         console.warn('PinUp pack unavailable', error);

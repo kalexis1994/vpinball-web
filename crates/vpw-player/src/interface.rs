@@ -93,28 +93,31 @@ pub fn interface_settled() -> bool {
 }
 
 #[wasm_bindgen(js_name=interfacePointer)]
-pub fn interface_pointer(kind: &str, pointer: i32, x: f32, y: f32) {
+pub fn interface_pointer(kind: &str, pointer: i32, x: f32, y: f32) -> Result<String, JsValue> {
+    handle_event(
+        "pointer",
+        serde_json::Value::Null,
+        Some((kind, pointer, Vec2::new(x, y))),
+    )
+}
+
+fn cabinet_action(player: &mut Player, action: vpw_ui::interface::CabinetAction) {
     use vpw_ui::interface::CabinetAction::*;
-    with_player(|player| {
-        let Some(action) = player.interface.pointer(kind, pointer, Vec2::new(x, y)) else {
-            return;
-        };
-        let Some(table) = player.table.as_mut() else {
-            return;
-        };
-        match action {
-            Key(code, pressed) if code == "Digit1" => player.touch_switches.start(table, pressed),
-            Key(code, pressed) => {
-                table.key(&code, pressed);
-            }
-            Coin => player.touch_switches.coin(table),
-            Pull(amount) => player.touch_switches.pull(table, amount),
-            Release => player.touch_switches.release(table),
-            NewBall => {
-                table.request_new_ball();
-            }
+    let Some(table) = player.table.as_mut() else {
+        return;
+    };
+    match action {
+        Key(code, pressed) if code == "Digit1" => player.touch_switches.start(table, pressed),
+        Key(code, pressed) => {
+            table.key(&code, pressed);
         }
-    });
+        Coin => player.touch_switches.coin(table),
+        Pull(amount) => player.touch_switches.pull(table, amount),
+        Release => player.touch_switches.release(table),
+        NewBall => {
+            table.request_new_ball();
+        }
+    }
 }
 
 #[wasm_bindgen(js_name=interfacePreviewPending)]
@@ -140,8 +143,16 @@ pub fn interface_thumbnail(key: &str, bytes: &[u8]) {
 
 #[wasm_bindgen(js_name=interfaceEvent)]
 pub fn interface_event(kind: &str, json: &str) -> Result<String, JsValue> {
-    let mut data: serde_json::Value =
+    let data: serde_json::Value =
         serde_json::from_str(json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    handle_event(kind, data, None)
+}
+
+fn handle_event(
+    kind: &str,
+    mut data: serde_json::Value,
+    pointer: Option<(&str, i32, Vec2)>,
+) -> Result<String, JsValue> {
     with_player(|player| {
         let previous = player.interface.state.screen;
         if kind == "stats"
@@ -166,14 +177,25 @@ pub fn interface_event(kind: &str, json: &str) -> Result<String, JsValue> {
         let previous_camera = player.interface.state.model.settings["camera"]
             .as_str()
             .and_then(super::view_from_name);
-        let response = player.interface.dispatch(kind, data)?;
+        let response = if let Some((phase, id, point)) = pointer {
+            let input = player.interface.pointer(phase, id, point)?;
+            if let Some(action) = input.cabinet {
+                cabinet_action(player, action);
+            }
+            if input.page.is_empty() {
+                return Ok(String::new());
+            }
+            input.page
+        } else {
+            player.interface.dispatch(kind, data)?
+        };
         if previous == Screen::Pause && player.interface.state.screen != Screen::Pause {
             player.cancel_benchmark("Left pause menu");
         } else if player.interface.state.model.benchmark_requested {
             player.request_benchmark();
         }
         if previous == Screen::PauseAudio
-            && matches!(kind, "activate" | "range")
+            && matches!(kind, "activate" | "range" | "pointer" | "adjust")
             && let Some(table) = player.table.as_mut()
         {
             let settings = &player.interface.state.model.settings;

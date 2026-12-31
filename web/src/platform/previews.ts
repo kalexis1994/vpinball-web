@@ -2,11 +2,11 @@ import { cachedPreview, cachePreview, readThumbnail } from '../lib/library';
 import { getHost } from '../lib/host';
 import type { TableEntry } from '../lib/types';
 
-type Request = { entry: TableEntry; peer: HTMLElement };
+type Request = { entry: TableEntry; signal: AbortSignal };
 
-async function upload({entry, peer}: Request, bytes: ArrayBuffer) {
+async function upload({entry, signal}: Request, bytes: ArrayBuffer) {
   const host = await getHost();
-  if (peer.isConnected) await host.call('interfaceThumbnail', [entry.id, new Uint8Array(bytes)], [bytes]);
+  if (!signal.aborted) await host.call('interfaceThumbnail', [entry.id, new Uint8Array(bytes)], [bytes]);
 }
 
 /** Load cached photos immediately. Decode at most one large table at a time
@@ -16,23 +16,25 @@ export class PreviewQueue {
   private active?: Request;
   private worker?: Worker;
 
-  request(entry: TableEntry, peer: HTMLElement) {
-    const request = { entry, peer };
-    void cachedPreview(entry.id).catch(() => null).then(async bytes => {
-      if (!peer.isConnected) return;
+  request(entry: TableEntry, signal: AbortSignal, render: boolean) {
+    const request = { entry, signal };
+    const source = render ? cachedPreview(entry.id) : readThumbnail(entry);
+    void source.catch(() => null).then(async bytes => {
+      if (signal.aborted) return;
       if (bytes) return upload(request, bytes);
+      if (!render) return;
       const host = await getHost();
-      if (!peer.isConnected) return;
+      if (signal.aborted) return;
       await host.call('interfacePreviewPending', [entry.id]);
-      if (!peer.isConnected) return;
+      if (signal.aborted) return;
       this.waiting.push(request);
       this.pump();
     }).catch(error => console.warn('Preview unavailable', error));
   }
 
   prune() {
-    this.waiting = this.waiting.filter(r => r.peer.isConnected);
-    if (this.active && !this.active.peer.isConnected) {
+    this.waiting = this.waiting.filter(r => !r.signal.aborted);
+    if (this.active?.signal.aborted) {
       this.stop();
       this.pump();
     }

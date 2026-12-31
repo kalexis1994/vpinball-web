@@ -1,3 +1,4 @@
+import { clickControl } from './canvas-input';
 import { test, expect } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -22,14 +23,14 @@ test('Game of Thrones LE plays through all three balls with its FlexDMD project'
     if (msg.type() === 'error' || /panicked|Init failed|script failed|VBScript error|device lost|validation error|missing FlexDMD/i.test(msg.text())) capture(msg.text());
   });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: 'Content' }).click();
+  await clickControl(page.getByRole('button', { name: 'Settings' }));
+  await clickControl(page.getByRole('button', { name: 'Content' }));
   await page.locator('input[type=file]').setInputFiles(resolve(zip!));
   const review = page.getByRole('dialog');
-  await review.getByRole('button', { name: /Add all/ }).click({ timeout: 90_000 });
+  await clickControl(review.getByRole('button', { name: /Add all/ }), 90_000);
   await expect(review).toHaveCount(0, { timeout: 60_000 });
-  await page.getByRole('button', { name: 'Library' }).click();
-  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await clickControl(page.getByRole('button', { name: 'Library' }));
+  await clickControl(page.getByRole('button', { name: 'Play', exact: true }));
   await expect(page.getByRole('button', { name: /^Pause/i })).toBeVisible({ timeout: 75_000 });
   await page.evaluate(async () => (await import('/src/lib/player.ts')).setTelemetry(true));
   const screenshot = (name: string) => page.screenshot({ path: resolve(output, 'got-' + name + '.png') });

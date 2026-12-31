@@ -1,52 +1,43 @@
 import type { Dispatch, Page } from './surface';
 import * as player from '../lib/player';
-import type { PlayerHost } from '../lib/host';
 import { actionForKey } from '../lib/controls';
 import { settings } from '../lib/settings';
 
-export function connectEvents(host: PlayerHost, root: HTMLElement, page: () => Page | undefined, send: Dispatch, audio: () => void) {
+export function connectEvents(canvas: HTMLCanvasElement, page: () => Page | undefined, send: Dispatch, audio: () => void) {
   const active = new Set<number>();
-  const forward = (kind: string, event: MouseEvent, pointer = 0) =>
-    void host.call('interfacePointer', [kind, pointer, event.clientX, event.clientY]);
-  root.addEventListener('contextmenu', event => {
-    if (!(event.target instanceof HTMLAnchorElement)) event.preventDefault();
-  });
-  root.addEventListener('pointerdown', event => {
+  const forward = (phase: string, event: MouseEvent, id: number) => {
+    const rect = canvas.getBoundingClientRect();
+    void send('pointer', [phase, id, event.clientX - rect.left, event.clientY - rect.top]);
+  };
+  canvas.addEventListener('contextmenu', event => event.preventDefault());
+  canvas.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    event.preventDefault();
     audio();
-    const el = event.target as HTMLElement;
-    const cabinet = page()?.live && ['hold', 'plunger'].includes(el.dataset.control ?? '');
-    if (cabinet) {
-      event.preventDefault();
-      el.setPointerCapture(event.pointerId);
-    } else if (event.button !== 0 || !el.dataset.action) {
-      return;
-    }
+    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+    if (canvas.hasPointerCapture(event.pointerId) || event.isTrusted)
+      canvas.setPointerCapture(event.pointerId);
     active.add(event.pointerId);
     forward('down', event, event.pointerId);
   });
-  root.addEventListener('dblclick', event => {
-    if (page()?.live) forward('double', event);
+  canvas.addEventListener('dblclick', event => {
+    if (page()?.live) forward('double', event, 0);
   });
-  window.addEventListener('pointermove', event => {
+  canvas.addEventListener('pointermove', event => {
     if (active.has(event.pointerId)) forward('move', event, event.pointerId);
+    else if (event.pointerType === 'mouse' && !page()?.live)
+      forward('hover', event, event.pointerId);
   });
-  const release = (event: PointerEvent) => {
-    if (active.delete(event.pointerId)) forward('up', event, event.pointerId);
-  };
   for (const kind of ['pointercancel', 'pointerup', 'lostpointercapture'] as const)
-    window.addEventListener(kind, release);
+    canvas.addEventListener(kind, event => {
+      if (active.delete(event.pointerId))
+        forward(kind === 'pointerup' ? 'up' : 'cancel', event, event.pointerId);
+    });
   window.addEventListener('blur', () => {
-    for (const pointer of active) void host.call('interfacePointer', ['up', pointer, 0, 0]);
+    for (const id of active) void send('pointer', ['cancel', id, 0, 0]);
     active.clear();
     void send('blur');
   });
-  const activate = (p: Page, waitForRelease = false) => {
-    // File selection and external links need the original user gesture.
-    const controls = root.querySelectorAll<HTMLElement>('button[data-control=file], a[data-action]');
-    const target = Array.from(controls).find(el => el.dataset.action === p.focus);
-    if (target) target.click();
-    else void send(waitForRelease ? 'key-press' : 'submit');
-  };
   // Claim UI shortcuts before the table's window listener forwards raw keys.
   window.addEventListener('keydown', event => {
     const p = page();
@@ -78,12 +69,18 @@ export function connectEvents(host: PlayerHost, root: HTMLElement, page: () => P
       return;
     }
     if (event.target instanceof HTMLInputElement && event.key !== 'Tab') return;
+    const range = p.nodes.some(n => n.id === p.focus && n.range);
+    if (range && ['Home', 'End', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
+      event.preventDefault();
+      void send('adjust', event.key);
+      return;
+    }
     if (['Tab', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
       event.preventDefault();
       void send(event.shiftKey || event.key === 'ArrowUp' ? 'previous' : 'next');
     } else if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
-      if (!event.repeat) activate(p, event.key === ' ');
+      if (!event.repeat) void send(event.key === ' ' ? 'key-press' : 'submit');
     }
   }, { capture: true });
   window.addEventListener('keyup', event => {
@@ -101,16 +98,10 @@ export function connectEvents(host: PlayerHost, root: HTMLElement, page: () => P
     last = pressed;
     if (index < 0) return;
     if (p.capture) void send('bind', ['pad', index]);
-    else if (index === 0) activate(p);
+    else if (index === 0) void send('submit');
     else if (index === 1) void send('back');
     else if (index === 12 || index === 13) void send(index === 12 ? 'previous' : 'next');
-    else if (index === 14 || index === 15) {
-      const field = root.querySelector<HTMLInputElement>('input[type=range]:focus');
-      if (field) {
-        field.stepUp(index === 14 ? -5 : 5);
-        field.dispatchEvent(new Event('input'));
-      }
-    }
+    else if (index === 14 || index === 15) void send('adjust', index === 14 ? 'PageDown' : 'PageUp');
   }
   requestAnimationFrame(poll);
   return () => active.clear();

@@ -1,3 +1,4 @@
+import { clickControl } from './canvas-input';
 import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -61,14 +62,14 @@ async function exerciseVideo(page: import('@playwright/test').Page, extension: s
     contents.push('Example');
   }
   execFileSync('python', ['-m', 'zipfile', '-c', 'Example.zip', ...contents], { cwd: output });
-  await page.getByRole('button', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: 'Content' }).click();
+  await clickControl(page.getByRole('button', { name: 'Settings' }));
+  await clickControl(page.getByRole('button', { name: 'Content' }));
   await page.locator('input[type=file]').setInputFiles(resolve(output, 'Example.zip'));
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: /Add all/ }).click({ timeout: 30_000 });
+  await clickControl(dialog.getByRole('button', { name: /Add all/ }), 30_000);
   await expect(dialog).toHaveCount(0);
-  await page.getByRole('button', { name: 'Library' }).click();
-  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await clickControl(page.getByRole('button', { name: 'Library' }));
+  await clickControl(page.getByRole('button', { name: 'Play', exact: true }));
   await expect(page.getByRole('button', { name: /^Pause/i })).toBeVisible({ timeout: 45_000 });
   const sample = () => page.evaluate(async () => {
     const host = await (await import('/src/lib/host.ts')).getHost();

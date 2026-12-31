@@ -19,6 +19,7 @@ mod monitor;
 mod motion;
 mod page;
 mod press;
+pub use press::PointerResponse;
 mod previews;
 mod runtime;
 mod settings;

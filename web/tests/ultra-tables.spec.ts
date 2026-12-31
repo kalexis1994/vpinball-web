@@ -1,3 +1,4 @@
+import { clickControl } from './canvas-input';
 import { test, expect } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -31,8 +32,8 @@ for (const { name, zip, layout } of games) {
     });
     const screenshot = (stage: string) => page.screenshot({ path: resolve(output, scenario + '-' + stage + '.png') });
     await page.goto('/');
-    await page.getByRole('button', { name: 'Settings' }).click();
-    await page.getByRole('button', { name: 'Content' }).click();
+    await clickControl(page.getByRole('button', { name: 'Settings' }));
+    await clickControl(page.getByRole('button', { name: 'Content' }));
     const pack = name === 'nirvana' && process.env.VPW_NIRVANA_PACK;
     await page.locator('input[type=file]').setInputFiles(pack ? [resolve(zip!), resolve(pack)] : resolve(zip!));
     const review = page.getByRole('dialog');
@@ -41,15 +42,15 @@ for (const { name, zip, layout } of games) {
       await expect(next).toBeVisible({ timeout: 45_000 });
       for (let i = 1; i <= 5; i++) {
         await expect(review.getByRole('button', { name: new RegExp('Option ' + i + ' -') })).toBeVisible();
-        await next.click();
+        await clickControl(next);
       }
-      for (let i = 1; i < layout; i++) await next.click();
+      for (let i = 1; i < layout; i++) await clickControl(next);
       await expect(review.getByRole('button', { name: new RegExp('Option ' + layout + ' -') })).toBeVisible();
     }
-    await review.getByRole('button', { name: /Add all/ }).click({ timeout: 180_000 });
+    await clickControl(review.getByRole('button', { name: /Add all/ }), 180_000);
     await expect(review).toHaveCount(0, { timeout: 45_000 });
-    await page.getByRole('button', { name: 'Library' }).click();
-    await page.getByRole('button', { name: 'Play', exact: true }).click();
+    await clickControl(page.getByRole('button', { name: 'Library' }));
+    await clickControl(page.getByRole('button', { name: 'Play', exact: true }));
     await expect(page.getByRole('button', { name: /^Pause/i })).toBeVisible({ timeout: 60_000 });
     await page.evaluate(async () => (await import('/src/lib/player.ts')).setTelemetry(true));
     let front = false;

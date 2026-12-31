@@ -101,7 +101,7 @@ impl Offscreen {
         required_features: wgpu::Features,
     ) -> Result<Self, String> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::from_env().unwrap_or(wgpu::Backends::all()),
+            backends: crate::requested_backends(),
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
         let adapter = instance

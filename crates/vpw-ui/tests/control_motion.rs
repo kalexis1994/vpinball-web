@@ -62,7 +62,7 @@ fn pressing_a_tab_animates_the_keycap_without_moving_its_hit_target() {
     let mut ui = settings(390);
     let rect = bounds(&ui, "tab:sound");
     let point = rect.origin + rect.size * 0.5;
-    ui.pointer("down", 3, point);
+    ui.pointer("down", 3, point).unwrap();
     ui.frame_at(800.);
     let mid = ui.frame_at(821.).unwrap();
     assert!(
@@ -78,7 +78,7 @@ fn pressing_a_tab_animates_the_keycap_without_moving_its_hit_target() {
     assert_eq!(bounds(&ui, "tab:sound"), rect);
     let pressed = page.frame.clone();
     assert!(ui.frame_at(900.) == Some(&pressed));
-    ui.pointer("up", 3, point);
+    ui.pointer("up", 3, point).unwrap();
     let released = ui.page.as_ref().unwrap().frame.clone();
     assert!(ui.frame_at(910.) != Some(&released));
     settle(&mut ui, 920.);

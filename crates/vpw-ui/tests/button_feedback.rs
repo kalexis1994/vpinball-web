@@ -47,15 +47,15 @@ fn the_owner_can_drag_out_and_cancel_without_changing_the_active_tab() {
     assert_eq!(face(&ui, "tab:pad"), KEY);
     ui.dispatch("focus", json!("tab:pad")).unwrap();
     assert_eq!(face(&ui, "tab:pad"), ICE);
-    ui.pointer("down", 5, point);
-    ui.pointer("up", 8, point);
+    ui.pointer("down", 5, point).unwrap();
+    ui.pointer("up", 8, point).unwrap();
     assert_eq!(face(&ui, "tab:pad"), SUN);
     assert_eq!(bounds(&ui, "tab:pad"), rect);
-    ui.pointer("move", 5, Vec2::ZERO);
+    ui.pointer("move", 5, Vec2::ZERO).unwrap();
     assert_eq!(face(&ui, "tab:pad"), ICE);
-    ui.pointer("move", 5, point);
+    ui.pointer("move", 5, point).unwrap();
     assert_eq!(face(&ui, "tab:pad"), SUN);
-    ui.pointer("cancel", 5, point);
+    ui.pointer("cancel", 5, point).unwrap();
     assert_eq!(face(&ui, "tab:pad"), ICE);
     assert_eq!(face(&ui, "tab:keys"), CHERRY);
 }
@@ -86,7 +86,8 @@ fn unavailable_graphics_actions_ignore_press_and_show_a_lock() {
     ui.dispatch("activate", json!(["graphics"])).unwrap();
     let rect = bounds(&ui, "graphics:occlusion");
     let before = ui.page.as_ref().unwrap().frame.clone();
-    ui.pointer("down", 1, rect.origin + rect.size * 0.5);
+    ui.pointer("down", 1, rect.origin + rect.size * 0.5)
+        .unwrap();
     assert_eq!(before.quads, ui.page.as_ref().unwrap().frame.quads);
     let mut reference = vpw_ui::Frame::new(before.size);
     reference.icon(vpw_ui::Icon::Lock, Vec2::ZERO, 19., MUTED);

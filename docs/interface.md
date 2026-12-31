@@ -38,9 +38,37 @@ The implementation here is independent and has no build dependency on that check
   are open and resets the clock on resume. When a score dock is present,
   the scene projection and composite share the same reduced viewport.
 - `web/src/platform` binds the GPU surface, input, file chooser, local
-  persistence, audio and update lifecycle. Invisible semantic peers mirror
-  Rust labels and bounds for accessibility, text input and browser gestures.
-  Keep screen composition, visual assets and widget styling in the engine.
+  persistence, audio and update lifecycle. The canvas receives all pointing
+  input. The accessibility tree mirrors labels, values and bounds with pointer
+  events disabled. Thumbnail requests follow the visible catalog entries.
+
+## Native Android and Vulkan
+
+Android builds select Vulkan for both the presentation surface and offscreen
+rendering. The UI and table use the same wgpu device. The browser continues
+to use WebGPU or WebGL2. Select the NDK Clang linker for the target API
+before building the portable libraries. This Windows example uses API 28
+and expects `ANDROID_NDK_HOME` to point at the installed NDK.
+
+```powershell
+$env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = "$env:ANDROID_NDK_HOME/toolchains/llvm/prebuilt/windows-x86_64/bin/aarch64-linux-android28-clang.cmd"
+cargo build --locked --target aarch64-linux-android -p vpw-ui -p vpw-render --lib
+```
+
+These libraries still need an Android host to create and recreate the window
+surface, forward lifecycle and input events, provide audio and storage, and
+package the application. Keep one Rust runtime across surface recreation.
+Pass the viewport and contact positions in the same logical units, scaling
+physical pixels once at the host boundary.
+
+1. Call `Runtime::pointer` with the phase, stable contact ID and local point.
+   Send `cancel` on lost capture. No second click is necessary.
+2. Apply any returned cabinet action immediately. A nonempty page response
+   carries the same snapshot and effects as `Runtime::dispatch`. Route
+   `pickFiles`, `openLink` and `editText` to the platform. Send edited text
+   back with `search`. The engine owns navigation, selection and slider steps.
+3. Present the current frame with the shared UI renderer. Press feedback
+   can request a frame even when the host receives no new page snapshot.
 
 ## Volume controls
 
@@ -51,10 +79,9 @@ The amber FINE label confirms this mode. The yellow tick marks 100% gain.
 Master stops there. Machine and Table can reach 120%.
 
 Arrow keys adjust by 0.1 percentage points. Home and End select the limits.
-The accessibility peer mirrors the engine's range and percentage. Hosts capture
-the pointer and send `range` events with `[id, phase, pointerId, x, y]` in
-logical pixels. Rust handles down, move, up and cancel against the same scale
-used for painting.
+The accessibility peer mirrors the engine's range and percentage. Rust
+selects the slider on contact and retains it until release or cancellation,
+even if the pointer moves across another slider.
 
 ## Gallery and motion
 
@@ -96,9 +123,8 @@ cargo run --locked -p vpw-render --example ui_motion -- target/menu.gif
 Render the frame into an sRGB texture with `UiRenderer::draw`. Transform each
 controller ray into local panel space, where the origin is the panel center
 and positive Z faces the player. `Panel::project_ray` converts a hit in meters
-to logical pixels. Use `Page::hit` to find a control and keep the pointer ID
-through capture and release. `Runtime::pointer` handles simultaneous cabinet
-inputs. A host must also supply tracking, texture presentation, file access,
+to logical pixels. Pass the point and stable controller ID to `Runtime::pointer`
+for menus and simultaneous cabinet inputs. A host must also supply tracking, texture presentation, file access,
 audio and storage. An OpenXR session and a native interactive shell are
 outside the current implementation.
 

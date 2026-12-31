@@ -1,3 +1,4 @@
+import { clickControl } from './canvas-input';
 import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
 
@@ -6,11 +7,11 @@ test('a standalone PinUp pack stores separately and decodes multiple GIF frames'
   test.skip(!path, 'Set VPW_TNA_PACK to the local PuP archive.');
   test.setTimeout(120_000);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: 'Content' }).click();
+  await clickControl(page.getByRole('button', { name: 'Settings' }));
+  await clickControl(page.getByRole('button', { name: 'Content' }));
   await page.locator('input[type=file]').setInputFiles(resolve(path!));
   const review = page.getByRole('dialog');
-  await review.getByRole('button', { name: /Add all/ }).click();
+  await clickControl(review.getByRole('button', { name: /Add all/ }));
   await expect(review).toHaveCount(0, { timeout: 45_000 });
   const result = await page.evaluate(async () => {
     const { listRoms, listPacks, readPack, storePack } = await import('/src/lib/library.ts');
@@ -46,11 +47,11 @@ test('PinUp routes an audible local clip through the table and master gains', as
   test.skip(!path, 'Set VPW_TNA_PACK to the local PuP archive.');
   test.setTimeout(120_000);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: 'Content' }).click();
+  await clickControl(page.getByRole('button', { name: 'Settings' }));
+  await clickControl(page.getByRole('button', { name: 'Content' }));
   await page.locator('input[type=file]').setInputFiles(resolve(path!));
   const review = page.getByRole('dialog');
-  await review.getByRole('button', { name: /Add all/ }).click();
+  await clickControl(review.getByRole('button', { name: /Add all/ }));
   await expect(review).toHaveCount(0, { timeout: 45_000 });
   const levels = await page.evaluate(async () => {
     const { readPack } = await import('/src/lib/library.ts');

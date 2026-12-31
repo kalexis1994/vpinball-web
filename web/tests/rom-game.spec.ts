@@ -1,3 +1,4 @@
+import { clickControl, tapControl } from './canvas-input';
 import { createHash } from 'node:crypto';
 import { createReadStream, readdirSync, readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
@@ -17,8 +18,8 @@ test('import a real table and its ROM, start the machine and play', async ({ pag
   const scripts = process.env.VPW_TEST_SCRIPTS;
   const verifyScripts = scripts ? await useScriptDirectory(page, resolve(scripts)) : undefined;
   await page.goto('/');
-  await page.getByRole('button', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: 'Content' }).click();
+  await clickControl(page.getByRole('button', { name: 'Settings' }));
+  await clickControl(page.getByRole('button', { name: 'Content' }));
   const files = [resolve(table)];
   if (rom) files.push(resolve(rom));
   if (process.env.VPW_ALTERNATE_ROM) files.push(resolve(process.env.VPW_ALTERNATE_ROM));
@@ -32,10 +33,10 @@ test('import a real table and its ROM, start the machine and play', async ({ pag
   if (set === 'tom_14hb') {
     await expect(review.locator('.badge-warn')).toContainText('tom_13.zip');
   }
-  await review.getByRole('button', { name: /Add all/ }).click();
+  await clickControl(review.getByRole('button', { name: /Add all/ }));
   await expect(review).toHaveCount(0, { timeout: 30_000 });
-  await page.getByRole('button', { name: 'Library' }).click();
-  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await clickControl(page.getByRole('button', { name: 'Library' }));
+  await clickControl(page.getByRole('button', { name: 'Play', exact: true }));
   const read = () => page.evaluate(async () => {
     const { loopStats } = await import('/src/lib/player.ts');
     return loopStats();
@@ -47,7 +48,7 @@ test('import a real table and its ROM, start the machine and play', async ({ pag
   verifyScripts?.();
   const flipper = page.getByRole('button', { name: 'Left flipper', exact: true });
   await expect(flipper).toHaveCSS('-webkit-tap-highlight-color', 'rgba(0, 0, 0, 0)');
-  await flipper.tap();
+  await tapControl(flipper);
   if (process.env.VPW_EXPECT_DCS === '1' || process.env.VPW_EXPECT_ROM_AUDIO === '1') {
     await expect.poll(async () => {
       const loop = await read();
@@ -59,8 +60,8 @@ test('import a real table and its ROM, start the machine and play', async ({ pag
   const panel = page.getByRole('complementary', { name: 'Performance monitor' });
   const toggle = async () => {
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: /performance monitor/i }).click();
-    await page.getByRole('button', { name: 'Resume' }).click();
+    await clickControl(page.getByRole('button', { name: /performance monitor/i }));
+    await clickControl(page.getByRole('button', { name: 'Resume' }));
   };
   await expect(panel).toHaveCount(0);
   await toggle();
@@ -116,25 +117,25 @@ test('import a real table and its ROM, start the machine and play', async ({ pag
   await page.keyboard.press('Shift+Tab');
   await expect(resume).toBeFocused();
   expect((await read()).handlerCalls).toBe(frozen);
-  await pause.getByRole('button', { name: 'Audio', exact: true }).tap();
+  await tapControl(pause.getByRole('button', { name: 'Audio', exact: true }));
   const machine = page.getByRole('slider', { name: 'Machine' });
   await expect(page.getByRole('slider', { name: 'Master volume' })).toBeVisible();
   await expect(page.getByRole('slider', { name: 'Table' })).toBeVisible();
   await machine.focus();
   await machine.press('ArrowLeft');
-  await expect(machine).toHaveValue('0.99');
-  await page.getByRole('button', { name: 'Back to pause' }).tap();
-  await pause.getByRole('button', { name: 'Audio', exact: true }).tap();
-  await expect(machine).toHaveValue('0.99');
+  await expect(machine).toHaveAttribute('aria-valuenow', '0.999');
+  await tapControl(page.getByRole('button', { name: 'Back to pause' }));
+  await tapControl(pause.getByRole('button', { name: 'Audio', exact: true }));
+  await expect(machine).toHaveAttribute('aria-valuenow', '0.999');
   await page.keyboard.press('Escape');
   await expect(pause).toBeVisible();
   expect((await read()).handlerCalls).toBe(frozen);
   await expect(pause.getByRole('button', { name: 'Audio', exact: true })).toBeFocused();
-  await resume.tap();
+  await tapControl(resume);
   await expect(pause).toHaveCount(0);
   await expect.poll(async () => (await read()).handlerCalls).toBeGreaterThan(frozen);
   await page.keyboard.press('Escape');
-  await pause.getByRole('button', { name: 'Quit' }).click();
+  await clickControl(pause.getByRole('button', { name: 'Quit' }));
   await expect(page.getByRole('button', { name: 'Play', exact:true })).toBeVisible();
 });
 
@@ -148,12 +149,12 @@ async function launchApolloFromTouch(page: Page) {
     await expect.poll(samples, { timeout: 45_000, intervals: [100] }).toBeGreaterThan(tick);
   };
   await waitUntil(500);
-  await page.getByRole('button', { name: 'Insert coin' }).tap();
+  await tapControl(page.getByRole('button', { name: 'Insert coin' }));
   await waitUntil((await samples()) + 90);
-  await page.getByRole('button', { name: 'Start', exact: true }).tap();
+  await tapControl(page.getByRole('button', { name: 'Start', exact: true }));
   await waitUntil((await samples()) + 95);
   const launchAt = await samples();
-  await page.getByRole('button', { name: /Plunger: pull/ }).tap();
+  await tapControl(page.getByRole('button', { name: /Plunger: pull/ }));
   await waitUntil(launchAt + 100);
   const result = await page.evaluate(async first => {
     const { __vpw } = window as unknown as { __vpw: { call(op: string, args: unknown[]): Promise<string> } };

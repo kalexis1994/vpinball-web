@@ -25,18 +25,18 @@ import { settings } from './settings';
 const SCROLLING_KEYS = new Set(['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp']);
 
 /**
- * Wires the keyboard and the pointer to the player. Returns the unwiring.
+ * Wires the keyboard and gamepad to the player. Returns the unwiring.
  *
  * The keyboard goes on `window` and not on the canvas: a `<canvas>` does not
  * take focus unless it is given a `tabindex`, so keys aimed at it would end up
- * nowhere. The host marks the stage inert while a UI layer owns input.
+ * nowhere. The Rust screen state gates table keys while a menu owns input.
  *
  * The `keyup` on `blur` matters: alt-tabbing away with a flipper held down
  * delivers the `keyup` to whatever window took the focus, and without
  * releasing everything you come back to a flipper standing up with no way to
  * lower it.
  */
-export function connectInput(canvas: HTMLCanvasElement): () => void {
+export function connectInput(isPlaying: () => boolean): () => void {
   // The host resolves once per page and this is called after the player has
   // started, so the race is theoretical — but a keypress before it resolves
   // should be dropped, not crash.
@@ -72,7 +72,7 @@ export function connectInput(canvas: HTMLCanvasElement): () => void {
     // Auto-repeat is not a new press. The controls guard against it anyway,
     // but leaving it out saves fifteen calls a second per key.
     if (e.repeat) return;
-    if (e.defaultPrevented || canvas.parentElement?.inert || e.key === 'Escape') {
+    if (e.defaultPrevented || !isPlaying() || e.key === 'Escape') {
       menuKeys.add(e.code);
       return;
     }
@@ -83,37 +83,12 @@ export function connectInput(canvas: HTMLCanvasElement): () => void {
     act(e.code, true);
   };
   const keyup = (e: KeyboardEvent) => {
-    if (menuKeys.delete(e.code) || canvas.parentElement?.inert || e.key === 'Escape') return;
+    if (menuKeys.delete(e.code) || !isPlaying() || e.key === 'Escape') return;
     act(e.code, false);
   };
   const blur = () => {
     menuKeys.clear();
     void host?.call('releaseAllKeys');
-  };
-
-  // The camera drag. Provisional, like the camera it moves: once the
-  // original's `ViewSetup` is in, the view is the table's and this stays only
-  // for inspection. The feel — degrees per pixel — lives on the wasm side;
-  // this only reports what the mouse did.
-  let dragging = false;
-  let last: [number, number] = [0, 0];
-  const mousedown = (e: MouseEvent) => {
-    dragging = true;
-    last = [e.clientX, e.clientY];
-  };
-  const mouseup = () => {
-    dragging = false;
-  };
-  const mousemove = (e: MouseEvent) => {
-    if (!dragging) return;
-    const dx = e.clientX - last[0];
-    const dy = e.clientY - last[1];
-    last = [e.clientX, e.clientY];
-    void host?.call('cameraOrbit', [dx, dy]);
-  };
-  const wheel = (e: WheelEvent) => {
-    e.preventDefault();
-    void host?.call('cameraZoom', [e.deltaY > 0]);
   };
 
   // The gamepad, which no browser will tell you about: it has to be polled,
@@ -143,7 +118,7 @@ export function connectInput(canvas: HTMLCanvasElement): () => void {
       if (down === (held.get(i) ?? false)) continue;
       held.set(i, down);
       if (!down && menuButtons.delete(i)) continue;
-      if (canvas.parentElement?.inert) {
+      if (!isPlaying()) {
         if (down) menuButtons.add(i);
         continue;
       }
@@ -161,21 +136,11 @@ export function connectInput(canvas: HTMLCanvasElement): () => void {
   window.addEventListener('keydown', keydown);
   window.addEventListener('keyup', keyup);
   window.addEventListener('blur', blur);
-  canvas.addEventListener('mousedown', mousedown);
-  canvas.addEventListener('mouseup', mouseup);
-  canvas.addEventListener('mouseleave', mouseup);
-  canvas.addEventListener('mousemove', mousemove);
-  canvas.addEventListener('wheel', wheel, { passive: false });
 
   return () => {
     cancelAnimationFrame(polling);
     window.removeEventListener('keydown', keydown);
     window.removeEventListener('keyup', keyup);
     window.removeEventListener('blur', blur);
-    canvas.removeEventListener('mousedown', mousedown);
-    canvas.removeEventListener('mouseup', mouseup);
-    canvas.removeEventListener('mouseleave', mouseup);
-    canvas.removeEventListener('mousemove', mousemove);
-    canvas.removeEventListener('wheel', wheel);
   };
 }

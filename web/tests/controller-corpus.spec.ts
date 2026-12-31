@@ -1,3 +1,4 @@
+import { clickControl } from './canvas-input';
 // VPW_CONTROLLER_CASES points at a local JSON array. Keep tables and firmware out of git.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
@@ -32,15 +33,15 @@ for (const [index, cabinet] of cabinets.entries()) {
           && errors.length < 10) errors.push(text.slice(0, 300));
     });
     await page.goto('/');
-    await page.getByRole('button', { name: 'Settings' }).click();
-    await page.getByRole('button', { name: 'Content' }).click();
+    await clickControl(page.getByRole('button', { name: 'Settings' }));
+    await clickControl(page.getByRole('button', { name: 'Content' }));
     const inputs = [cabinet.table, cabinet.firmware, cabinet.backglass].filter((f): f is string => !!f);
     await page.locator('input[type=file]').setInputFiles(inputs);
     const dialog = page.getByRole('dialog');
-    await dialog.getByRole('button', { name: /Add all/ }).click({ timeout: 90_000 });
+    await clickControl(dialog.getByRole('button', { name: /Add all/ }), 90_000);
     await expect(dialog).toHaveCount(0, { timeout: 45_000 });
-    await page.getByRole('button', { name: 'Library' }).click();
-    await page.getByRole('button', { name: 'Play', exact: true }).click();
+    await clickControl(page.getByRole('button', { name: 'Library' }));
+    await clickControl(page.getByRole('button', { name: 'Play', exact: true }));
     const read = () => page.evaluate(async () => {
       const player = await import('/src/lib/player.ts');
       const loop = await player.loopStats();

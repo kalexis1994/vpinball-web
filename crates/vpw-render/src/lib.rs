@@ -107,12 +107,19 @@ impl std::error::Error for FrameError {}
 
 /// Which backends the instance may try.
 ///
+/// Android surfaces and offscreen passes use the same native Vulkan backend.
+#[cfg(target_os = "android")]
+fn requested_backends() -> wgpu::Backends {
+    wgpu::Backends::VULKAN
+}
+
 /// Allow WebGL2 when WebGPU cannot provide an adapter. Both backends use
 /// the same renderer with `downlevel_webgl2_defaults`.
 ///
 /// `VPW_FORCE_WEBGL` on the global scope pins it to GL, so the path a phone
 /// on plain HTTP takes can be exercised on a desktop that would never take
 /// it. The page sets it from `?gpu=gl`.
+#[cfg(not(target_os = "android"))]
 fn requested_backends() -> wgpu::Backends {
     #[cfg(target_arch = "wasm32")]
     {

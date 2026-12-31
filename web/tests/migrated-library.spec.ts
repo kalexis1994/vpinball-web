@@ -1,3 +1,4 @@
+import { clickControl } from './canvas-input';
 // Import each staged bundle alone. The original library supplies expectations only.
 import { expect, test, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
@@ -43,7 +44,7 @@ async function exercise(page: Page, set: string | null, output: string) {
   }, seconds);
   const until = (time: number) => expect.poll(async () => (await trace(0)).time,
     { intervals: [150, 250, 500], timeout: 120000 }).toBeGreaterThan(time);
-  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await clickControl(page.getByRole('button', { name: 'Play', exact: true }));
   await expect(page.getByRole('button', { name: /^Pause / })).toBeVisible({ timeout: 90000 });
   await page.keyboard.press('c');
   await page.keyboard.press('c');
@@ -115,9 +116,9 @@ for (const { name, set, previewOnly, music } of migrationCases()) {
       });
       await page.context().setOffline(true);
       await page.reload();
-      await page.getByRole('button', { name: 'Settings' }).click();
-      await page.getByRole('button', { name: 'Content' }).click();
-      await page.getByRole('button', { name: 'Library' }).click();
+      await clickControl(page.getByRole('button', { name: 'Settings' }));
+      await clickControl(page.getByRole('button', { name: 'Content' }));
+      await clickControl(page.getByRole('button', { name: 'Library' }));
       await capturePreview(page, shots, name);
       if (!previewOnly) {
         const media = await exercise(page, set, join(shots, name));

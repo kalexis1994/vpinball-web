@@ -1,3 +1,4 @@
+import { clickControl } from './canvas-input';
 // Opt-in browser corpus. Inputs are loose VPX, selected ROM ZIP and optional DirectB2S.
 import { test, expect, type Page } from '@playwright/test';
 import { addFiles, openContent } from './bundle-import';
@@ -18,19 +19,19 @@ test.describe.configure({ mode: 'parallel' });
 
 async function download(page: Page, directory: string, donor = false, editRight = false) {
   const buttons = page.getByRole('button', { name: /Export as Bundle/ });
-  await buttons.first().click();
+  await clickControl(buttons.first());
   const review = page.getByRole('dialog', { name: 'Export as Bundle' });
   await expect(review.getByRole('button', { name: 'Download' })).toBeVisible({timeout: 30000});
   if (donor && !(await review.innerText()).includes('panel-')) {
-    await review.getByRole('button', { name: 'Cancel' }).click();
-    await buttons.last().click();
+    await clickControl(review.getByRole('button', { name: 'Cancel' }));
+    await clickControl(buttons.last());
     await expect(review).toContainText('panel-', { timeout: 30000 });
   }
   if (editRight) {
-    await review.getByRole('button', { name: 'Cabinet art' }).click();
-    await review.getByRole('button', { name: 'Next panel' }).click();
+    await clickControl(review.getByRole('button', { name: 'Cabinet art' }));
+    await clickControl(review.getByRole('button', { name: 'Next panel' }));
     await expect(review.getByRole('img', { name: /Right side/ })).toBeVisible();
-    await review.getByRole('button', { name: /Flip X/ }).click();
+    await clickControl(review.getByRole('button', { name: /Flip X/ }));
     await expect(review.getByRole('button', { name: /Flip X · On/ })).toBeVisible();
     const image = review.getByRole('img', { name: /Right side/ });
     // Require colored pixels in the actual GPU preview, not just an accessible node.
@@ -53,15 +54,15 @@ async function download(page: Page, directory: string, donor = false, editRight 
       }, Array.from(png));
     }, { timeout: 90000, intervals: [500, 1500] }).toBeGreaterThan(55);
     if (process.env.VPW_CABINET_SHOTS) await page.screenshot({ path: join(process.env.VPW_CABINET_SHOTS, 'editor.png') });
-    await review.getByRole('button', { name: 'Done' }).click();
+    await clickControl(review.getByRole('button', { name: 'Done' }));
   }
   const pending = page.waitForEvent('download', { timeout: 150000 });
-  await review.getByRole('button', { name: 'Download' }).click();
+  await clickControl(review.getByRole('button', { name: 'Download' }));
   const result = await pending;
   const file = join(directory, result.suggestedFilename());
   expect(file).toMatch(/\.vpb$/i);
   await result.saveAs(file);
-  await review.getByRole('button', { name: 'Done' }).click();
+  await clickControl(review.getByRole('button', { name: 'Done' }));
   execFileSync(tool, ['verify', file]);
   return file;
 }
@@ -73,10 +74,10 @@ async function hash(file: string) {
 }
 
 async function play(page: Page, fixture: Fixture) {
-  await page.getByRole('button', { name: 'Library' }).click();
+  await clickControl(page.getByRole('button', { name: 'Library' }));
   const shots = process.env.VPW_CABINET_SHOTS;
   if (shots) await capturePreview(page, shots, fixture.name);
-  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await clickControl(page.getByRole('button', { name: 'Play', exact: true }));
   if (preview) {
     // The production build does not expose the development telemetry modules.
     await expect(page.getByRole('button', { name: /^Pause / })).toBeVisible({ timeout: 90000 });
@@ -172,8 +173,8 @@ for (const fixture of cases) {
           });
           await restored.context().setOffline(true);
           await restored.reload();
-          await restored.getByRole('button', { name: 'Settings' }).click();
-          await restored.getByRole('button', { name: 'Content' }).click();
+          await clickControl(restored.getByRole('button', { name: 'Settings' }));
+          await clickControl(restored.getByRole('button', { name: 'Content' }));
         } else {
           expect(await restored.evaluate(async () => (await import('/src/lib/library.ts')).listRoms())).toEqual([]);
         }

@@ -1,3 +1,4 @@
+import { clickControl } from './canvas-input';
 // Opt-in visual captures use the local library and a fresh browser context per table.
 // VPW_VISUAL_TABLES=/path/to/tables VPW_BROWSER_CHANNEL=chrome npm test -- visual-corpus
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
@@ -24,14 +25,14 @@ for (const [index, file] of tables.entries()) {
         errors.push(message.text().slice(0, 400));
     });
     await page.goto('/');
-    await page.getByRole('button', { name: 'Settings' }).click();
-    await page.getByRole('button', { name: 'Content' }).click();
+    await clickControl(page.getByRole('button', { name: 'Settings' }));
+    await clickControl(page.getByRole('button', { name: 'Content' }));
     await page.locator('input[type=file]').setInputFiles(resolve(library!, file));
     const review = page.getByRole('dialog');
-    await review.getByRole('button', { name: /Add all/ }).click({ timeout: 60_000 });
+    await clickControl(review.getByRole('button', { name: /Add all/ }), 60_000);
     await expect(review).toHaveCount(0, { timeout: 30_000 });
-    await page.getByRole('button', { name: 'Library' }).click();
-    await page.getByRole('button', { name: 'Play', exact: true }).click();
+    await clickControl(page.getByRole('button', { name: 'Library' }));
+    await clickControl(page.getByRole('button', { name: 'Play', exact: true }));
     await page.getByRole('button', { name: /^Pause/i }).waitFor({ timeout: 150_000 });
     const snapshot = async (label: string) => {
       await page.waitForTimeout(350);

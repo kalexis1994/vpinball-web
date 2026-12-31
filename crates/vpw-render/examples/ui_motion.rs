@@ -20,6 +20,7 @@ fn main() {
     let mut output = GifEncoder::new_with_speed(BufWriter::new(File::create(path).unwrap()), 12);
     output.set_repeat(Repeat::Infinite).unwrap();
     let target = pollster::block_on(Offscreen::new(WIDTH, HEIGHT)).expect("Native GPU adapter");
+    println!("Rendering menu input on {}", target.adapter);
     let mut ui = Runtime::default();
     ui.dispatch(
         "init",
@@ -58,12 +59,8 @@ fn main() {
                     .unwrap()
                     .bounds();
                 let point = bounds.origin + bounds.size * 0.5;
-                if ms == start + 160 {
-                    ui.pointer("down", 1, point);
-                } else {
-                    ui.pointer("up", 1, point);
-                    ui.dispatch("activate", json!([id])).unwrap();
-                }
+                let phase = if ms == start + 160 { "down" } else { "up" };
+                ui.pointer(phase, 1, point).unwrap();
             }
         }
         let pixels = target.render_ui(ui.frame_at(400. + ms as f64).unwrap());

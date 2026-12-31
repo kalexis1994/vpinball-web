@@ -95,8 +95,8 @@ pub(super) fn control(page: &mut Page, ui: &Interface, index: usize, row: Rect) 
 }
 
 pub(super) struct VolumeDrag {
-    id: String,
-    pointer: i64,
+    pub(super) id: String,
+    pub(super) pointer: i64,
     start_y: f32,
     last_x: f32,
     cursor: f32,

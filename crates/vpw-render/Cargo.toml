@@ -15,6 +15,11 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 log = "0.4"
 vpw-math = { version = "0.1.0", path = "../vpw-math" }
 vpw-table = { version = "0.1.0", path = "../vpw-table" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+wgpu = { version = "30.0.0", default-features = false, features = ["std", "parking_lot", "vulkan", "wgsl"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
 # `webgl` is what puts the GL backend in the wasm build. Without it the browser
 # build is WebGPU and nothing else, and a browser that does not have WebGPU
 # fails at `request_adapter` with a blank canvas and no explanation. With it,

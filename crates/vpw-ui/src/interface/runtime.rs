@@ -157,9 +157,9 @@ impl Runtime {
             "back" => effect = ui.activate("back", None),
             "blur" => {}
             "key-press" if ui.press.is_none() => {
-                if let Some(id) = self.page.as_ref().and_then(Page::submit_target) {
+                if let Some(node) = self.page.as_ref().and_then(Page::submit_target) {
                     ui.press = Some(super::press::Press {
-                        id: id.into(),
+                        id: node.id.clone(),
                         inside: true,
                         pointer: None,
                     });
@@ -167,18 +167,42 @@ impl Runtime {
             }
             "key-release" if ui.press.as_ref().is_some_and(|p| p.pointer.is_none()) => {
                 let pressed = ui.press.take().unwrap();
-                if self.page.as_ref().and_then(Page::submit_target) == Some(pressed.id.as_str()) {
-                    effect = ui.activate(&pressed.id, None);
+                if let Some(node) = self.page.as_ref().and_then(Page::submit_target)
+                    && node.id == pressed.id
+                {
+                    effect = ui.activate_control(node, None);
                 }
             }
             "submit" => {
                 if let Some(page) = &self.page {
                     if let Some(action) = page.submit_target() {
-                        effect = ui.activate(action, None);
+                        effect = ui.activate_control(action, None);
                     } else {
                         ui.step(page, true);
                     }
                 }
+            }
+            "adjust" => {
+                let Some(node) = self
+                    .page
+                    .as_ref()
+                    .and_then(|p| p.nodes.iter().find(|n| n.interactive() && n.id == ui.focus))
+                else {
+                    return Ok(String::new());
+                };
+                let Some(range) = node.range.as_ref() else {
+                    return Ok(String::new());
+                };
+                let next = match name {
+                    "Home" => 0.,
+                    "End" => range.max,
+                    "ArrowLeft" | "ArrowDown" => range.value - range.step,
+                    "ArrowRight" | "ArrowUp" => range.value + range.step,
+                    "PageUp" => range.value + range.step * 5.,
+                    "PageDown" => range.value - range.step * 5.,
+                    _ => return Ok(String::new()),
+                };
+                effect = ui.activate(&node.id, Some(next));
             }
             "range" => {
                 let Some(change) = self
@@ -192,14 +216,10 @@ impl Runtime {
             }
             "activate" => {
                 let id = data[0].as_str().unwrap_or("");
-                if !self
-                    .page
-                    .as_ref()
-                    .is_some_and(|p| p.nodes.iter().any(|n| n.interactive() && n.id == id))
-                {
+                let Some(node) = self.page.as_ref().and_then(|page| page.control(id)) else {
                     return Ok(String::new());
-                }
-                effect = ui.activate(id, data[1].as_f64());
+                };
+                effect = ui.activate_control(node, data[1].as_f64());
             }
             _ => return Ok(String::new()),
         }
@@ -261,6 +281,20 @@ impl Runtime {
         self.page = Some(page);
         self.dirty = true;
         Ok(response.to_string())
+    }
+}
+
+impl Interface {
+    fn activate_control(&mut self, node: &super::Node, amount: Option<f64>) -> Value {
+        match node.role {
+            "file" => json!(["pickFiles"]),
+            "link" => json!(["openLink", node.value]),
+            "search" => {
+                self.focus(&node.id);
+                json!(["editText", node.value])
+            }
+            _ => self.activate(&node.id, amount),
+        }
     }
 }
 

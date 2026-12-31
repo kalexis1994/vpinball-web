@@ -1,3 +1,4 @@
+import { clickControl } from './canvas-input';
 // Exercise complete local VPX downloads whose rules are implemented in script.
 import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
@@ -82,21 +83,21 @@ for (const [name, path] of tables) {
         capture(text);
     });
     await page.goto('/');
-    await page.getByRole('button', { name: 'Settings' }).click();
-    await page.getByRole('button', { name: 'Content' }).click();
+    await clickControl(page.getByRole('button', { name: 'Settings' }));
+    await clickControl(page.getByRole('button', { name: 'Content' }));
     if (fixture) execFileSync('python', ['tests/enable_tna_ultradmd.py', resolve(path!), fixture]);
     try {
       const files = [fixture ?? resolve(path!)];
       if (pack) files.push(resolve(pack));
       await page.locator('input[type=file]').setInputFiles(files);
       const review = page.getByRole('dialog');
-      await review.getByRole('button', { name: /Add all/ }).click({ timeout: 60_000 });
+      await clickControl(review.getByRole('button', { name: /Add all/ }), 60_000);
       await expect(review).toHaveCount(0, { timeout: 45_000 });
     } finally {
       if (fixture) unlinkSync(fixture);
     }
-    await page.getByRole('button', { name: 'Library' }).click();
-    await page.getByRole('button', { name: 'Play', exact: true }).click();
+    await clickControl(page.getByRole('button', { name: 'Library' }));
+    await clickControl(page.getByRole('button', { name: 'Play', exact: true }));
     try {
       const pause = page.getByRole('button', { name: /^Pause/i });
       await pause.or(page.getByText(/Error: the table/)).first().waitFor({ timeout: 55_000 });
