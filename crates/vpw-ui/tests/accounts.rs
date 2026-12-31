@@ -142,6 +142,8 @@ fn ranked_scores_and_actions_fit_phone_and_desktop_layouts() {
             "account:rankings:2",
             "account:rankings:1",
             "account:rankings:0",
+            "account:period:0:week",
+            "account:period:0:month",
             "ranked:bundle",
         ] {
             let rect = page.nodes.iter().find(|n| n.id == id).unwrap().bounds();

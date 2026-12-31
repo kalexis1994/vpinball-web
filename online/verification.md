@@ -65,7 +65,7 @@ WHERE job_id = ? AND status = 'verified'
 
 ## Before a future rollout
 
-1. Apply migrations through 0006 to a staging D1 database. Prepare a separate
+1. Apply migrations through 0007 to a staging D1 database. Prepare a separate
    `vpw-ranked-replays` queue. The local configuration uses its own queue.
 2. Provision a host with Node 24, the matching WASM build and packaged scripts,
    and a library approved for server use. Pass only trusted, read-only VPBs.

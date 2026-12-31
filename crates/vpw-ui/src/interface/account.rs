@@ -5,6 +5,7 @@ use serde::Deserialize;
 mod profile;
 mod rankings;
 mod statistics;
+pub(super) use statistics::points;
 
 #[derive(Default, Deserialize)]
 #[serde(default)]

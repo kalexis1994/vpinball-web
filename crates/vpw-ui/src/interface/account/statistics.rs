@@ -34,7 +34,7 @@ fn play_time(ms: u64) -> String {
     )
 }
 
-pub(super) fn points(value: u64) -> String {
+pub(in crate::interface) fn points(value: u64) -> String {
     let digits = value.to_string();
     let mut result = String::new();
     for (index, digit) in digits.chars().enumerate() {

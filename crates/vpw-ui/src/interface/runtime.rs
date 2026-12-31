@@ -77,7 +77,12 @@ impl Runtime {
                 self.rebuild = true;
             }
             "catalog" => {
+                ui.model.standings.clear();
                 ui.model.catalog = serde_json::from_value(data).map_err(|e| e.to_string())?
+            }
+            "standings" if ui.model.online && ui.screen == Screen::Home => {
+                ui.model.standings = serde_json::from_value(data).map_err(|e| e.to_string())?;
+                self.rebuild = true;
             }
             "bundle" if ui.screen == Screen::Export => ui.export_event(data)?,
             "artUnavailable" if ui.screen == Screen::Export => ui.export.editor.error = true,
@@ -234,6 +239,9 @@ impl Runtime {
             _ => return Ok(String::new()),
         }
         if old != ui.screen {
+            if old == Screen::Home {
+                ui.model.standings.clear();
+            }
             ui.model.frame_history.interrupt();
             self.rebuild = true;
             self.pointers = Default::default();

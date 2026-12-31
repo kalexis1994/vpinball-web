@@ -109,8 +109,8 @@ async function launchF14(page: Page, ranked: boolean) {
   await expect(review).toHaveCount(0, { timeout: 45_000 });
   await click('Library');
   if (ranked) {
-    await click('Online');
-    await click('Rankings');
+    const card = page.getByRole('button', { name: /F-14.*Personal best --.*World rank Unranked/ });
+    await clickControl(card, 15_000);
     await expect(page.getByRole('heading', { name: /F-14 Tomcat/ })).toBeVisible();
     const refreshed = page.waitForResponse(r => r.url().includes('/api/rankings?table='));
     await click('Refresh');
@@ -190,21 +190,42 @@ async function finishRankedGame(page: Page, expected: 'verified' | 'review') {
   // Chromium may evict the response body while the table is being unloaded.
   const { score } = response.request().postDataJSON();
   expect(score).toBeGreaterThan(0);
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible({ timeout: 30_000 });
   await expect.poll(async () => {
     const board = await page.request.get('/api/rankings?table=' + edition);
     return (await board.json()).latest;
   }, { intervals: [3000], timeout: 100_000 }).toBe(expected);
-  await click('Online');
-  await click('Rankings');
+  const card = page.getByRole('button', { name: /F-14.*Personal best/ });
+  const formattedScore = score.toLocaleString('en-US');
+  await expect(card).toContainText('Personal best ' + formattedScore, { timeout: 15_000 });
+  await expect(card).toContainText(expected === 'review' ? 'World rank Unranked' : 'World rank #', { timeout: 15_000 });
+  // The canvas worker presents after the accessibility tree has changed.
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: test.info().outputPath('gallery-standing.png') });
+  await clickControl(card);
   const standing = page.getByText(new RegExp(nickname + '.*' + score.toLocaleString('en-US')));
   if (expected === 'review') {
     await expect(page.getByText(/Replay under review/)).toBeVisible();
     await expect(standing).toHaveCount(0);
   } else {
     await expect(page.getByText('Last replay verified')).toBeVisible();
+    await expect(page.getByText(new RegExp('World #.*Ranked best ' + formattedScore))).toBeVisible();
     await expect(standing).toBeVisible();
   }
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: test.info().outputPath('global-ranking.png') });
+  for (const label of ['Month', 'Week', 'All time']) {
+    await click(label);
+    await expect(page.getByRole('button', { name: label, exact: true })).toHaveAttribute('aria-pressed', 'true');
+    if (expected === 'verified') await expect(standing).toBeVisible();
+    else await expect(page.getByText(/Replay under review/)).toBeVisible();
+  }
+  await click('Profile');
+  await click('Sign out');
+  await expect(page.getByLabel('Email address')).toBeVisible();
+  await click('Back to the menu');
+  await expect(card).toHaveCount(0);
   console.log('F-14', expected, score);
 }

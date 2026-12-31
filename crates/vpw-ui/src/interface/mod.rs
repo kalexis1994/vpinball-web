@@ -184,6 +184,16 @@ impl Interface {
                 return json!(["account", "open"]);
             }
             "account" if self.screen == Account => return json!(["account", arg]),
+            "standings" if self.model.online && self.screen == Home => {
+                if let Some(table) = index.and_then(|i| self.model.catalog.tables.get(i))
+                    && let Some(standing) = self.model.standings.get(&table.id)
+                    && let Some(edition) = &standing.edition
+                {
+                    let action = format!("edition:{edition}");
+                    self.show(Account);
+                    return json!(["account", action]);
+                }
+            }
             "ranked" if self.model.online && self.screen == Account => {
                 if let Some(t) = self.model.catalog.tables.iter().find(|t| t.id == arg) {
                     self.model.title = t.title().to_owned();

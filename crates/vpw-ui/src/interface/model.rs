@@ -155,6 +155,7 @@ pub struct Incoming {
 #[derive(Default)]
 pub struct Model {
     pub(super) account: super::account::Account,
+    pub(super) standings: std::collections::HashMap<String, super::gallery::CardStanding>,
     pub online: bool,
     pub catalog: Catalog,
     pub review: Option<Review>,

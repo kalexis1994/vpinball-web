@@ -29,7 +29,8 @@ export class Accounts {
     if (this.active) return;
     const badge = action.startsWith('badge:') ? action.slice(6) : '';
     const stats = /^games:(history|records):(\d+)$/.exec(action);
-    const rankings = /^rankings:(\d+)$/.exec(action);
+    const rankings = /^(?:rankings|period):(\d+)(?::(all|month|week))?(?::prev)?$/.exec(action);
+    const edition = /^edition:([a-f0-9]{64})$/.exec(action);
     if (badge && (this.stage !== 'player' || badge === this.profile.badge)) return;
     const job = new AbortController();
     this.active = job;
@@ -54,14 +55,16 @@ export class Accounts {
     try {
       if (!badge) await this.send('account', { stage: 'loading' });
       if (this.active !== job) return;
-      if (rankings) {
+      if (rankings || edition) {
         const { tables } = await call('rankings');
         if (!tables?.length) throw 503;
         const local = new Map(this.tables().map(t => [t.bundleId, t.id]));
         tables.sort((a, b) => Number(local.has(b.table)) - Number(local.has(a.table)));
-        const index = Number(rankings[1]) % tables.length;
+        const index = edition ? tables.findIndex(t => t.table === edition[1]) : Number(rankings![1]) % tables.length;
+        if (index < 0) throw 503;
         const { table, title } = tables[index];
-        const board = await call('rankings?table=' + encodeURIComponent(table));
+        const period = rankings?.[2] ?? 'all';
+        const board = await call('rankings?table=' + encodeURIComponent(table) + '&period=' + period);
         return await display('rankings', '', undefined, {
           ...board, latest: board.latest ?? '', title, index, count: tables.length, localId: local.get(table) ?? '',
         });

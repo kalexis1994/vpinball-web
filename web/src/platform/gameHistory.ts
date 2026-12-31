@@ -20,7 +20,7 @@ async function submitReplay(submission: object) {
   throw new Error('Verifier unavailable');
 }
 
-async function tableKey(table: TableEntry) {
+export async function tableKey(table: TableEntry) {
   const identity = table.bundleId ?? table.reviewedEdition ?? table.id;
   const bytes = new TextEncoder().encode(identity);
   const hash = await crypto.subtle.digest('SHA-256', bytes);

@@ -1,5 +1,6 @@
 import { Catalog } from './catalog';
 import { Accounts } from './accounts';
+import { CardStandings } from './cardStandings';
 import { Session } from './session';
 import { Surface, type Page, type Dispatch } from './surface';
 import { connectEvents } from './events';
@@ -28,6 +29,10 @@ export async function start(root: HTMLElement) {
       : await host.call<string>('interfaceEvent', [event, JSON.stringify(data)]);
     if (!response) return;
     const next: Page = JSON.parse(response);
+    if (online && (next.screen !== page?.screen || event === 'catalog')) {
+      if (next.screen === 'VPINBALL') void standings.refresh(true);
+      else standings.stop();
+    }
     if (page?.screen === 'Online' && next.screen !== 'Online') accounts.close();
     if (page?.live && !next.live) clearPointers();
     if (page?.measureGpu !== next.measureGpu) void setPerformanceMonitor(next.measureGpu);
@@ -71,6 +76,7 @@ export async function start(root: HTMLElement) {
   };
 
   const catalog = new Catalog(send);
+  const standings = new CardStandings(send, () => catalog.tables);
   const accounts = new Accounts(send, () => catalog.tables);
   const session = new Session(send);
   const surface = new Surface(root, send, () => catalog.tables, files => {
@@ -79,6 +85,9 @@ export async function start(root: HTMLElement) {
   const clearPointers = connectEvents(canvas, () => page, send, () => session.audioGesture());
   const params = new URLSearchParams(location.search);
   const online = import.meta.env.VITE_ONLINE === 'true';
+  if (online) document.addEventListener('visibilitychange', () => {
+    if (page?.screen === 'VPINBALL') void standings.refresh();
+  });
   let googleError = params.get('online') === 'error';
   const fullscreen = () => document.fullscreenEnabled ? !!document.fullscreenElement : null;
   document.addEventListener('fullscreenchange', () => void send('fullscreen', fullscreen()));

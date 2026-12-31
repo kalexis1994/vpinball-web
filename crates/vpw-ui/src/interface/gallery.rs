@@ -6,6 +6,8 @@ use crate::{
     widgets::{self, State},
 };
 use vpw_math::Vec2;
+mod standing;
+pub(super) use standing::CardStanding;
 
 const GAP: f32 = 16.;
 const TOP: f32 = 140.;
@@ -100,7 +102,7 @@ pub(super) fn draw(page: &mut Page, model: &Model, index: usize, ready_only: boo
     }
     let columns = (((width + GAP) / 324.).floor().clamp(1., 3.) as usize).min(matches.len());
     let w = ((width + GAP) / columns as f32 - GAP).min(690.);
-    let desired = w * 0.55 + 77.;
+    let desired = w * 0.55 + 77. + if model.standings.is_empty() { 0. } else { 44. };
     let available = (page.frame.size.y - TOP - 16.).max(110.);
     let capacity =
         |space: f32| (((space + GAP) / (desired * 0.86 + GAP)).floor() as usize).clamp(1, 4);
@@ -126,6 +128,7 @@ pub(super) fn draw(page: &mut Page, model: &Model, index: usize, ready_only: boo
             id,
             status,
             ready,
+            standing: model.standings.get(&table.id),
         };
         page.stagger(|p| card.draw(p, b, slot == 0, matches.len() == 1));
     }
@@ -137,6 +140,7 @@ struct Card<'a> {
     id: usize,
     status: String,
     ready: bool,
+    standing: Option<&'a CardStanding>,
 }
 
 impl Card<'_> {
@@ -151,6 +155,13 @@ impl Card<'_> {
             origin: Vec2 { x, y },
             size: Vec2 { x: w, y: h },
         } = b;
+        let strip = if self.standing.is_some() && h >= 103. {
+            if h < 165. { 36. } else { 46. }
+        } else {
+            0.
+        };
+        let h = h - strip;
+        let play = Rect::new(x, y, w, h);
         let compact = h < 206.;
         let foot = if compact { 54. } else { 78. };
         let image_height = (h - foot - 5.).max(12.).min((w - 10.) * 9. / 16.);
@@ -200,7 +211,7 @@ impl Card<'_> {
         let start = frame.quads.len();
         widgets::button(frame, cta, state);
         widgets::button_label(frame, cta, state, Some(Icon::Play), "Play", 14.);
-        page.controls.button(b, start..frame.quads.len());
+        page.controls.button(play, start..frame.quads.len());
         let status_rect = Rect::new(left + 12., footer_y + foot - 26., w - 123., 20.);
         let ink = if self.ready { MINT } else { SUN };
         frame.fill(Rect::new(left, status_rect.origin.y + 6., 7., 7.), 3.5, ink);
@@ -242,7 +253,17 @@ impl Card<'_> {
         } else {
             format!("Play {}", self.table.title())
         };
-        page.node(&action, &label, "button", b);
+        page.node(&action, &label, "button", play);
+        if let Some(standing) = self.standing
+            && strip > 0.
+        {
+            standing.draw(
+                page,
+                self.id,
+                self.table.title(),
+                Rect::new(x + 7., y + h, w - 14., strip - 5.),
+            );
+        }
     }
 }
 

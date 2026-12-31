@@ -68,6 +68,27 @@ best per account and shared places for tied scores. Only the nickname and
 verified score are shown to other signed-in players. **Refresh** checks the
 latest submitted result. The ordinary library Play button stays private.
 
+### Gallery and world standings
+
+When signed in, select the score strip on a supported table card to open its
+leaderboard. **Personal best** includes private completed games on this account.
+**World rank** uses only the highest eligible verified score per account in the
+current edition and rules revision. The two scores can differ. The leaderboard
+shows the actual ranked best, position and gap to the next higher score even
+outside the top ten. Equal scores share a place, and the next rank skips the
+tied players. Nicknames break display-order ties at the ten-row cutoff.
+
+Cards show all-time positions. On the leaderboard, **Week** starts Monday at
+00:00 UTC and **Month** starts on the first day at 00:00 UTC. Periods use the
+time the server received the submission, including when verification ends later.
+Cards without an eligible score show **Unranked** or **Verifying**. A personal
+record for an edition outside the verifier catalog is marked **Local only**.
+
+The signed-in gallery fetches one summary on entry and checks again every
+minute while visible, or every five seconds during verification. The client
+matches hashed history keys locally. No installed file list is uploaded.
+Without a session or connection, the regular library and Play action remain available.
+
 The Worker issues an account-bound single-use ticket and a random physics seed.
 Ranked games cold-boot from the bundle, without local CMOS, saved script values
 or external script overrides. Cabinet events use a 1 ms simulation clock, with
