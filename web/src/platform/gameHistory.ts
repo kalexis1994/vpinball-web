@@ -10,9 +10,9 @@ async function submitReplay(submission: object) {
     if (delayMs) await new Promise(resolve => setTimeout(resolve, delayMs));
     const result = await fetch('/api/rankings', {
       method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' },
-      body, signal: AbortSignal.timeout(370_000),
+      body, signal: AbortSignal.timeout(10_000),
     });
-    // Only an unavailable verifier explicitly releases its claim on the ticket.
+    // A successful submission is durable. The queue continues after Quit.
     if (result.status === 503) continue;
     if (!result.ok) console.warn('Ranked game was not verified', result.status);
     return;
@@ -80,9 +80,9 @@ export class GameHistory {
     const score = Number.isSafeInteger(game.score) ? game.score : null;
     const { replay, durationMs, outcome } = game;
     if (this.challenge && replay && score && outcome === 'finished') {
-      // Verification may outlive the table. Never stall rendering or Quit on a replay.
+      // Wait only for the Worker to persist the job, never for simulation.
       const submission = { action: 'submit', ticket: this.challenge.ticket, score, durationMs, replay };
-      void submitReplay(submission).catch(() => console.warn('Ranked game verification unavailable'));
+      await submitReplay(submission).catch(() => console.warn('Ranked game verification unavailable'));
     }
     const body = JSON.stringify({ durationMs, outcome, score, owner, table, title, id: crypto.randomUUID() });
     for (let attempt = 0; attempt < 2; attempt++) {

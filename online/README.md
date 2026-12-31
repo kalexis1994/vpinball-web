@@ -57,9 +57,10 @@ npm run verifier -- "$env:VPW_RANKED_TABLE"
 Supply one or more absolute VPB paths with embedded firmware and supported
 [game state maps](../tools/game_state_maps.json). The verifier reads them on the host.
 Restart it after rebuilding WASM, updating scripts or changing the bundle list.
-The development Worker calls 127.0.0.1:8790 only for the local player origin.
-This is not a production service. A deployed Worker would need an authenticated
-remote replay service, bounded job scheduling and a licensed server-side library.
+Wrangler runs a local producer and consumer on `vpw-replays-local`. The Worker
+calls 127.0.0.1:8790 only for the local player origin. The remote configuration
+is opt-in. See [verification operations](verification.md) for the trust boundary,
+job lifecycle, screening rules and review procedure.
 
 Import an identical bundle and use **Online → Rankings → Play ranked**.
 Each edition and WASM/script revision has its own top ten, with one personal
@@ -72,15 +73,16 @@ Ranked games cold-boot from the bundle, without local CMOS, saved script values
 or external script overrides. Cabinet events use a 1 ms simulation clock, with
 script frame events every 17 ms. Only the first complete single-player game is
 eligible. Limits include boot time, 900,000 ticks, 8,192 input changes, 256 KiB
-per request and 30 minutes of real time to submit. Keep the page open during
-verification. A fresh WASM instance independently reads the ROM score and game
-duration and checks the exact ending tick. The database stores the verified
-result, not the replay or the bundle. This checks reproducibility and does not
-distinguish automated inputs from human play.
+per request and 30 minutes of real time to submit. Keep the page open until the
+Worker accepts the submission. A fresh WASM instance independently reads the
+ROM score and game duration and checks the exact ending tick. Verification
+continues after Quit. D1 temporarily holds the controls while the job runs.
+Suspected automation is held out of the leaderboard pending operator review.
 
 To test the protocol, set the same absolute `VPW_RANKED_TABLE` path in the test
 shell and run `node --test --test-name-pattern=independently tests/accounts.test.mjs`
-with the F-14 PHPR edition. This creates a simulated account and a local ranking.
+with the F-14 PHPR edition. This creates a simulated account and tests both
+an accelerated game under review and a rejected score mismatch.
 For the browser test, set `VPW_HISTORY_F14` to that same path and
 `VPW_RANKED_TEST=true` before running the Playwright suite above.
 

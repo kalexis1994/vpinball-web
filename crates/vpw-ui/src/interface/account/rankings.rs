@@ -86,13 +86,15 @@ pub(super) fn draw(page: &mut Page, board: &Rankings) {
     let status = match board.latest.as_str() {
         "verified" => "Last replay verified",
         "verifying" => "Verifying replay...",
+        "review" => "Replay under review / Score held",
+        "unavailable" => "Replay verification failed",
         "rejected" => "Last replay rejected",
         _ => "Only verified scores are ranked",
     };
     let hint = if board.local_id.is_empty() {
         "Import the matching VPB to compete"
     } else {
-        "Public nickname and score / First game only / 15 min"
+        "Public nickname and score / No bots / First game / 15 min"
     };
     for (y, text, ink) in [(0.75, status, ICE), (0.81, hint, MUTED)] {
         let rect = slot(0., y, 1., 0.06);

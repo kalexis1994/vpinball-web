@@ -6,7 +6,14 @@
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
   "preview_urls": false,
-  "triggers": { "crons": ["15 * * * *"] },
+  "triggers": { "crons": ["*/10 * * * *"] },
+  "queues": {
+    "producers": [{ "binding": "REPLAY_JOBS", "queue": "vpw-replays-local" }],
+    "consumers": [{
+      "queue": "vpw-replays-local", "max_batch_size": 1, "max_batch_timeout": 1,
+      "max_concurrency": 1, "max_retries": 4, "retry_delay": 10
+    }]
+  },
   "ratelimits": [{
     "name": "REQUESTS",
     "namespace_id": "2401",

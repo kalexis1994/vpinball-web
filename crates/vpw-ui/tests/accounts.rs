@@ -148,11 +148,12 @@ fn ranked_scores_and_actions_fit_phone_and_desktop_layouts() {
             assert!(rect.origin.y + rect.size.y <= page.frame.size.y);
             assert_eq!(page.hit(rect.origin + rect.size * 0.5).unwrap().id, id);
         }
-        dispatch(
+        let held = dispatch(
             &mut ui,
             "account",
-            json!({"stage":"rankings", "rankings":{"title":"Missing"}}),
+            json!({"stage":"rankings", "rankings":{"title":"Missing", "latest":"review"}}),
         );
+        assert!(held.to_string().contains("Score held"));
         assert!(
             !ui.page
                 .as_ref()

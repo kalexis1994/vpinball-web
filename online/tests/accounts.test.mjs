@@ -47,7 +47,7 @@ test('no public auth passthrough, cross-site writes or anonymous profile claims'
   assert.equal((await request(send, { email: 'bad' })).status, 400);
 });
 
-test('only an independently reproduced score reaches its edition leaderboard', {
+test('independently verified accelerated games are held and forged scores rejected', {
   skip: !process.env.VPW_RANKED_TABLE,
 }, async () => {
   const { playRanked } = await import('./play-ranked.mjs');
@@ -66,7 +66,6 @@ test('only an independently reproduced score reaches its edition leaderboard', {
   const { tables } = await catalog.json();
   assert.ok(tables.some(entry => entry.table === table));
   assert.equal((await post({ action: 'start', table: 'unknown' })).status, 400);
-  let verifiedScore;
   for (const tamper of [false, true]) {
     const start = await post({ action: 'start', table });
     assert.equal(start.status, 200);
@@ -79,15 +78,17 @@ test('only an independently reproduced score reaches its edition leaderboard', {
     assert.equal((await post({ ...submission, replay: malformed })).status, 400);
     assert.equal((await post({ ...submission, replay: { ...replay, ticks: 900001 } })).status, 400);
     assert.equal((await post({ ...submission, ticket: randomUUID() })).status, 409);
-    const response = await post(submission);
-    assert.equal(response.status, tamper ? 422 : 200);
-    assert.equal((await post(submission)).status, 409);
-    const { rows, latest } = await board(table);
-    assert.equal(latest, tamper ? 'rejected' : 'verified');
-    assert.equal(rows.filter(row => row.mine).length, 1);
-    assert.equal(rows.find(row => row.mine).nickname, nickname);
-    if (!tamper) verifiedScore = score;
-    assert.equal(rows.find(row => row.mine).score, verifiedScore);
+    const responses = await Promise.all([post(submission), post(submission)]);
+    assert.deepEqual(responses.map(r => r.status).sort(), [202, 409]);
+    let resultBoard = await board(table);
+    for (let attempt = 0; resultBoard.latest === 'verifying' && attempt < 45; attempt++) {
+      assert.ok(!resultBoard.rows.some(row => row.mine));
+      await delay(2000);
+      resultBoard = await board(table);
+    }
+    const { rows, latest } = resultBoard;
+    assert.equal(latest, tamper ? 'rejected' : 'review');
+    assert.ok(!rows.some(row => row.mine || row.nickname === nickname));
     const other = tables.find(entry => entry.table !== table);
     if (other) assert.ok(!(await board(other.table)).rows.some(row => row.mine));
     console.log({ score, durationMs, ticks: replay.ticks, latest });

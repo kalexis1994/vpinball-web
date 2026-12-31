@@ -2,6 +2,7 @@ import { accounts, digest, googleEnabled, type Bindings } from './auth';
 import { player } from './player';
 import { statistics } from './statistics';
 import { rankings } from './rankings';
+import { processReplay, recoverReplays } from './replays/jobs';
 
 function json(data: object, status = 200) {
   return Response.json(data, { status });
@@ -72,14 +73,25 @@ async function handle(request: Request, env: Bindings) {
 }
 
 export default {
+  async queue(batch, env) {
+    for (const message of batch.messages) {
+      try {
+        if (typeof message.body === 'string') await processReplay(env, message.body);
+        message.ack();
+      } catch {
+        message.retry({ delaySeconds: 10 });
+      }
+    }
+  },
   async scheduled(_event, env) {
     await env.DB.batch([
-      env.DB.prepare("DELETE FROM ranked_game WHERE status <> 'verified' AND issued < unixepoch() - 3600"),
+      env.DB.prepare("DELETE FROM ranked_game WHERE status IN ('open','rejected') AND issued < unixepoch() - 7200"),
       env.DB.prepare("DELETE FROM email_cooldown WHERE sent_at < unixepoch() - 3600"),
       env.DB.prepare("DELETE FROM rateLimit WHERE lastRequest < (unixepoch() - 86400) * 1000"),
       env.DB.prepare("DELETE FROM verification WHERE expiresAt < strftime('%Y-%m-%dT%H:%M:%fZ','now')"),
       env.DB.prepare("DELETE FROM session WHERE expiresAt < strftime('%Y-%m-%dT%H:%M:%fZ','now')"),
     ]);
+    await recoverReplays(env);
   },
   async fetch(request, env) {
     let response: Response;

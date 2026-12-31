@@ -2,9 +2,14 @@
 import { createServer } from 'node:http';
 import { openSync, readSync, closeSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
 
+// Only loopback clients are allowed by default. A private HTTPS reverse proxy
+// must set the upstream Host to 127.0.0.1:8790 and preserve Authorization.
+const token = process.env.REPLAY_TOKEN;
+if (token !== undefined && token.length < 32) throw new Error('Invalid verifier token');
+const expected = token && Buffer.from('Bearer ' + token);
 const scriptsDir = new URL('../../web/src/scripts/', import.meta.url);
 const scripts = readdirSync(scriptsDir).filter(name => name.endsWith('.vbs')).sort()
   .map(name => [name, readFileSync(new URL(name, scriptsDir), 'utf8')]);
@@ -68,6 +73,10 @@ createServer(async (req, res) => {
   };
   if (req.headers.host !== '127.0.0.1:8790' || req.headers.origin ||
       req.headers['x-replay-protocol'] !== '1') return reply(403);
+  if (expected) {
+    const auth = Buffer.from(req.headers.authorization ?? '');
+    if (auth.length !== expected.length || !timingSafeEqual(auth, expected)) return reply(403);
+  }
   if (req.method === 'GET' && req.url === '/tables') return reply(200, { rules, tables });
   if (req.method !== 'POST' || req.url !== '/verify') return reply(404);
   if (pending >= 3) return reply(503);

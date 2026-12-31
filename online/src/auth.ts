@@ -3,6 +3,9 @@ import { emailOTP } from 'better-auth/plugins/email-otp';
 
 export interface Bindings {
   DB: D1Database;
+  REPLAY_JOBS?: Queue<string>;
+  REPLAY_ORIGIN?: string;
+  REPLAY_TOKEN?: string;
   EMAIL: SendEmail;
   REQUESTS: RateLimit;
   PLAYER_ORIGIN: string;

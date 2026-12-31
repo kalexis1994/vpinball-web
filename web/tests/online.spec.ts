@@ -99,6 +99,7 @@ async function launchF14(page: Page, ranked: boolean) {
   test.skip(!table, 'Provide an F-14 bundle with embedded firmware');
   const controls = await signIn(page, { width: 640, height: 480 });
   const { click } = controls;
+  let edition = '';
   await click('Back to the menu');
   await click('Settings');
   await click('Content');
@@ -117,13 +118,15 @@ async function launchF14(page: Page, ranked: boolean) {
     await expect(page.getByText(/Public nickname and score/)).toBeVisible();
     const ticket = page.waitForResponse(r => r.url().endsWith('/api/rankings') && r.request().method() === 'POST');
     await click('Play ranked');
-    expect((await ticket).ok()).toBe(true);
+    const start = await ticket;
+    expect(start.ok()).toBe(true);
+    edition = start.request().postDataJSON().table;
   } else {
     await click('Play');
   }
   await expect(page.getByRole('button', { name: /^Pause / })).toBeVisible({ timeout: 60_000 });
   const read = await startF14Game(page);
-  return { ...controls, read };
+  return { ...controls, read, edition };
 }
 
 test('an F-14 game left from pause adds time without a personal best', async ({ page }) => {
@@ -149,9 +152,17 @@ test('an F-14 game left from pause adds time without a personal best', async ({ 
 });
 
 test('a complete browser game is replayed before it appears in Rankings', async ({ page }) => {
+  await finishRankedGame(page, 'verified');
+});
+
+test('continuous launcher automation is held after a successful replay', async ({ page }) => {
+  await finishRankedGame(page, 'review');
+});
+
+async function finishRankedGame(page: Page, expected: 'verified' | 'review') {
   test.skip(!process.env.VPW_RANKED_TEST, 'Requires the local replay verifier');
   test.setTimeout(420_000);
-  const { click, nickname, read } = await launchF14(page, true);
+  const { click, nickname, read, edition } = await launchF14(page, true);
   await page.setViewportSize({ width: 320, height: 360 });
   const submitted = page.waitForResponse(response => response.url().endsWith('/api/rankings')
     && response.request().postDataJSON()?.action === 'submit', { timeout: 370_000 }).catch(() => null);
@@ -165,7 +176,8 @@ test('a complete browser game is replayed before it appears in Rankings', async 
     await expect.poll(async () => finished || ((await read()).pull ?? 0) > 0.95,
       { intervals: [160], timeout: 15000 }).toBe(true);
     await page.keyboard.up('Space');
-    await page.waitForTimeout(1000);
+    // Exercise ordinary spaced launches and the continuous launcher regression.
+    await page.waitForTimeout(expected === 'review' ? 1000 : 6000);
     if (launch % 15 === 0) console.log('F-14 ROM', (await read()).bottom);
   }
   expect(finished).toBe(true);
@@ -173,16 +185,26 @@ test('a complete browser game is replayed before it appears in Rankings', async 
   await click('Quit');
   const response = await submitted;
   if (!response) throw new Error('Expected a ranked submission');
-  expect(response.status()).toBe(200);
+  expect(response.status()).toBe(202);
   // Compare the actual recorded claim against the independently fetched board.
   // Chromium may evict the response body while the table is being unloaded.
   const { score } = response.request().postDataJSON();
   expect(score).toBeGreaterThan(0);
   await page.reload();
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect.poll(async () => {
+    const board = await page.request.get('/api/rankings?table=' + edition);
+    return (await board.json()).latest;
+  }, { intervals: [3000], timeout: 100_000 }).toBe(expected);
   await click('Online');
   await click('Rankings');
-  await expect(page.getByText('Last replay verified')).toBeVisible();
-  await expect(page.getByText(new RegExp(nickname + '.*' + score.toLocaleString('en-US')))).toBeVisible();
-  console.log('Verified F-14 score', score);
-});
+  const standing = page.getByText(new RegExp(nickname + '.*' + score.toLocaleString('en-US')));
+  if (expected === 'review') {
+    await expect(page.getByText(/Replay under review/)).toBeVisible();
+    await expect(standing).toHaveCount(0);
+  } else {
+    await expect(page.getByText('Last replay verified')).toBeVisible();
+    await expect(standing).toBeVisible();
+  }
+  console.log('F-14', expected, score);
+}
