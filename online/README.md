@@ -68,6 +68,25 @@ best per account and shared places for tied scores. Only the nickname and
 verified score are shown to other signed-in players. **Refresh** checks the
 latest submitted result. The ordinary library Play button stays private.
 
+### Competitive profile
+
+Open **Online → Competitive profile** to see the signed-in player's scored
+tables, ordered by all-time world position and then title. Select a table to
+compare the most recent scores with earlier results. The profile works on
+devices without the original files. The Worker matches private history keys
+against the verifier catalog using the same SHA-256 of the bundle ID as the
+player. If the verifier is unavailable, private results remain accessible.
+
+**Personal** shows completed scores saved to the account, including ordinary
+play. **Ranked** shows only eligible verified results for the current edition
+and rules. A ranked game may appear once in each series. The two series are
+never added together. **Rankings** opens the matching global leaderboard.
+
+Each page shows five scores, newest first, dated by server receipt in UTC.
+Change compares each score with the preceding game in that series, including
+across pages. Gold bars mark new records. Bar lengths use the series best
+across all pages. Only the signed-in player can view their progression.
+
 ### Gallery and world standings
 
 When signed in, select the score strip on a supported table card to open its

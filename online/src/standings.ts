@@ -1,6 +1,6 @@
 // History can include ordinary games or a higher score pending review. Public
 // placement always comes from one eligible result per player and edition.
-const eligible = "status = 'verified' AND (review_reason IS NULL OR released_at IS NOT NULL)";
+export const eligible = "status = 'verified' AND (review_reason IS NULL OR released_at IS NOT NULL)";
 type Standing = { place: number; nickname: string; score: number; mine: number; gap: number | null };
 
 // Calendar periods use the server's UTC receipt date. A delayed verification
@@ -43,22 +43,35 @@ export async function leaderboard(db: D1Database, user: string, table: string, r
   };
 }
 
-export async function cardStandings(db: D1Database, user: string, rules: string, editions: string[]) {
-  // The device joins its private, hashed history keys locally. It never sends
-  // a list of installed files or bundle identities to request the shelf.
-  const history = db.prepare(`SELECT table_key AS identity, max(score) AS best FROM player_game
-    WHERE user_id = ? AND score IS NOT NULL GROUP BY table_key`).bind(user);
+type PrivateBest = { identity: string; title: string; best: number };
+type CompetitiveBest = { edition: string; score: number | null; place: number | null; pending: number };
+
+export async function playerStandings(db: D1Database, user: string, rules: string, editions: string[],
+  filter?: { identity: string; edition?: string }) {
+  // SQLite takes the title from a row containing the single max() aggregate.
+  const history = db.prepare(`SELECT table_key AS identity, title, max(score) AS best FROM player_game
+    WHERE user_id = ? AND score IS NOT NULL ${filter ? 'AND table_key = ?' : ''} GROUP BY table_key`)
+    .bind(user, ...(filter ? [filter.identity] : []));
   const competitive = db.prepare(`WITH personal AS (
       SELECT table_key, max(CASE WHEN ${eligible} THEN score END) AS score,
         max(status = 'verifying') AS pending FROM ranked_game
-      WHERE user_id = ? AND rules = ? AND status IN ('verified', 'verifying') GROUP BY table_key
+      WHERE user_id = ? AND rules = ? AND status IN ('verified', 'verifying')
+        ${filter ? 'AND table_key = ?' : ''} GROUP BY table_key
     )
     SELECT p.table_key AS edition, p.score, p.pending,
       CASE WHEN p.score IS NOT NULL THEN 1 + (
         SELECT count(DISTINCT user_id) FROM ranked_game
         WHERE table_key = p.table_key AND rules = ? AND ${eligible} AND score > p.score
-      ) END AS place FROM personal p`).bind(user, rules, rules);
-  const [records, scores] = await db.batch<Record<string, unknown>>([history, competitive]);
+      ) END AS place FROM personal p`).bind(user, rules, ...(filter ? [filter.edition ?? ''] : []), rules);
+  const [records, scores] = await db.batch([history, competitive]);
   const active = new Set(editions);
-  return { records: records.results, editions, scores: scores.results.filter(row => active.has(String(row.edition))) };
+  return {
+    records: records.results as PrivateBest[],
+    scores: (scores.results as CompetitiveBest[]).filter(row => active.has(row.edition)),
+  };
+}
+
+export async function cardStandings(db: D1Database, user: string, rules: string, editions: string[]) {
+  const { records, scores } = await playerStandings(db, user, rules, editions);
+  return { records: records.map(({ identity, best }) => ({ identity, best })), editions, scores };
 }

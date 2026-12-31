@@ -62,10 +62,10 @@ pub(super) fn draw(page: &mut Page, panel: Rect, account: &Account) {
     let width = panel.size.x - 32.;
     let height = panel.size.y;
     let row = |y: f32, h: f32| Rect::new(left, panel.origin.y + height * y, width, height * h);
-    let heading = row(0.035, 0.10);
+    let heading = row(0.025, 0.09);
     page.frame.line("PLAYER PROFILE", heading, 13., PAPER);
     page.node("", "Player profile", "heading", heading);
-    let card = row(0.16, 0.29);
+    let card = row(0.13, 0.245);
     widgets::outlined_plate(&mut page.frame, card, 8., NIGHT, current.ink, 1.5);
     let size = card.size.y.min(width * 0.27);
     current.paint(
@@ -80,15 +80,15 @@ pub(super) fn draw(page: &mut Page, panel: Rect, account: &Account) {
             height * h,
         )
     };
-    let name = details(0.18, 0.14);
+    let name = details(0.14, 0.12);
     page.frame.line(&account.nickname, name, 23., current.ink);
     page.node("", &account.nickname, "text", name);
-    let date = details(0.32, 0.10);
+    let date = details(0.26, 0.10);
     let joined = format!("Joined {}", account.joined);
     page.frame.line(&joined, date, 12., MUTED);
     page.node("", &joined, "text", date);
 
-    let hint = row(0.46, 0.10);
+    let hint = row(0.38, 0.085);
     let message = if account.error.is_empty() {
         "Choose your badge"
     } else {
@@ -100,7 +100,7 @@ pub(super) fn draw(page: &mut Page, panel: Rect, account: &Account) {
     for (i, badge) in BADGES.iter().enumerate() {
         let id = format!("account:badge:{}", badge.key);
         let selected = badge.key == current.key;
-        let mut bounds = row(0.57, 0.19);
+        let mut bounds = row(0.47, 0.16);
         bounds.origin.x += stride * i as f32;
         bounds.size.x = stride - 8.;
         let edge = if page.focus == id {
@@ -126,9 +126,15 @@ pub(super) fn draw(page: &mut Page, panel: Rect, account: &Account) {
         badge.paint(&mut page.frame, bounds);
         page.node(&id, badge.label, "button", bounds).checked = Some(selected);
     }
-    let mut action = row(0.81, 0.15);
+    page.button(
+        "account:competition:0",
+        "Competitive profile",
+        row(0.665, 0.135),
+        true,
+    );
+    let mut action = row(0.83, 0.135);
     action.size.x = (width - 16.) / 3.;
-    page.button("account:games:history:0", "Statistics", action, true);
+    page.button("account:games:history:0", "Statistics", action, false);
     action.origin.x += action.size.x + 8.;
     page.button("account:rankings:0", "Rankings", action, false);
     action.origin.x += action.size.x + 8.;

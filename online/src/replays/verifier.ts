@@ -1,7 +1,7 @@
 import type { Bindings } from '../auth';
 import type { Replay } from './inputs';
 
-type Catalog = { rules: string; tables: { table: string; title: string }[] };
+export type Catalog = { rules: string; tables: { table: string; title: string }[] };
 type Game = { score: number; durationMs: number; outcome: string };
 type RequestData = { version: string; seed: number; table: string; replay: Replay };
 

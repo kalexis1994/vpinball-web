@@ -198,6 +198,16 @@ test('private game history deduplicates submissions and ranks only completed sco
   const records = await read('?view=records');
   assert.equal(records.records, 2);
   assert.deepEqual(records.rows.map(row => row.score), [game.score, 55]);
+  const profile = '?view=competition';
+  assert.equal((await request(games + profile)).status, 401);
+  assert.equal((await read(profile)).total, 2);
+  const progress = await read(profile + '&identity=' + game.table);
+  assert.deepEqual(progress.scores.map(row => row.score), [4, game.score]);
+  assert.equal(progress.scores[0].previous, game.score);
+  for (const query of ['&mode=all', '&identity=wrong', '&page=-1']) {
+    assert.equal((await request(games + profile + query, undefined, cookie)).status, 400);
+  }
+  assert.equal((await request(games + profile + '&identity=' + 'c'.repeat(64), undefined, cookie)).status, 404);
   assert.equal((await request(games + '?page=-1', undefined, cookie)).status, 400);
   await request('auth/sign-out', {}, cookie);
   assert.equal(await save({}), 401);

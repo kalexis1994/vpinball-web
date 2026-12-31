@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { cardStandings, leaderboard, periodStart } from '../src/standings.ts';
+import { competition } from '../src/competition.ts';
+import { createHash } from 'node:crypto';
 
 function fixture(t) {
   const db = new DatabaseSync(':memory:');
@@ -13,8 +15,10 @@ function fixture(t) {
     db.exec(readFileSync(new URL('../migrations/' + file + '.sql', import.meta.url), 'utf8'));
   }
   const adapter = {
-    prepare: sql => ({ bind: (...args) => () => db.prepare(sql).all(...args) }),
-    batch: async queries => queries.map(query => ({ results: query() })),
+    prepare: sql => ({ bind: (...args) => ({
+      all: () => ({ results: db.prepare(sql).all(...args) }),
+    }) }),
+    batch: async queries => queries.map(query => query.all()),
   };
   function play(user, score, options = {}) {
     const { edition = 'one', rules = 'current', status = 'verified', reason = null, released = null } = options;
@@ -25,11 +29,64 @@ function fixture(t) {
       .run(crypto.randomUUID(), user, edition, rules, status, score, reason, released);
   }
   return {
-    play, db,
+    play, db, adapter,
     board: (user, edition = 'one', period) => leaderboard(adapter, user, edition, 'current', period),
     cards: user => cardStandings(adapter, user, 'current', ['one', 'two']),
   };
 }
+
+test('competition combines editions by identity, isolates accounts and separates held and private scores', async t => {
+  const { play, db, adapter } = fixture(t);
+  const identity = createHash('sha256').update('one').digest('hex');
+  const catalog = { rules: 'current', tables: [{ table: 'one', title: 'Edition A' }, { table: 'two', title: 'Edition B' }] };
+  const profile = (key = null, mode = 'personal', active = catalog) => competition(adapter, 'Ace', active, 0, key, mode);
+  play('Ace', 450);
+  play('Ace', 900);
+  play('Ace', 1200, { reason: 'review' });
+  play('Ace', 2500, { rules: 'old' });
+  play('Ace', 3000, { edition: 'absent' });
+  play('Ace', 200, { edition: 'two' });
+  play('Other', 900);
+  play('Leader', 1000);
+  for (const [name, score] of [['Ace', 1500], ['Other', 1900]]) {
+    db.prepare("INSERT INTO player_game VALUES (?, ?, ?, 'Local', 30000, 'finished', ?, 456)")
+      .run(name, crypto.randomUUID(), identity, score);
+  }
+  const summary = await profile();
+  assert.equal(summary.ranked, 2);
+  assert.equal(summary.total, 2);
+  assert.deepEqual(summary.tables.map(t => [t.title, t.place, t.best, t.score]), [
+    ['Edition B', 1, 200, 200], ['Edition A', 2, 1500, 900],
+  ]);
+  assert.deepEqual((await profile(identity)).scores.map(row => row.score), [1500]);
+  assert.deepEqual((await profile(identity, 'ranked')).scores.map(row => row.score), [900, 450]);
+  assert.equal((await profile(summary.tables[0].identity)).mode, 'ranked');
+  assert.equal(await competition(adapter, 'Nobody', catalog, 0, identity, 'ranked'), null);
+  const fallback = await profile(null, 'personal', null);
+  assert.equal(fallback.available, false);
+  assert.equal(fallback.ranked, 0);
+  assert.equal(fallback.tables[0].best, 1500);
+});
+
+test('score progression carries previous score and prior record across pages and same-second ties', async t => {
+  const { db, adapter } = fixture(t);
+  const identity = 'a'.repeat(64);
+  db.exec("INSERT INTO user VALUES ('Ace')");
+  const add = db.prepare("INSERT INTO player_game VALUES ('Ace', ?, ?, 'Local', 30000, 'finished', ?, 456)");
+  for (const score of [1500, 100, 200, 200, 500, 900, null, 1700]) add.run(crypto.randomUUID(), identity, score);
+  for (const key of ['b', 'c', 'd', 'e']) add.run(crypto.randomUUID(), key.repeat(64), 10);
+  const read = (page, key = identity) => competition(adapter, 'Ace', null, page, key, 'personal');
+  assert.equal((await read(0, null)).tables.length, 4);
+  assert.equal((await read(1, null)).tables[0].identity, 'e'.repeat(64));
+  const latest = await read(0);
+  assert.equal(latest.pages, 2);
+  assert.deepEqual(latest.scores.map(row => row.score), [1700, 900, 500, 200, 200]);
+  assert.equal(latest.scores[4].previous, 100);
+  assert.equal(latest.scores[4].priorBest, 1500);
+  assert.equal(latest.scores[3].previous, 200);
+  assert.equal((await read(1)).scores[1].priorBest, null);
+  assert.equal(await read(2), null);
+});
 
 test('week and month use UTC boundaries and the receipt time, not the verification date', async t => {
   const sunday = new Date('2027-01-03T23:59:59Z');

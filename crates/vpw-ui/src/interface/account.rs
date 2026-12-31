@@ -2,6 +2,7 @@
 use super::Page;
 use crate::{Rect, theme::*, widgets};
 use serde::Deserialize;
+mod competition;
 mod profile;
 mod rankings;
 mod statistics;
@@ -17,6 +18,7 @@ pub(super) struct Account {
     joined: String,
     statistics: statistics::Statistics,
     rankings: rankings::Rankings,
+    competition: competition::Competition,
     pub input: String,
     pub error: String,
 }
@@ -32,6 +34,7 @@ enum Stage {
     Player,
     Statistics,
     Rankings,
+    Competition,
     Unavailable,
 }
 
@@ -39,7 +42,12 @@ pub(super) fn draw(page: &mut Page, account: &Account) {
     page.header();
     page.start_body();
     let column = page.column_with_limit(480.);
-    let height = (page.frame.size.y - 94.).clamp(176., 330.);
+    let limit = if matches!(account.stage, Stage::Player) {
+        400.
+    } else {
+        330.
+    };
+    let height = (page.frame.size.y - 94.).clamp(176., limit);
     let top = 84. + ((page.frame.size.y - 84. - height) * 0.5).max(0.);
     let panel = Rect::new(column.origin.x, top, column.size.x, height);
     let left = panel.origin.x + 16.;
@@ -74,6 +82,9 @@ pub(super) fn draw(page: &mut Page, account: &Account) {
         }
         Stage::Statistics => return statistics::draw(page, &account.statistics),
         Stage::Rankings => return rankings::draw(page, &account.rankings),
+        Stage::Competition => {
+            return competition::draw(page, &account.competition, &account.nickname);
+        }
         Stage::Unavailable => (
             "Server unavailable",
             "You can still play offline",

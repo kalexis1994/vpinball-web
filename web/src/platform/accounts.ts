@@ -1,7 +1,8 @@
 import type { Dispatch } from './surface';
 import type { TableEntry } from '../lib/types';
 
-type Stage = 'email' | 'code' | 'nickname' | 'player' | 'statistics' | 'rankings' | 'unavailable';
+type Stage = 'email' | 'code' | 'nickname' | 'player' | 'statistics' | 'rankings' | 'competition' | 'unavailable';
+type Content = { statistics?: ResponseData; rankings?: object; competition?: object };
 type ResponseData = {
   signedIn?: boolean; nickname?: string; badge?: string; joined?: string; google?: boolean; url?: string;
   tables?: { table: string; title: string }[];
@@ -29,16 +30,17 @@ export class Accounts {
     if (this.active) return;
     const badge = action.startsWith('badge:') ? action.slice(6) : '';
     const stats = /^games:(history|records):(\d+)$/.exec(action);
+    const competition = /^competition:(\d+)(?::([a-f0-9]{64}):(personal|ranked):(\d+))?$/.exec(action);
     const rankings = /^(?:rankings|period):(\d+)(?::(all|month|week))?(?::prev)?$/.exec(action);
     const edition = /^edition:([a-f0-9]{64})$/.exec(action);
     if (badge && (this.stage !== 'player' || badge === this.profile.badge)) return;
     const job = new AbortController();
     this.active = job;
     const timeout = window.setTimeout(() => job.abort(), 15000);
-    const display = async (stage: Stage, error = '', statistics?: ResponseData, rankings?: object) => {
+    const display = async (stage: Stage, error = '', content?: Content) => {
       if (this.active !== job) return;
       this.stage = stage;
-      await this.send('account', { stage, error, google: this.google, ...this.profile, statistics, rankings });
+      await this.send('account', { stage, error, google: this.google, ...this.profile, ...content });
     };
     const call = async (path: string, body?: object) => {
       const response = await fetch('/api/' + path, {
@@ -65,13 +67,23 @@ export class Accounts {
         const { table, title } = tables[index];
         const period = rankings?.[2] ?? 'all';
         const board = await call('rankings?table=' + encodeURIComponent(table) + '&period=' + period);
-        return await display('rankings', '', undefined, {
+        return await display('rankings', '', { rankings: {
           ...board, latest: board.latest ?? '', title, index, count: tables.length, localId: local.get(table) ?? '',
-        });
+        } });
+      }
+      if (competition) {
+        const [, listPage, identity, mode, scorePage] = competition;
+        const params = new URLSearchParams({ view: 'competition', page: scorePage ?? listPage });
+        if (identity) {
+          params.set('identity', identity);
+          params.set('mode', mode);
+        }
+        const data = await call('player/games?' + params);
+        return await display('competition', '', { competition: { ...data, listPage: Number(listPage) } });
       }
       if (stats) {
         const data = await call(`player/games?view=${stats[1]}&page=${stats[2]}`);
-        return await display('statistics', '', data);
+        return await display('statistics', '', { statistics: data });
       }
       if (action === 'email') return await display('email');
       if (action === 'send') {
@@ -97,7 +109,7 @@ export class Accounts {
       await display(this.profile.nickname ? 'player' : 'nickname');
     } catch (status) {
       if (status === 401) await display('email', 'Session expired. Sign in again.');
-      else if (rankings) await display('player', 'Rankings unavailable. Try again later.');
+      else if (rankings || edition || competition) await display('player', 'Rankings unavailable. Try again later.');
       else if (status === 429) await display(this.stage, 'Please wait a minute and try again.');
       else if (badge) await display('player', 'Could not save badge. Try again.');
       else if (status === 409) await display('nickname', 'Nickname unavailable.');

@@ -1,4 +1,6 @@
 import { accounts, digest, type Bindings } from './auth';
+import { competition } from './competition';
+import { catalog } from './replays/verifier';
 
 const pageSize = 5;
 type Payload = Record<string, unknown>;
@@ -36,8 +38,17 @@ export async function statistics(request: Request, env: Bindings, body?: Payload
   const view = params.get('view') ?? 'history';
   if (view === 'owner') return Response.json({ owner });
   const page = Number(params.get('page') ?? 0);
-  if (!Number.isSafeInteger(page) || page < 0 || page > 1_000_000 ||
-      (view !== 'history' && view !== 'records')) return invalid();
+  if (!Number.isSafeInteger(page) || page < 0 || page > 1_000_000) return invalid();
+  if (view === 'competition') {
+    const identity = params.get('identity');
+    const mode = params.get('mode') ?? 'personal';
+    if ((identity !== null && !/^[0-9a-f]{64}$/.test(identity)) ||
+        (mode !== 'personal' && mode !== 'ranked')) return invalid();
+    const active = env.REPLAY_JOBS ? await catalog(env).catch(() => null) : null;
+    const result = await competition(env.DB, user, active, page, identity, mode);
+    return result ? Response.json(result) : Response.json({}, { status: 404 });
+  }
+  if (view !== 'history' && view !== 'records') return invalid();
   const query = view === 'history'
     ? `SELECT title, score, duration_ms AS durationMs, outcome, date(ended_at, 'unixepoch') AS day
        FROM player_game WHERE user_id = ? ORDER BY ended_at DESC, rowid DESC`

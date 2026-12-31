@@ -57,6 +57,9 @@ test('the canvas signs in, claims a nickname, restores a session and signs out',
   await click('Online');
   await expect(page.getByText(nickname, { exact: true })).toBeVisible();
   await expect(button('Robot badge')).toHaveAttribute('aria-pressed', 'true');
+  await click('Competitive profile');
+  await expect(page.getByText('No completed scores yet')).toBeVisible();
+  await click('Profile');
   await click('Sign out');
   await expect(page.getByLabel('Email address')).toBeVisible();
   await click('Back to the menu');
@@ -92,6 +95,43 @@ test('history, total time and personal bests survive a reload', async ({ page })
   await expect(page.getByText(/Test table/)).toHaveCount(1);
   await click('Profile');
   await expect(page.getByRole('heading', { name: 'Player profile' })).toBeVisible();
+  await click('Competitive profile');
+  await clickControl(page.getByRole('button', { name: /Test table.*Unranked.*3,000/ }));
+  await expect(page.getByText(/3,000.*\+1,000.*New best/)).toBeVisible();
+  await expect(page.getByText(/15\s+-1,485/)).toBeVisible();
+  await expect(page.getByText(/New best/)).toHaveCount(3);
+  await page.waitForTimeout(550);
+  await page.screenshot({ path: test.info().outputPath('personal-history.png') });
+  // Add enough tables and scores to exercise the two independent pagers.
+  await page.evaluate(async () => {
+    const url = '/api/player/games';
+    const { owner } = await (await fetch(url + '?view=owner')).json();
+    for (const key of ['b', 'c', 'd', 'e', 'a']) {
+      const response = await fetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ owner, score: 4000, id: crypto.randomUUID(),
+          title: key === 'a' ? 'Test table' : 'Arcade ' + key,
+          table: key.repeat(64), outcome: 'finished', durationMs: 61000 }),
+      });
+      if (!response.ok) throw new Error('Failed to save game');
+    }
+  });
+  await click('Tables');
+  await click('Next');
+  await clickControl(page.getByRole('button', { name: /Test table.*4,000/ }));
+  await expect(page.getByText(/4,000.*\+3,985.*New best/)).toBeVisible();
+  await click('Older');
+  await expect(page.getByText(/1,500.*First/)).toBeVisible();
+  await click('Newer');
+  await expect(page.getByText(/4,000.*\+3,985.*New best/)).toBeVisible();
+  await click('Tables');
+  await expect(page.getByText('2 / 2')).toBeVisible();
+  await click('Prev');
+  await expect(page.getByRole('button', { name: /Arcade .*Score history/ })).toHaveCount(4);
+  await click('Profile');
+  await click('Sign out');
+  await expect(page.getByLabel('Email address')).toBeVisible();
+  await expect(page.getByText(/Test table/)).toHaveCount(0);
 });
 
 async function launchF14(page: Page, ranked: boolean) {
@@ -222,6 +262,30 @@ async function finishRankedGame(page: Page, expected: 'verified' | 'review') {
     if (expected === 'verified') await expect(standing).toBeVisible();
     else await expect(page.getByText(/Replay under review/)).toBeVisible();
   }
+  await click('Profile');
+  await click('Competitive profile');
+  const row = page.getByRole('button', { name: /F-14.*Score history/ });
+  const board = await (await page.request.get('/api/rankings?table=' + edition)).json();
+  const rank = expected === 'review' ? 'Unranked' : 'World #' + board.personal.place;
+  await expect(row).toContainText(rank);
+  await expect(row).toContainText('Personal Best ' + formattedScore);
+  await page.waitForTimeout(550);
+  await page.screenshot({ path: test.info().outputPath('competitive-profile.png') });
+  await clickControl(row);
+  await expect(page.getByText('Personal best ' + formattedScore)).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await click('Ranked');
+  if (expected === 'verified') {
+    await expect(page.getByText(rank + '   /   Ranked best ' + formattedScore)).toBeVisible();
+    await expect(page.getByText(new RegExp(formattedScore + '.*First.*New best'))).toBeVisible();
+  } else {
+    await expect(page.getByText('No verified scores yet')).toBeVisible();
+    await expect(page.getByText(formattedScore)).toHaveCount(0);
+  }
+  await page.waitForTimeout(550);
+  await page.screenshot({ path: test.info().outputPath('competitive-history.png') });
+  await click('Rankings');
+  await expect(page.getByRole('heading', { name: /F-14 Tomcat/ })).toBeVisible();
   await click('Profile');
   await click('Sign out');
   await expect(page.getByLabel('Email address')).toBeVisible();
