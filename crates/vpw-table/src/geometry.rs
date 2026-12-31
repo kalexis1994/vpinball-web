@@ -1084,7 +1084,6 @@ pub(crate) fn extract_with_gate_depths(
         // read them back — they are simply not drawn.
         let far_end = playfield.min.y + (playfield.max.y - playfield.min.y) * 0.02;
         const BACKBOX_LAMP_HEIGHT: f32 = 100.0;
-        flashers.retain(|f| !(f.center.y <= far_end && f.state.height >= BACKBOX_LAMP_HEIGHT));
         let windows = glass.as_ref().map_or(&[][..], |a| a.windows.as_slice());
         let (head, cabinet_display) =
             if cabinet_display.is_none() && glass.is_some() && !windows.iter().any(Option::is_some)
@@ -1094,6 +1093,12 @@ pub(crate) fn extract_with_gate_depths(
             } else {
                 (head, cabinet_display)
             };
+        let glass_bounds = head.bounds();
+        flashers.retain(|f| {
+            let rear_lamp = f.center.y <= far_end && f.state.height >= BACKBOX_LAMP_HEIGHT;
+            !rear_lamp
+                && !crate::backglass::cabinet::covers_generated_glass(f, playfield, glass_bounds)
+        });
         meshes.push(head.mesh());
         if let Some(display) = cabinet_display {
             meshes.push(display.window_mesh([0., 0., 1., 1.], crate::backbox::DISPLAY_IMAGE));

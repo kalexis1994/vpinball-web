@@ -52,6 +52,47 @@ fn shell(split: f32, top: f32) -> Mesh {
 }
 
 #[test]
+fn setup_card_in_front_of_generated_glass_is_not_a_playfield_effect() {
+    let glass = Backbox::for_playfield(FIELD).bounds();
+    let mut card = panel("Instructions", 1080., 925., false);
+    card.state.visible = true;
+    card.state.rot = [92., 180., 180.];
+    card.state.y = 69.;
+    assert!(covers_generated_glass(&card, FIELD, glass));
+    assert!(card.state.visible);
+
+    // Keep the same card when it stands over the table or crosses the
+    // bottom of the glass, even if its centre is still above that edge.
+    card.state.y = 450.;
+    assert!(!covers_generated_glass(&card, FIELD, glass));
+    card.state.y = 69.;
+    card.state.height = glass.min.z + 30.;
+    assert!(!covers_generated_glass(&card, FIELD, glass));
+    card.state.height = 925.;
+    card.state.rot = [0.; 3];
+    assert!(!covers_generated_glass(&card, FIELD, glass));
+}
+
+#[test]
+fn generated_glass_preserves_scores_and_lighting_overlays() {
+    let glass = Backbox::for_playfield(FIELD).bounds();
+    for mut layer in [
+        panel("Score", 1000., 900., true),
+        panel("Insert", 240., 900., false),
+    ] {
+        layer.state.y = 70.;
+        assert!(!covers_generated_glass(&layer, FIELD, glass));
+    }
+    let mut light = panel("Glow", 1000., 900., false);
+    light.state.y = 70.;
+    light.state.blend_mode = BlendMode::Add;
+    assert!(!covers_generated_glass(&light, FIELD, glass));
+    light.state.blend_mode = BlendMode::Painted;
+    light.light_map = Some("Lamp".into());
+    assert!(!covers_generated_glass(&light, FIELD, glass));
+}
+
+#[test]
 fn recessed_glass_clears_the_lip_without_moving_its_lower_edge() {
     let mut mesh = shell(700., 1500.);
     let mut glass = face(&mesh, FIELD, 1100.).unwrap();

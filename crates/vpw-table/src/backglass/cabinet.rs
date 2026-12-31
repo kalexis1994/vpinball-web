@@ -4,7 +4,7 @@
 
 use super::{ART_WIDTH, GlassArt};
 use crate::backbox::Backbox;
-use crate::flasher::{Flasher, RenderMode};
+use crate::flasher::{BlendMode, Flasher, RenderMode};
 use crate::geometry::{Bounds, Image, Mesh};
 use vpw_math::Vec3;
 
@@ -15,6 +15,43 @@ pub(crate) struct Cabinet {
     pub art: GlassArt,
     pub glass: Backbox,
     pub display: Backbox,
+}
+
+/// A VR setup card can stand just in front of the rear edge, inside the
+/// generated desktop glass. Test the transformed polygon, since a wide glow
+/// at the same depth can extend all the way down to the playfield.
+pub(crate) fn covers_generated_glass(f: &Flasher, field: Bounds, glass: Bounds) -> bool {
+    if f.mode != RenderMode::Flasher
+        || f.state.blend_mode != BlendMode::Painted
+        || f.light_map.is_some()
+        || f.state.image_a.is_empty()
+        || !(glass.min.z..=glass.max.z).contains(&f.state.height)
+    {
+        return false;
+    }
+
+    let transform = f.transform(&f.state);
+    if transform.transform_vector3(Vec3::Z).y.abs() < 15_f32.to_radians().cos() {
+        return false;
+    }
+    // Allow the panel to sit forward by the overhang of a standard backbox.
+    let width = field.size().x;
+    let front = field.min.y + width * 0.1;
+    let mut left = f.center.x;
+    let mut right = f.center.x;
+    for vertex in &f.vertices {
+        let [x, y] = vertex.pos;
+        let p = transform.transform_point3(Vec3::new(x, y, 0.));
+        if !(glass.min.x..=glass.max.x).contains(&p.x)
+            || !(glass.min.y..=front).contains(&p.y)
+            || !(glass.min.z..=glass.max.z).contains(&p.z)
+        {
+            return false;
+        }
+        left = left.min(p.x);
+        right = right.max(p.x);
+    }
+    right - left >= width * 0.9
 }
 
 pub(crate) fn fit(
