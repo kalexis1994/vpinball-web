@@ -24,6 +24,7 @@ raw-window-handle = "0.6"
 pollster = "0.4"
 
 [target.'cfg(windows)'.dev-dependencies]
+vpw-physics.workspace = true
 pollster = "0.4"
 raw-window-handle = "0.6"
 windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader"] }

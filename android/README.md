@@ -57,8 +57,46 @@ non-silent audio. Run these with a local ROM-based table in PowerShell.
 $env:WGPU_BACKEND = "vulkan"
 $env:VPW_ANDROID_TABLE = "C:\path\to\table.vpb"
 $env:RUST_MIN_STACK = "16777216"
-cargo test --locked -p vpw-android -- --ignored --nocapture
+cargo test --locked -p vpw-android -- --ignored --nocapture --skip profile_mobile_workload
 ```
 
 The desktop tests do not exercise Android's document provider, touch events,
 audio output, process lifecycle or the phone's Vulkan driver.
+
+## Profile active play on desktop Vulkan
+
+Use the same three environment variables above. Choose a ROM-based bundle
+that accepts the standard coin, start, plunger and flipper controls. Run the
+workload separately so another test does not compete for the GPU.
+
+```powershell
+$env:VPW_MOBILE_HZ = "60"
+cargo test --profile android --locked -p vpw-android --lib profile_mobile_workload -- --ignored --nocapture
+```
+
+The test uses the Android optimization profile on Windows. It copies the
+bundle to temporary local storage before timing, opens it through the Rust
+launcher and drives the touch controls. It fast-forwards 14 seconds of startup
+with ROM, audio and script ticks, then renders up to 25 simulated seconds.
+It targets four seconds of active samples and rejects runs with less than one
+second of motion. A free ball must be moving inside the playfield on consecutive
+frames. This excludes the shooter lane and most trough motion.
+
+Each `VPW_MOBILE` line contains one JSON report. All three runs use a
+360 × 780 logical panel, the Medium preset and different physical surface
+sizes. The 720 × 1560 case models a 2× pixel ratio. All runs use native Vulkan.
+Set `VPW_MOBILE_HZ` to `120` to change the simulated callback cadence.
+
+- `frameCallMs` includes the desktop swap chain wait. The requested cadence
+  advances simulation time independently of wall time.
+- `physicsMs`, `romMs` and `eventsTimersMs` measure the fixed ticks.
+  `stepWithAudioMs` already includes those phases. It and `syncMs` use
+  the player's periodic telemetry.
+- GPU query results arrive asynchronously and may describe a nearby frame.
+  Empty distributions indicate missing samples. CPU and GPU times overlap.
+- `stall` injects a 100 ms callback gap followed by three regular callbacks.
+  It compares actual native game ticks to the web clock and a bounded
+  catch-up clock. The clock comparison does not launch a browser.
+
+These numbers measure the desktop hardware. They cannot predict phone FPS,
+thermal throttling or Android compositor and audio scheduling.

@@ -2185,6 +2185,7 @@ dependencies = [
  "vpw-game",
  "vpw-math",
  "vpw-package",
+ "vpw-physics",
  "vpw-playback",
  "vpw-render",
  "vpw-table",

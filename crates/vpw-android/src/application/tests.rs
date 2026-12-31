@@ -1,4 +1,6 @@
 //! Exercise the mobile application on a real Vulkan swap chain without a phone.
+mod workload;
+
 use super::*;
 use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, Win32WindowHandle, WindowHandle,
@@ -8,7 +10,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow
 
 struct Window(NonZeroIsize);
 impl Window {
-    fn hidden() -> Self {
+    fn hidden(width: u32, height: u32) -> Self {
         // SAFETY: STATIC is a predefined class. The window stays on this test thread.
         let raw = unsafe {
             CreateWindowExW(
@@ -18,8 +20,8 @@ impl Window {
                 WS_POPUP,
                 0,
                 0,
-                720,
-                1560,
+                width as i32,
+                height as i32,
                 ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null_mut(),
@@ -71,11 +73,15 @@ fn tap(app: &mut Application, id: &str) -> Value {
     effect
 }
 
-#[test]
-#[ignore = "Needs a Vulkan GPU, WGPU_BACKEND=vulkan and VPW_ANDROID_TABLE"]
-fn mobile_vulkan_round_trip() {
-    assert_eq!(std::env::var("WGPU_BACKEND").unwrap(), "vulkan");
-    let source = PathBuf::from(std::env::var_os("VPW_ANDROID_TABLE").unwrap());
+struct PrivateStorage(PathBuf);
+
+impl Drop for PrivateStorage {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn storage_with_scripts() -> PrivateStorage {
     let root = std::env::temp_dir().join(format!(
         "vpw-mobile-{}-{}",
         std::process::id(),
@@ -85,6 +91,7 @@ fn mobile_vulkan_round_trip() {
             .as_nanos()
     ));
     fs::create_dir(&root).unwrap();
+    let storage = PrivateStorage(root.clone());
     fs::create_dir(root.join("scripts")).unwrap();
     for file in fs::read_dir(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -95,7 +102,18 @@ fn mobile_vulkan_round_trip() {
         let file = file.unwrap();
         fs::copy(file.path(), root.join("scripts").join(file.file_name())).unwrap();
     }
-    let renderer = pollster::block_on(TableRenderer::new(Window::hidden(), 720, 1560)).unwrap();
+    storage
+}
+
+#[test]
+#[ignore = "Needs a Vulkan GPU, WGPU_BACKEND=vulkan and VPW_ANDROID_TABLE"]
+fn mobile_vulkan_round_trip() {
+    assert_eq!(std::env::var("WGPU_BACKEND").unwrap(), "vulkan");
+    let source = PathBuf::from(std::env::var_os("VPW_ANDROID_TABLE").unwrap());
+    let storage = storage_with_scripts();
+    let root = &storage.0;
+    let renderer =
+        pollster::block_on(TableRenderer::new(Window::hidden(720, 1560), 720, 1560)).unwrap();
     let mut app = Application::new(renderer, root.clone(), 360., 780.).unwrap();
     let mut audio = [0.; MAX_TICKS * SAMPLES_PER_MS];
     app.frame(1000, &mut audio).unwrap();
@@ -136,7 +154,7 @@ fn mobile_vulkan_round_trip() {
     app.frame(2000, &mut audio).unwrap();
     app.renderer.detach_surface();
     app.renderer
-        .attach(Window::hidden().into(), 720, 1560)
+        .attach(Window::hidden(720, 1560).into(), 720, 1560)
         .unwrap();
     app.resize(360., 780.).unwrap();
     app.frame(3000, &mut audio).unwrap();
@@ -151,6 +169,4 @@ fn mobile_vulkan_round_trip() {
         .join("state")
         .join(crate::library::table_hash(&source).unwrap());
     assert!(state.join("values.json").is_file());
-    drop(app);
-    fs::remove_dir_all(root).unwrap();
 }
