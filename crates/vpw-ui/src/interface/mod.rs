@@ -228,6 +228,12 @@ impl Interface {
                 self.focus.clear();
             }
             "back" | "cancel" => match self.screen {
+                Account => {
+                    if let Some(action) = self.model.account.return_board() {
+                        return json!(["account", action]);
+                    }
+                    self.show(Home);
+                }
                 Export if self.export.editor.open => return self.edit_art("done"),
                 Export => return self.close_export(),
                 Review => {

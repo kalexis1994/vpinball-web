@@ -1,7 +1,7 @@
 import { accounts, type Bindings } from './auth';
 import { submit } from './replays/jobs';
 import { catalog } from './replays/verifier';
-import { cardStandings, leaderboard } from './standings';
+import { cardStandings, leaderboard, publicProfile } from './standings';
 
 type Body = Record<string, unknown>;
 const fail = (status: number, error: string) => Response.json({ error }, { status });
@@ -13,6 +13,16 @@ export async function rankings(request: Request, env: Bindings, body?: Body) {
   const user = session.user.id;
   if (body?.action === 'submit') return submit(env, user, body);
   const params = new URL(request.url).searchParams;
+  if (!body && params.get('view') === 'player') {
+    const nickname = params.get('nickname') ?? '';
+    const page = Number(params.get('page') ?? 0);
+    if (!/^[a-zA-Z0-9_]{3,20}$/.test(nickname) || !Number.isSafeInteger(page) || page < 0) {
+      return fail(400, 'invalid_profile');
+    }
+    const { rules, tables } = await catalog(env);
+    const profile = await publicProfile(env.DB, nickname, rules, tables, page);
+    return profile ? Response.json(profile) : fail(404, 'profile_unavailable');
+  }
   if (!body && params.get('view') === 'cards') {
     const active = await catalog(env).catch(() => null);
     return Response.json(await cardStandings(env.DB, user, active?.rules ?? '', active?.tables.map(t => t.table) ?? []));

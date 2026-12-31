@@ -291,5 +291,61 @@ async function finishRankedGame(page: Page, expected: 'verified' | 'review') {
   await expect(page.getByLabel('Email address')).toBeVisible();
   await click('Back to the menu');
   await expect(card).toHaveCount(0);
+  const profileUrl = '/api/rankings?view=player&nickname=' + nickname;
+  expect((await page.request.get(profileUrl)).status()).toBe(401);
+  if (expected === 'verified') {
+    // A different player has neither the owner's session nor their installed VPB.
+    const visitor = await page.context().browser()!.newPage({ baseURL: new URL(page.url()).origin });
+    try {
+      await visitPublicProfile(visitor, nickname, edition, score, board.personal.place);
+    } finally {
+      await visitor.close();
+    }
+  }
   console.log('F-14', expected, score);
+}
+
+async function visitPublicProfile(page: Page, player: string, edition: string, score: number, place: number) {
+  const { nickname, click, button } = await signIn(page);
+  expect(nickname).not.toBe(player);
+  const { tables } = await (await page.request.get('/api/rankings')).json();
+  const index = tables.findIndex((t: { table: string }) => t.table === edition);
+  expect(index).toBeGreaterThanOrEqual(0);
+  await click('Rankings');
+  for (let i = 0; i < index; i++) {
+    await expect(page.getByRole('heading', { name: tables[i].title, exact: true })).toBeVisible();
+    await click('Next table');
+  }
+  await expect(page.getByRole('heading', { name: tables[index].title, exact: true })).toBeVisible();
+  await click('Week');
+  await expect(button('Week')).toHaveAttribute('aria-pressed', 'true');
+  const standing = page.getByRole('button', { name: new RegExp(player + '.*Public profile') });
+  await expect(standing).toBeVisible();
+  const response = page.waitForResponse(r => r.url().includes('/api/rankings?view=player'));
+  await clickControl(standing);
+  const data = await (await response).json();
+  expect(data).toEqual({
+    nickname: player, total: 1, page: 0, pages: 1,
+    records: [{ edition, title: expect.stringMatching(/F-14/), score, place }],
+  });
+  const profile = page.getByRole('heading', { name: player, exact: true });
+  await expect(profile).toBeVisible();
+  const record = page.getByRole('button', { name: new RegExp('F-14.*World #' + place + '.*Verified best ' + score.toLocaleString('en-US')) });
+  await expect(record).toBeVisible();
+  await expect(button('Personal')).toHaveCount(0);
+  await page.waitForTimeout(550);
+  await page.screenshot({ path: test.info().outputPath('public-profile.png') });
+  await click('Back to rankings');
+  await expect(button('Week')).toHaveAttribute('aria-pressed', 'true');
+  await expect(standing).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await clickControl(standing);
+  await expect(profile).toBeVisible();
+  await clickControl(record);
+  await expect(button('All time')).toHaveAttribute('aria-pressed', 'true');
+  await expect(standing).toBeVisible();
+  await click('Profile');
+  await expect(page.getByText(nickname, { exact: true })).toBeVisible();
+  await click('Sign out');
+  await expect(page.getByLabel('Email address')).toBeVisible();
 }

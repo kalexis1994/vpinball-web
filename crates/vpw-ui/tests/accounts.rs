@@ -125,7 +125,7 @@ fn ranked_scores_and_actions_fit_phone_and_desktop_layouts() {
         let rows: Vec<_> = (1..=10)
             .map(|place| {
                 json!({
-                    "place":place, "nickname":"TopPlayer", "score":9876543210_u64, "mine":1
+                    "place":place, "nickname":format!("TopPlayer{place}"), "score":9876543210_u64, "mine": u8::from(place == 1)
                 })
             })
             .collect();
@@ -133,11 +133,26 @@ fn ranked_scores_and_actions_fit_phone_and_desktop_layouts() {
             &mut ui,
             "account",
             json!({"stage":"rankings", "rankings":{
-                "title":"Test edition", "index":0, "count":3, "latest":"verified", "localId":"bundle", "rows":rows
+                "title":"Test edition", "edition":"a".repeat(64), "index":0, "count":3,
+                "latest":"verified", "localId":"bundle", "rows":rows,
+                "personal":{"place":1,"score":9876543210_u64}
             }}),
         );
         assert!(data.to_string().contains("9,876,543,210"));
         let page = ui.page.as_ref().unwrap();
+        let players: Vec<_> = page
+            .nodes
+            .iter()
+            .filter(|n| n.id.starts_with("account:public:"))
+            .collect();
+        assert_eq!(players.len(), 10);
+        for player in players {
+            let rect = player.bounds();
+            assert_eq!(
+                page.hit(rect.origin + rect.size * 0.5).unwrap().id,
+                player.id
+            );
+        }
         for id in [
             "account:rankings:2",
             "account:rankings:1",

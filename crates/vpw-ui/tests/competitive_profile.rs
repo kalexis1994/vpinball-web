@@ -24,6 +24,69 @@ fn show(ui: &mut Runtime, competition: Value) {
 }
 
 #[test]
+fn public_profile_returns_to_the_original_edition_and_period() {
+    let source = "b".repeat(64);
+    let target = "c".repeat(64);
+    for (width, height) in [(320, 640), (740, 320), (1920, 1080)] {
+        let mut ui = Runtime::default();
+        ui.dispatch("init", json!({"online":true,"width":width,"height":height}))
+            .unwrap();
+        ui.dispatch("activate", json!(["online"])).unwrap();
+        ui.dispatch(
+            "account",
+            json!({"stage":"rankings","rankings":{
+                "title":"Source table","edition":source,"period":"month",
+                "rows":[{"nickname":"Ace_123","place":1,"score":9000,"mine":0}]
+            }}),
+        )
+        .unwrap();
+        let id = format!("account:public:Ace_123:0:{source}:month");
+        assert!(
+            ui.page
+                .as_ref()
+                .unwrap()
+                .nodes
+                .iter()
+                .any(|node| node.id == id)
+        );
+        let records: Vec<_> = ["a","b","c","d"].iter().map(|key| json!({
+            "title":"Test table", "edition":key.repeat(64), "place":14, "score":9876543210_u64
+        })).collect();
+        ui.dispatch(
+            "account",
+            json!({"stage":"publicProfile","nickname":"Viewer","publicProfile":{
+                "nickname":"Ace_123","sourceEdition":source,"sourcePeriod":"month",
+                "page":1,"pages":3,"total":10,"records":records
+            }}),
+        )
+        .unwrap();
+        let page = ui.page.as_ref().unwrap();
+        assert!(!page.nodes.iter().any(|node| node.label.contains("Viewer")));
+        assert_eq!(
+            page.nodes
+                .iter()
+                .filter(|node| node.label.contains("World #14"))
+                .count(),
+            4
+        );
+        for id in [
+            format!("account:public:Ace_123:0:{source}:month"),
+            format!("account:public:Ace_123:2:{source}:month"),
+            format!("account:edition:{source}:month"),
+            format!("account:edition:{target}"),
+        ] {
+            let rect = page.nodes.iter().find(|n| n.id == id).unwrap().bounds();
+            assert_eq!(page.hit(rect.origin + rect.size * 0.5).unwrap().id, id);
+        }
+        let back: Value = serde_json::from_str(&ui.dispatch("back", Value::Null).unwrap()).unwrap();
+        assert_eq!(
+            back["effect"],
+            json!(["account", format!("edition:{source}:month")])
+        );
+    }
+}
+
+#[test]
 fn competition_keeps_table_and_score_pages_distinct_across_layouts() {
     let identity = "a".repeat(64);
     let edition = "b".repeat(64);

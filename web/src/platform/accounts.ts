@@ -1,8 +1,9 @@
 import type { Dispatch } from './surface';
 import type { TableEntry } from '../lib/types';
 
-type Stage = 'email' | 'code' | 'nickname' | 'player' | 'statistics' | 'rankings' | 'competition' | 'unavailable';
-type Content = { statistics?: ResponseData; rankings?: object; competition?: object };
+type Stage = 'email' | 'code' | 'nickname' | 'player' | 'statistics' | 'rankings' | 'competition'
+  | 'publicProfile' | 'unavailable';
+type Content = { statistics?: ResponseData; rankings?: object; competition?: object; publicProfile?: object };
 type ResponseData = {
   signedIn?: boolean; nickname?: string; badge?: string; joined?: string; google?: boolean; url?: string;
   tables?: { table: string; title: string }[];
@@ -32,7 +33,8 @@ export class Accounts {
     const stats = /^games:(history|records):(\d+)$/.exec(action);
     const competition = /^competition:(\d+)(?::([a-f0-9]{64}):(personal|ranked):(\d+))?$/.exec(action);
     const rankings = /^(?:rankings|period):(\d+)(?::(all|month|week))?(?::prev)?$/.exec(action);
-    const edition = /^edition:([a-f0-9]{64})$/.exec(action);
+    const edition = /^edition:([a-f0-9]{64})(?::(all|month|week))?$/.exec(action);
+    const visitor = /^public:([A-Za-z0-9_]{3,20}):(\d+):([a-f0-9]{64}):(all|month|week)$/.exec(action);
     if (badge && (this.stage !== 'player' || badge === this.profile.badge)) return;
     const job = new AbortController();
     this.active = job;
@@ -57,6 +59,12 @@ export class Accounts {
     try {
       if (!badge) await this.send('account', { stage: 'loading' });
       if (this.active !== job) return;
+      if (visitor) {
+        const [, nickname, page, sourceEdition, sourcePeriod] = visitor;
+        const params = new URLSearchParams({ view: 'player', nickname, page });
+        const data = await call('rankings?' + params);
+        return await display('publicProfile', '', { publicProfile: { ...data, sourceEdition, sourcePeriod } });
+      }
       if (rankings || edition) {
         const { tables } = await call('rankings');
         if (!tables?.length) throw 503;
@@ -65,10 +73,10 @@ export class Accounts {
         const index = edition ? tables.findIndex(t => t.table === edition[1]) : Number(rankings![1]) % tables.length;
         if (index < 0) throw 503;
         const { table, title } = tables[index];
-        const period = rankings?.[2] ?? 'all';
+        const period = edition?.[2] ?? rankings?.[2] ?? 'all';
         const board = await call('rankings?table=' + encodeURIComponent(table) + '&period=' + period);
         return await display('rankings', '', { rankings: {
-          ...board, latest: board.latest ?? '', title, index, count: tables.length, localId: local.get(table) ?? '',
+          ...board, latest: board.latest ?? '', edition: table, title, index, count: tables.length, localId: local.get(table) ?? '',
         } });
       }
       if (competition) {
@@ -109,6 +117,9 @@ export class Accounts {
       await display(this.profile.nickname ? 'player' : 'nickname');
     } catch (status) {
       if (status === 401) await display('email', 'Session expired. Sign in again.');
+      else if (visitor) await display('publicProfile', 'Player profile unavailable.', {
+        publicProfile: { sourceEdition: visitor[3], sourcePeriod: visitor[4] },
+      });
       else if (rankings || edition || competition) await display('player', 'Rankings unavailable. Try again later.');
       else if (status === 429) await display(this.stage, 'Please wait a minute and try again.');
       else if (badge) await display('player', 'Could not save badge. Try again.');

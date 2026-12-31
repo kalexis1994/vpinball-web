@@ -197,12 +197,11 @@ impl Page {
         );
     }
     pub(super) fn header_in(&mut self, b: Rect) {
+        self.header_with_back(b, "Back to the menu");
+    }
+    pub(super) fn header_with_back(&mut self, b: Rect, label: &str) {
         self.header_bar(b, 12.);
-        self.arrow(
-            "back",
-            "Back to the menu",
-            Rect::new(b.origin.x, 16., 44., 42.),
-        );
+        self.arrow("back", label, Rect::new(b.origin.x, 16., 44., 42.));
     }
     fn header_bar(&mut self, b: Rect, right_inset: f32) {
         let size = self.frame.size;

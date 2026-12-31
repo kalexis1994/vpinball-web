@@ -5,6 +5,7 @@ use serde::Deserialize;
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub(super) struct Rankings {
+    edition: String,
     title: String,
     index: usize,
     count: usize,
@@ -110,33 +111,49 @@ pub(super) fn draw(page: &mut Page, board: &Rankings) {
             .label("No verified scores yet", empty, 16., MUTED);
         page.node("", "No verified scores yet", "text", empty);
     }
-    let stride = if board.personal.is_some() {
-        0.047
+    let area = if board.personal.is_some() { 0.47 } else { 0.55 };
+    let columns = if height < 410. && col.size.x >= 500. && board.rows.len() > 5 {
+        2
     } else {
-        0.055
+        1
     };
-    let row_height = stride - 0.004;
+    let rows = board.rows.len().clamp(1, 10).div_ceil(columns);
+    let stride = (area / rows as f32).min(0.11);
+    let row_height = stride - 0.005;
+    let width = if columns == 2 { 0.493 } else { 1. };
     for (i, entry) in board.rows.iter().take(10).enumerate() {
-        let y = 0.196 + i as f32 * stride;
-        let bounds = slot(0., y, 1., row_height);
-        widgets::plate(
-            &mut page.frame,
-            bounds,
-            4.,
-            if entry.mine == 1 { KEY } else { PANEL },
+        let x = (i / rows) as f32 * 0.507;
+        let y = 0.196 + (i % rows) as f32 * stride;
+        let bounds = slot(x, y, width, row_height);
+        let id = format!(
+            "account:public:{}:0:{}:{period}",
+            entry.nickname, board.edition
         );
-        let size = (height * 0.036).clamp(8., 16.);
+        page.setting_row(&id, bounds, false);
+        let size = (bounds.size.y * 0.63).clamp(8., 16.);
         let score = points(entry.score);
         let name = format!("#{}   {}", entry.place, entry.nickname);
         page.frame.line(
             &name,
-            slot(0.025, y, 0.55, row_height),
+            slot(x + 0.03 * width, y, 0.52 * width, row_height),
             size,
             if entry.mine == 1 { ICE } else { PAPER },
         );
-        page.frame
-            .label(&score, slot(0.59, y, 0.4, row_height), size, SUN);
-        page.node("", &format!("{name}   {score}"), "text", bounds);
+        let score_bounds = slot(x + 0.56 * width, y, 0.36 * width, row_height);
+        let font = size.min(score_bounds.size.x / crate::GlyphAtlas::width_in_em(&score));
+        page.frame.label(&score, score_bounds, font, SUN);
+        page.frame.icon(
+            Icon::Next,
+            slot(x + 0.96 * width, y + row_height * 0.5, 0., 0.).origin,
+            size,
+            ICE,
+        );
+        page.node(
+            &id,
+            &format!("{name}   {score}   Public profile"),
+            "button",
+            bounds,
+        );
     }
     if let Some(personal) = &board.personal {
         let bounds = slot(0., 0.669, 1., 0.078);

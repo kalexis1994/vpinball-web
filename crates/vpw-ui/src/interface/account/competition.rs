@@ -4,6 +4,8 @@ use crate::{GlyphAtlas, Icon, Rect, theme::*, widgets};
 use serde::Deserialize;
 
 mod progression;
+mod public_profile;
+pub(super) use public_profile::PublicProfile;
 
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -54,6 +56,13 @@ impl Table {
 struct Layout(Rect);
 
 impl Layout {
+    fn new(page: &Page) -> Self {
+        let col = page.column_with_limit(620.);
+        let height = (page.frame.size.y - 94.).clamp(190., 548.);
+        let top = 84. + ((page.frame.size.y - 84. - height) * 0.5).max(0.);
+        Self(Rect::new(col.origin.x, top, col.size.x, height))
+    }
+
     fn slot(self, x: f32, y: f32, w: f32, h: f32) -> Rect {
         let Rect { origin, size } = self.0;
         Rect::new(
@@ -76,10 +85,8 @@ fn caption(page: &mut Page, text: &str, rect: Rect, ink: Ink, size: f32) {
 }
 
 pub(super) fn draw(page: &mut Page, data: &Competition, nickname: &str) {
-    let col = page.column_with_limit(620.);
-    let height = (page.frame.size.y - 94.).clamp(190., 548.);
-    let top = 84. + ((page.frame.size.y - 84. - height) * 0.5).max(0.);
-    let layout = Layout(Rect::new(col.origin.x, top, col.size.x, height));
+    let layout = Layout::new(page);
+    let height = layout.0.size.y;
     let heading = layout.slot(0., 0., 1., 0.08);
     let title = data
         .table
@@ -163,26 +170,38 @@ fn footer(page: &mut Page, layout: Layout, data: &Competition) {
     } else {
         page.button("account:open", "Profile", slot(0., 0.3), false);
     }
-    if data.pages <= 1 {
-        return;
-    }
     let action = |i| match &data.table {
         Some(table) => table.history(data.list_page, &data.mode, i),
         None => format!("account:competition:{i}"),
     };
-    if data.page > 0 {
+    pager(page, layout, data.page, data.pages, detail, action);
+}
+
+fn pager(
+    page: &mut Page,
+    layout: Layout,
+    current: usize,
+    pages: usize,
+    detail: bool,
+    action: impl Fn(usize) -> String,
+) {
+    if pages <= 1 {
+        return;
+    }
+    let slot = |x, w| layout.slot(x, 0.88, w, 0.11);
+    if current > 0 {
         page.button(
-            &action(data.page - 1),
+            &action(current - 1),
             if detail { "Newer" } else { "Prev" },
             slot(0.32, 0.23),
             false,
         );
     }
-    let counter = format!("{} / {}", data.page + 1, data.pages);
+    let counter = format!("{} / {}", current + 1, pages);
     caption(page, &counter, slot(0.56, 0.20), PAPER, 13.);
-    if data.page + 1 < data.pages {
+    if current + 1 < pages {
         page.button(
-            &action(data.page + 1),
+            &action(current + 1),
             if detail { "Older" } else { "Next" },
             slot(0.77, 0.23),
             false,

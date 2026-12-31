@@ -46,6 +46,38 @@ export async function leaderboard(db: D1Database, user: string, table: string, r
 type PrivateBest = { identity: string; title: string; best: number };
 type CompetitiveBest = { edition: string; score: number | null; place: number | null; pending: number };
 
+// Both private summaries and public profiles count distinct rivals, including
+// tied players above the target, even when the target is outside the top ten.
+const worldPlace = `1 + (
+  SELECT count(DISTINCT user_id) FROM ranked_game
+  WHERE table_key = p.table_key AND rules = ? AND ${eligible} AND score > p.score
+)`;
+
+export async function publicProfile(db: D1Database, nickname: string, rules: string,
+  tables: { table: string; title: string }[], page: number) {
+  const pageSize = 4;
+  // Look up only players with a public result. Never query private games or
+  // return account identifiers, even when a nickname has no current results.
+  const query = db.prepare(`WITH personal AS (
+      SELECT nickname, table_key, max(score) AS score
+      FROM player_profile JOIN ranked_game USING (user_id)
+      WHERE nickname = ? COLLATE NOCASE AND rules = ? AND ${eligible}
+      GROUP BY table_key, nickname
+    )
+    SELECT p.nickname, p.table_key AS edition, p.score, ${worldPlace} AS place
+    FROM personal p`).bind(nickname, rules, rules);
+  const { results } = await query.all<{ nickname: string; edition: string; score: number; place: number }>();
+  const titles = new Map(tables.map(item => [item.table, item.title]));
+  const records = results.filter(row => titles.has(row.edition))
+    .map(({ edition, place, score }) => ({ edition, title: titles.get(edition)!, place, score }))
+    .sort((a, b) => a.place - b.place || a.title.localeCompare(b.title) || a.edition.localeCompare(b.edition));
+  if (page * pageSize >= records.length) return null;
+  return {
+    nickname: results[0].nickname, total: records.length, page, pages: Math.ceil(records.length / pageSize),
+    records: records.slice(page * pageSize, (page + 1) * pageSize),
+  };
+}
+
 export async function playerStandings(db: D1Database, user: string, rules: string, editions: string[],
   filter?: { identity: string; edition?: string }) {
   // SQLite takes the title from a row containing the single max() aggregate.
@@ -59,10 +91,8 @@ export async function playerStandings(db: D1Database, user: string, rules: strin
         ${filter ? 'AND table_key = ?' : ''} GROUP BY table_key
     )
     SELECT p.table_key AS edition, p.score, p.pending,
-      CASE WHEN p.score IS NOT NULL THEN 1 + (
-        SELECT count(DISTINCT user_id) FROM ranked_game
-        WHERE table_key = p.table_key AND rules = ? AND ${eligible} AND score > p.score
-      ) END AS place FROM personal p`).bind(user, rules, ...(filter ? [filter.edition ?? ''] : []), rules);
+      CASE WHEN p.score IS NOT NULL THEN ${worldPlace} END AS place FROM personal p`)
+    .bind(user, rules, ...(filter ? [filter.edition ?? ''] : []), rules);
   const [records, scores] = await db.batch([history, competitive]);
   const active = new Set(editions);
   return {

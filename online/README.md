@@ -87,6 +87,20 @@ Change compares each score with the preceding game in that series, including
 across pages. Gold bars mark new records. Bar lengths use the series best
 across all pages. Only the signed-in player can view their progression.
 
+### Public player profiles
+
+Select a nickname on any table leaderboard to open that player's public
+profile. This also works on your own row to preview what others can see.
+Profiles are available to signed-in players only. They show the nickname,
+verified best and all-time world place for each ranked edition in the active
+catalog under the current rules. Private games, scores awaiting review,
+account details and score history stay private.
+
+Records are ordered by world place, then title and edition. Select a record
+to open that table's all-time ranking. The back arrow and **Rankings** button
+return to the original table and period. A player without eligible records
+has no public profile.
+
 ### Gallery and world standings
 
 When signed in, select the score strip on a supported table card to open its

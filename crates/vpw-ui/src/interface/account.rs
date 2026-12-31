@@ -19,6 +19,8 @@ pub(super) struct Account {
     statistics: statistics::Statistics,
     rankings: rankings::Rankings,
     competition: competition::Competition,
+    #[serde(rename = "publicProfile")]
+    public_profile: competition::PublicProfile,
     pub input: String,
     pub error: String,
 }
@@ -35,11 +37,22 @@ enum Stage {
     Statistics,
     Rankings,
     Competition,
+    PublicProfile,
     Unavailable,
 }
 
+impl Account {
+    pub(super) fn return_board(&self) -> Option<String> {
+        matches!(self.stage, Stage::PublicProfile).then(|| self.public_profile.return_board())
+    }
+}
+
 pub(super) fn draw(page: &mut Page, account: &Account) {
-    page.header();
+    if matches!(account.stage, Stage::PublicProfile) {
+        page.header_with_back(page.column(), "Back to rankings");
+    } else {
+        page.header();
+    }
     page.start_body();
     let column = page.column_with_limit(480.);
     let limit = if matches!(account.stage, Stage::Player) {
@@ -85,6 +98,7 @@ pub(super) fn draw(page: &mut Page, account: &Account) {
         Stage::Competition => {
             return competition::draw(page, &account.competition, &account.nickname);
         }
+        Stage::PublicProfile => return account.public_profile.draw(page, &account.error),
         Stage::Unavailable => (
             "Server unavailable",
             "You can still play offline",

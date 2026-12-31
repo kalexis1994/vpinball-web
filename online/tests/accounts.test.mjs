@@ -8,7 +8,16 @@ const origin = 'http://127.0.0.1:8091';
 const send = 'auth/email-otp/send-verification-otp';
 const verify = 'auth/sign-in/email-otp';
 
-function request(path, data, cookie = '', from = origin) {
+// The full ROM and profile suite can exceed the local Worker's 90 requests
+// per minute. Pace the client before sending, preserving every status assertion.
+const sentAt = [];
+async function request(path, data, cookie = '', from = origin) {
+  while (sentAt.length >= 85) {
+    const remaining = sentAt[0] + 61_000 - Date.now();
+    if (remaining > 0) await delay(remaining);
+    else sentAt.shift();
+  }
+  sentAt.push(Date.now());
   const port = process.env.VPW_WORKER_PORT === '8788' ? 8788 : 8787;
   return fetch('http://127.0.0.1:' + port + '/api/' + path, {
     method: data ? 'POST' : 'GET',
@@ -36,6 +45,7 @@ async function issueCode(email) {
 
 test('no public auth passthrough, cross-site writes or anonymous profile claims', async () => {
   assert.equal((await request('rankings')).status, 401);
+  assert.equal((await request('rankings?view=player&nickname=ArcadeAce')).status, 401);
   assert.equal((await request('rankings', { action: 'start' })).status, 401);
   assert.equal((await request('rankings', { action: 'submit' }, '', 'https://other.example')).status, 403);
   assert.equal((await request('player')).status, 401);
@@ -199,6 +209,13 @@ test('private game history deduplicates submissions and ranks only completed sco
   assert.equal(records.records, 2);
   assert.deepEqual(records.rows.map(row => row.score), [game.score, 55]);
   const profile = '?view=competition';
+  const visitor = 'rankings?view=player&nickname=';
+  for (const query of ['', 'ab', 'unknown%20name', 'ArcadeAce&page=-1', 'ArcadeAce&page=0.5']) {
+    assert.equal((await request(visitor + query, undefined, cookie)).status, 400);
+  }
+  const missing = await request(visitor + randomUUID().slice(0, 8), undefined, cookie);
+  assert.equal(missing.status, 404);
+  assert.match(missing.headers.get('cache-control'), /private, no-store/);
   assert.equal((await request(games + profile)).status, 401);
   assert.equal((await read(profile)).total, 2);
   const progress = await read(profile + '&identity=' + game.table);

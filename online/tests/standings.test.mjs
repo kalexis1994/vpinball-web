@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { cardStandings, leaderboard, periodStart } from '../src/standings.ts';
+import { cardStandings, leaderboard, periodStart, publicProfile } from '../src/standings.ts';
 import { competition } from '../src/competition.ts';
 import { createHash } from 'node:crypto';
 
@@ -34,6 +34,50 @@ function fixture(t) {
     cards: user => cardStandings(adapter, user, 'current', ['one', 'two']),
   };
 }
+
+test('public profiles reveal only verified all-time records from the current catalog', async t => {
+  const { play, adapter, db } = fixture(t);
+  const tables = ['one', 'two', 'three'].map(table => ({ table, title: 'Table ' + table }));
+  const visit = nickname => publicProfile(adapter, nickname, 'current', tables, 0);
+  play('Owner', 500);
+  play('Owner', 750);
+  play('Owner', 10000, { reason: 'review' });
+  play('Owner', 9999, { rules: 'old' });
+  play('Owner', 9000, { edition: 'absent' });
+  play('Owner', 8500, { edition: 'three', reason: 'review' });
+  play('Owner', null, { edition: 'three', status: 'verifying' });
+  play('Owner', 1500, { edition: 'two', reason: 'review', released: 1 });
+  play('Rival', 750);
+  play('Leader', 810);
+  play('Leader', 800);
+  play('Held', 5000, { reason: 'review' });
+  play('Inactive', 1000, { edition: 'absent' });
+  db.exec("UPDATE player_profile SET nickname = 'ArcadeAce' WHERE user_id = 'Owner'");
+  db.exec("INSERT INTO player_game VALUES ('Owner','game','private','Hidden',123,'finished',99000,456)");
+  assert.deepEqual(await visit('arcadeace'), {
+    nickname: 'ArcadeAce', total: 2, page: 0, pages: 1,
+    records: [
+      { edition: 'two', title: 'Table two', place: 1, score: 1500 },
+      { edition: 'one', title: 'Table one', place: 2, score: 750 },
+    ],
+  });
+  for (const name of ['Unknown', 'Held', 'Inactive', 'Owner']) assert.equal(await visit(name), null);
+});
+
+test('public records include world places beyond the top ten and paginate duplicate titles consistently', async t => {
+  const { play, adapter, board } = fixture(t);
+  const tables = ['one', 'two', 'three', 'four', 'five', 'six'].map(table => ({ table, title: 'Same title' }));
+  const visit = page => publicProfile(adapter, 'Player', 'current', tables, page);
+  for (const item of tables) play('Player', 300, { edition: item.table });
+  for (let i = 0; i < 13; i++) play('Ace' + i, 500);
+  assert.equal((await board('Player')).personal.place, 14);
+  const first = await visit(0);
+  assert.equal(first.pages, 2);
+  assert.equal(first.total, 6);
+  assert.deepEqual(first.records.map(r => r.edition), ['five', 'four', 'six', 'three']);
+  assert.deepEqual((await visit(1)).records.map(r => [r.edition, r.place]), [['two', 1], ['one', 14]]);
+  assert.equal(await visit(2), null);
+});
 
 test('competition combines editions by identity, isolates accounts and separates held and private scores', async t => {
   const { play, db, adapter } = fixture(t);
