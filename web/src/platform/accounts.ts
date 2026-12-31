@@ -1,6 +1,6 @@
 import type { Dispatch } from './surface';
 
-type Stage = 'email' | 'code' | 'nickname' | 'player' | 'unavailable';
+type Stage = 'email' | 'code' | 'nickname' | 'player' | 'statistics' | 'unavailable';
 type ResponseData = {
   signedIn?: boolean; nickname?: string; badge?: string; joined?: string; google?: boolean; url?: string;
 };
@@ -25,14 +25,15 @@ export class Accounts {
   async execute(action: string, input: string, redirectedError = false) {
     if (this.active) return;
     const badge = action.startsWith('badge:') ? action.slice(6) : '';
+    const stats = /^games:(history|records):(\d+)$/.exec(action);
     if (badge && (this.stage !== 'player' || badge === this.profile.badge)) return;
     const job = new AbortController();
     this.active = job;
     const timeout = window.setTimeout(() => job.abort(), 15000);
-    const display = async (stage: Stage, error = '') => {
+    const display = async (stage: Stage, error = '', statistics?: ResponseData) => {
       if (this.active !== job) return;
       this.stage = stage;
-      await this.send('account', { stage, error, google: this.google, ...this.profile });
+      await this.send('account', { stage, error, google: this.google, ...this.profile, statistics });
     };
     const call = async (path: string, body?: object) => {
       const response = await fetch('/api/' + path, {
@@ -49,6 +50,10 @@ export class Accounts {
     try {
       if (!badge) await this.send('account', { stage: 'loading' });
       if (this.active !== job) return;
+      if (stats) {
+        const data = await call(`player/games?view=${stats[1]}&page=${stats[2]}`);
+        return await display('statistics', '', data);
+      }
       if (action === 'email') return await display('email');
       if (action === 'send') {
         this.email = input.trim();

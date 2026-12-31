@@ -114,3 +114,40 @@ test('Google redirects are fixed by the server and protected by PKCE', async t =
   const cancel = await request('auth/callback/google?error=access_denied');
   assert.equal(cancel.headers.get('location'), origin + '/?online=error');
 });
+
+test('private game history deduplicates submissions and ranks only completed scores by table', async () => {
+  const games = 'player/games';
+  assert.equal((await request(games)).status, 401);
+  const email = randomUUID() + '@example.com';
+  const login = await request(verify, { email, otp: await issueCode(email) });
+  const cookie = login.headers.getSetCookie().find(value => value.includes('session_token=')).split(';')[0];
+  const { owner } = await (await request(games + '?view=owner', undefined, cookie)).json();
+  const game = {
+    id: randomUUID(), owner, table: 'a'.repeat(64), title: 'Test table',
+    outcome: 'finished', durationMs: 12345, score: 9876543210,
+  };
+  const save = async values => (await request(games, { ...game, ...values }, cookie)).status;
+  assert.equal(await save({ owner: 'another account' }), 403);
+  assert.equal(await save({ score: -1 }), 400);
+  assert.equal(await save({ outcome: 'quit' }), 400);
+  assert.equal(await save({}), 200);
+  assert.equal(await save({}), 200);
+  assert.equal(await save({ id: randomUUID(), score: 4 }), 200);
+  assert.equal(await save({ id: randomUUID(), table: 'b'.repeat(64), score: 55 }), 200);
+  for (const outcome of ['session', 'finished', 'quit']) {
+    assert.equal(await save({ id: randomUUID(), outcome, score: null }), 200);
+  }
+  const read = async query => (await request(games + query, undefined, cookie)).json();
+  const history = await read('');
+  assert.equal(history.durationMs, 6 * game.durationMs);
+  assert.equal(history.entries, 6);
+  assert.equal(history.rows[0].outcome, 'quit');
+  assert.equal(history.rows.length, 5);
+  assert.equal((await read('?page=1')).rows.length, 1);
+  const records = await read('?view=records');
+  assert.equal(records.records, 2);
+  assert.deepEqual(records.rows.map(row => row.score), [game.score, 55]);
+  assert.equal((await request(games + '?page=-1', undefined, cookie)).status, 400);
+  await request('auth/sign-out', {}, cookie);
+  assert.equal(await save({}), 401);
+});

@@ -9,8 +9,10 @@ import type { Dispatch } from './surface';
 import { PinUpDecoder } from './pinUpDecoder';
 import { FlexVideoDecoder } from './flexVideoDecoder';
 import { TableMusic } from './tableMusic';
+import { GameHistory } from './gameHistory';
 
 export class Session {
+  private history?: GameHistory;
   private music?: TableMusic;
   private pinUp?: PinUpDecoder;
   private flexVideo?: FlexVideoDecoder;
@@ -46,6 +48,7 @@ export class Session {
       return new Uint8Array(await response.arrayBuffer());
     };
     try {
+      const history = table && import.meta.env.VITE_ONLINE === 'true' ? GameHistory.open(table) : undefined;
       const media = table ? await tableMedia(table) : {};
       await player.loadTable(table ? 'db:' + table.id : 'url:' + url, bytes, firmware,
         table ? () => readBackglass(table.id) : undefined,
@@ -54,6 +57,8 @@ export class Session {
           ? await readBundleRom(table.id, table.rom.name) : undefined,
         await scriptLibraries(media.originals));
       await player.setTelemetry(true);
+      this.history = await history;
+      await this.history?.start();
       const s = settings();
       void player.setEnvironment(s.environment);
       void player.setFlat(s.flat || this.query.get('flat') === '1');
@@ -89,7 +94,7 @@ export class Session {
     this.polling = true;
     try {
       const [loop, backbox, playfield] = await Promise.all([
-        player.loopStats(), player.backboxRect(), player.playfieldRect(), this.music?.poll(),
+        player.loopStats(), player.backboxRect(), player.playfieldRect(), this.music?.poll(), this.history?.collect(),
       ]);
       if (loop && this.visible) await this.dispatch('stats', {
         ...loop, backbox: !!backbox, backboxRect: backbox, playfield, needsRom: this.needsRom,
@@ -129,6 +134,8 @@ export class Session {
     this.disconnect?.();
     this.disconnect = undefined;
     window.clearInterval(this.timer);
+    await this.history?.collect(true);
+    this.history = undefined;
     await player.stopTable();
     await stopAudio();
     if (import.meta.env.DEV && location.pathname.startsWith('/debug')) history.pushState(null, '', '/');

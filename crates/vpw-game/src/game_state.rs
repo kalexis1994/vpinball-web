@@ -1,11 +1,13 @@
 //! Verify a single-player session from firmware state and live ball motion.
 mod fields;
+mod history;
+pub use history::{GameRecord, PlayHistory};
 #[cfg(test)]
 mod tests;
 
+use crate::controller::Machine;
 use fields::{GameMap, Sample};
 use serde_json::{Value, json};
-use vpw_game::controller::Machine;
 
 #[derive(Default)]
 struct Session {
@@ -99,7 +101,16 @@ impl Session {
     }
 }
 
-pub(super) struct Monitor {
+// Terminator 2 exposes its final result on the exact Game Over tick.
+fn is_t2(set: Option<&str>) -> bool {
+    set.is_some_and(|name| name.eq_ignore_ascii_case("t2_l8"))
+}
+
+fn confirmation_delay_ms(is_t2: bool) -> u32 {
+    if is_t2 { 0 } else { 200 }
+}
+
+pub struct Monitor {
     map: Option<GameMap>,
     session: Session,
     pub is_t2: bool,
@@ -111,7 +122,7 @@ impl Monitor {
         Self {
             map: set.and_then(GameMap::for_set),
             session: Session::default(),
-            is_t2: set.is_some_and(|s| s.eq_ignore_ascii_case("t2_l8")),
+            is_t2: is_t2(set),
             credit: false,
         }
     }
@@ -132,7 +143,7 @@ impl Monitor {
             }
         }
         self.session
-            .observe(sample, ms, moving, if self.is_t2 { 0 } else { 200 });
+            .observe(sample, ms, moving, confirmation_delay_ms(self.is_t2));
     }
 
     pub fn started(&self) -> bool {

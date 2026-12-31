@@ -60,6 +60,59 @@ fn player_badges_are_selectable_and_profile_data_is_cleared_on_exit() {
 }
 
 #[test]
+fn history_pages_fit_small_screens_and_keep_scores_above_u32() {
+    for (width, height) in [(320, 640), (740, 320), (1920, 1080)] {
+        let mut ui = Runtime::default();
+        dispatch(
+            &mut ui,
+            "init",
+            json!({"online":true, "width":width, "height":height}),
+        );
+        dispatch(&mut ui, "activate", json!(["online"]));
+        let row = json!({
+            "title":"Example table", "score": 9_876_543_210_u64,
+            "durationMs":12345, "day":"2026-12-31", "outcome":"finished"
+        });
+        dispatch(
+            &mut ui,
+            "account",
+            json!({
+                "stage":"statistics",
+                "statistics":{"view":"history", "page":1, "pageSize":5, "entries":11,
+                    "durationMs":90_061_000, "rows":vec![row; 5]}
+            }),
+        );
+        let page = ui.page.as_ref().unwrap();
+        assert!(
+            page.nodes
+                .iter()
+                .any(|node| node.label.contains("25:01:01"))
+        );
+        assert_eq!(
+            page.nodes
+                .iter()
+                .filter(|node| node.label.contains("9,876,543,210"))
+                .count(),
+            5
+        );
+        for node in page
+            .nodes
+            .iter()
+            .filter(|node| node.id.starts_with("account:"))
+        {
+            let bounds = node.bounds();
+            assert!(bounds.origin.y + bounds.size.y <= page.frame.size.y);
+            assert_eq!(
+                page.hit(bounds.origin + bounds.size * 0.5).unwrap().id,
+                node.id
+            );
+        }
+        let next = dispatch(&mut ui, "activate", json!(["account:games:history:2"]));
+        assert_eq!(next["effect"], json!(["account", "games:history:2"]));
+    }
+}
+
+#[test]
 fn authentication_events_do_not_change_the_library_after_leaving() {
     let mut ui = Runtime::default();
     dispatch(

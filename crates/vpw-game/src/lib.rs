@@ -36,6 +36,7 @@ mod backglass_server;
 mod collection_events;
 pub mod controller;
 pub mod flex_dmd;
+pub mod game_state;
 pub mod grouping;
 pub mod items;
 mod light_sequence;
@@ -301,6 +302,8 @@ pub struct Game {
     /// Table time since the table was loaded, in milliseconds.
     clock_ms: f64,
     last_frame_ms: f64,
+    history: Option<Box<game_state::PlayHistory>>,
+    playfield_mid_y: f32,
     /// Snapshot the due items before running handlers that may change timers.
     /// Clock and frame callbacks run in sequence and can share the allocation.
     due_timers: Vec<Rc<Item>>,
@@ -567,6 +570,8 @@ impl Game {
 
             ball_radius: DEFAULT_BALL_SIZE,
             clock_ms: 0.0,
+            history: None,
+            playfield_mid_y: (vpx.gamedata.top + vpx.gamedata.bottom) * 0.5,
             last_frame_ms: 0.0,
             due_timers: Vec::new(),
             fired: Cell::new(0),
@@ -892,6 +897,18 @@ impl Game {
         &self.state.machine
     }
 
+    /// Enable only for an opted-in host, after the table has selected its firmware.
+    pub fn track_games(&mut self) {
+        let set = self.machine().game_name();
+        self.history = Some(Box::new(game_state::PlayHistory::new(set.as_deref())));
+    }
+
+    pub fn take_games(&mut self, exiting: bool) -> Vec<game_state::GameRecord> {
+        self.history
+            .as_mut()
+            .map_or_else(Vec::new, |history| history.take(exiting))
+    }
+
     /// Tells the script the table is starting. Runs the table's own `_Init`.
     pub fn start(&mut self) -> Result<(), VbError> {
         if self.started {
@@ -1019,6 +1036,9 @@ impl Game {
             self.profile.ticks += 1;
         }
         self.record();
+        if let Some(history) = &mut self.history {
+            history.tick(&self.state.machine, &self.engine, self.playfield_mid_y);
+        }
         board_ms
     }
 
@@ -1684,6 +1704,11 @@ impl Game {
     /// A key went down or came up. Also hands it to the script, which is what
     /// gives a table its own key bindings.
     pub fn key(&mut self, code: &str, pressed: bool) -> bool {
+        if pressed && code == "Digit1"
+            && let Some(history) = &mut self.history
+        {
+            history.press_start();
+        }
         // InputManager.cpp: legacy KeyDown handlers can supply the direction
         // and strength themselves. Use the cabinet default only on a fresh press.
         if let Some(action) = Action::from_key_code(code).filter(|a| a.is_nudge()) {

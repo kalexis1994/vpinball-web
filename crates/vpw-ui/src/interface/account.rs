@@ -3,6 +3,7 @@ use super::Page;
 use crate::{Rect, theme::*, widgets};
 use serde::Deserialize;
 mod profile;
+mod statistics;
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -12,6 +13,7 @@ pub(super) struct Account {
     nickname: String,
     badge: String,
     joined: String,
+    statistics: statistics::Statistics,
     pub input: String,
     pub error: String,
 }
@@ -25,6 +27,7 @@ enum Stage {
     Code,
     Nickname,
     Player,
+    Statistics,
     Unavailable,
 }
 
@@ -35,7 +38,6 @@ pub(super) fn draw(page: &mut Page, account: &Account) {
     let height = (page.frame.size.y - 94.).clamp(176., 330.);
     let top = 84. + ((page.frame.size.y - 84. - height) * 0.5).max(0.);
     let panel = Rect::new(column.origin.x, top, column.size.x, height);
-    widgets::outlined_plate(&mut page.frame, panel, 12., PANEL, LINE, 1.5);
     let left = panel.origin.x + 16.;
     let width = panel.size.x - 32.;
     let row = |pos: f32, size: f32| Rect::new(left, top + height * pos, width, height * size);
@@ -62,7 +64,11 @@ pub(super) fn draw(page: &mut Page, account: &Account) {
             Some(("claim", "Save public nickname")),
             Some(("logout", "Sign out")),
         ),
-        Stage::Player => return profile::draw(page, panel, account),
+        Stage::Player => {
+            widgets::outlined_plate(&mut page.frame, panel, 12., PANEL, LINE, 1.5);
+            return profile::draw(page, panel, account);
+        }
+        Stage::Statistics => return statistics::draw(page, &account.statistics),
         Stage::Unavailable => (
             "Server unavailable",
             "You can still play offline",
@@ -71,6 +77,7 @@ pub(super) fn draw(page: &mut Page, account: &Account) {
             None,
         ),
     };
+    widgets::outlined_plate(&mut page.frame, panel, 12., PANEL, LINE, 1.5);
     page.frame.label(title, row(0.03, 0.13), 20., PAPER);
     page.node("", title, "heading", row(0.03, 0.13));
     page.frame.label(hint, row(0.16, 0.10), 13., MUTED);

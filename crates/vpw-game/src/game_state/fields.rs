@@ -1,9 +1,9 @@
 //! Pinball Memory Maps uses CPU addresses. The extracted fields in
 //! tools/game_state_maps.json list bytes in most significant first order.
+use crate::controller::Machine;
 use serde_json::Value;
-use vpw_game::controller::Machine;
 
-const MAPS: &str = include_str!("../../../../../tools/game_state_maps.json");
+const MAPS: &str = include_str!("../../../../tools/game_state_maps.json");
 
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub(super) struct Sample {

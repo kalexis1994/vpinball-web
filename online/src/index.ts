@@ -1,5 +1,6 @@
 import { accounts, digest, googleEnabled, type Bindings } from './auth';
 import { player } from './player';
+import { statistics } from './statistics';
 
 function json(data: object, status = 200) {
   return Response.json(data, { status });
@@ -12,6 +13,7 @@ async function handle(request: Request, env: Bindings) {
   const source = request.headers.get('cf-connecting-ip') ?? 'local';
   if (!(await env.REQUESTS.limit({ key: source })).success) return json({}, 429);
   if (request.method === 'GET' && path === '/api/player') return player(request, env);
+  if (request.method === 'GET' && path === '/api/player/games') return statistics(request, env);
   if (request.method === 'GET' && path === '/api/auth/callback/google' && googleEnabled(env)) {
     const result = await accounts(env).handler(request);
     if (result.headers.get('location')?.startsWith(env.PLAYER_ORIGIN + '/?online=')) return result;
@@ -25,6 +27,7 @@ async function handle(request: Request, env: Bindings) {
   if (!body || typeof body !== 'object') return json({}, 400);
   if (path === '/api/player') return player(request, env, { claim: body.nickname });
   if (path === '/api/player/badge') return player(request, env, { badge: body.badge });
+  if (path === '/api/player/games') return statistics(request, env, body);
 
   // Never proxy arbitrary provider parameters, redirects or additional auth endpoints.
   let payload: object;

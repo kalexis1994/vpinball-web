@@ -792,6 +792,29 @@ pub fn press_key(code: &str, pressed: bool) {
     });
 }
 
+#[wasm_bindgen(js_name = trackGames)]
+pub fn track_games() {
+    with_player(|player| {
+        if let Some(table) = player.table.as_mut() {
+            table.track_games();
+        }
+    });
+}
+
+/// Drain game boundaries separately from the optional telemetry HUD.
+#[wasm_bindgen(js_name = takeGames)]
+pub fn take_games(exiting: bool) -> Option<String> {
+    with_player(|player| {
+        let games = player.table.as_mut()?.take_games(exiting);
+        if games.is_empty() {
+            return None;
+        }
+        let rows = games.iter().map(|game| game.report()).collect();
+        Some(serde_json::Value::Array(rows).to_string())
+    })
+    .flatten()
+}
+
 /// The machine's score display, drawn at the size the caller asks for.
 ///
 /// The **same drawing** that goes onto the head in the scene — one module knows

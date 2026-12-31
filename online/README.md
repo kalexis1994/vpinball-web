@@ -33,15 +33,35 @@ With only the local Worker running, use `npm run check` and `npm test` from this
 npx wrangler dev --config wrangler.jsonc --local --port 8788 --var GOOGLE_CLIENT_ID:local-test.apps.googleusercontent.com --var GOOGLE_CLIENT_SECRET:local-test-only
 ```
 
-From the web folder, with port 8091 free and the local Worker on 8787, run
+From the web folder, with port 8091 free or running the local online build, and the local Worker on 8787, run
 
 ```powershell
 $env:VITE_ONLINE='true'
 $env:VPW_TEST_PORT='8091'
-npx playwright test online.spec.ts
+npx playwright test online.spec.ts --workers=1
 ```
 
 Run the two suites sequentially. They share the simulated inbox and database. Repeating both within one minute can correctly trigger throttling. The default web build omits the Online entry.
+
+## Personal statistics
+
+Sign in before opening a library table. **Online → Statistics** shows private history and personal
+bests. The clock counts simulated milliseconds during play. No score is inferred from the display,
+the previous game or the machine's high score. The game uses the same [firmware maps and attribution](../tools/autoplay.md)
+as the simulator, including data adapted from [Pinball Memory Maps](https://github.com/tomlogic/pinball-memory-maps)
+under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+
+- A mapped single-player game needs motion on each numbered ball and a valid final score to earn a best.
+  Finished games and early exits with no reliable score still contribute time.
+- For unmapped firmware and script-only tables, Start followed by upper-playfield motion enables a
+  timed session until Quit. Multiple games and idle time within that session cannot be separated.
+- Each bundle digest has its own records. Loose files use the reviewed edition when available and
+  otherwise the local library entry. The history shows the title saved at play time. Dates are UTC.
+- Finish or use Quit to save. A closed tab, expired login or prolonged outage can lose unsaved results.
+  There is no offline upload queue. The default offline build sends no history.
+
+Set `VPW_HISTORY_F14` to an F-14 bundle with embedded firmware to exercise the live browser path.
+For accelerated runs compare `personal_games` against `game_state` in the autoplay report.
 
 ## Cloudflare preflight
 

@@ -3,10 +3,10 @@ use super::{
     Game, LibraryDir, Path, PathBuf, PhysicsProfile, Rc, Recorder, Resources, RomDirs, Value, json,
 };
 use std::time::Instant;
+use vpw_game::game_state;
 
 mod audio_activity;
 mod dcs;
-mod game_state;
 mod mix_balance;
 mod serve;
 use serve::Serve;
@@ -80,6 +80,7 @@ pub(super) fn play(
         }));
     }
     let mut progress = game_state::Monitor::new(set.as_deref());
+    game.track_games();
     let is_t2 = progress.is_t2;
     let mut rng = Inputs(seed);
     let mut buttons = [
@@ -447,6 +448,7 @@ pub(super) fn play(
         "gameplay_mix":balance.report(game.audio().table_volume),
         "flipper_peaks":peaks,"audio_error":audio_error,
         "game_state":progress.report(),
+        "personal_games":game.take_games(true).iter().map(|game| game.report()).collect::<Vec<_>>(),
         "display_ms":display_ms,"motion_ticks":motion_ticks,"first_motion":first_motion,"last_motion":last_motion,
         "message_count":message_count,"messages":messages,"handlers":trace.events,"errors":trace.errors,"warnings":trace.warnings}),
     )

@@ -126,5 +126,9 @@ pub(super) fn draw(page: &mut Page, panel: Rect, account: &Account) {
         badge.paint(&mut page.frame, bounds);
         page.node(&id, badge.label, "button", bounds).checked = Some(selected);
     }
-    page.button("account:logout", "Sign out", row(0.81, 0.15), false);
+    let mut action = row(0.81, 0.15);
+    action.size.x = (width - 8.) * 0.5;
+    page.button("account:games:history:0", "Statistics", action, true);
+    action.origin.x += action.size.x + 8.;
+    page.button("account:logout", "Sign out", action, false);
 }
