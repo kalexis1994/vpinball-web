@@ -39,8 +39,7 @@
 //!
 //! No `Date` subtype, so no `Now`, `DateAdd` or friends. No regular
 //! expressions (`RegExp`), no `Scripting.Dictionary` — a host can supply both
-//! as objects if a table turns out to need them. `Integer` and `Long` are one
-//! type, so `TypeName(1)` answers `"Long"`. And there is no `GoTo` beyond
+//! as objects if a table turns out to need them. There is no `GoTo` beyond
 //! `On Error GoTo 0`, which is all VBScript has anyway.
 //!
 //! # Where to start reading

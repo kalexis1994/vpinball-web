@@ -41,6 +41,7 @@ pub enum Tok {
     /// An identifier or a keyword. Stored as written; compare with
     /// [`Token::is_kw`], never with `==`.
     Ident(Rc<str>),
+    Integer(i32),
     Number(f64),
     Str(Rc<str>),
     /// A `:`, which separates statements **within** a line.
@@ -147,6 +148,7 @@ impl fmt::Display for Tok {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Tok::Ident(s) => write!(f, "{s}"),
+            Tok::Integer(n) => write!(f, "{n}"),
             Tok::Number(n) => write!(f, "{n}"),
             Tok::Str(s) => write!(f, "{s:?}"),
             Tok::Eos => write!(f, "':'"),
@@ -352,7 +354,13 @@ impl<'a> Lexer<'a> {
         let text = std::str::from_utf8(&self.src[start..self.pos]).unwrap_or_default();
         let n = crate::value::parse_number(text)
             .ok_or_else(|| Error::syntax(format!("bad number literal '{text}'"), self.line))?;
-        self.push(Tok::Number(n));
+        // A decimal point or exponent forces Double even for whole values.
+        let integer_syntax = text.starts_with('&') || !text.contains(['.', 'e', 'E']);
+        if integer_syntax && (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&n) {
+            self.push(Tok::Integer(n as i32));
+        } else {
+            self.push(Tok::Number(n));
+        }
         Ok(())
     }
 
@@ -524,7 +532,7 @@ mod tests {
             vec![
                 Tok::Ident("_x".into()),
                 Tok::Punct(Punct::Eq),
-                Tok::Number(1.0),
+                Tok::Integer(1),
                 Tok::Eol,
                 Tok::Eof
             ]
@@ -554,7 +562,7 @@ mod tests {
             vec![
                 Tok::Ident("Remaining".into()),
                 Tok::Punct(Punct::Eq),
-                Tok::Number(1.0),
+                Tok::Integer(1),
                 Tok::Eol,
                 Tok::Eof
             ]
@@ -596,14 +604,15 @@ mod tests {
 
     #[test]
     fn numbers_cover_what_tables_write() {
-        assert_eq!(toks("1")[0], Tok::Number(1.0));
+        assert_eq!(toks("1")[0], Tok::Integer(1));
+        assert_eq!(toks("1.0")[0], Tok::Number(1.0));
         assert_eq!(toks("1.5")[0], Tok::Number(1.5));
         assert_eq!(toks(".5")[0], Tok::Number(0.5));
         assert_eq!(toks("1e3")[0], Tok::Number(1000.0));
         assert_eq!(toks("1.5E-2")[0], Tok::Number(0.015));
-        assert_eq!(toks("&H1F")[0], Tok::Number(31.0));
-        assert_eq!(toks("&O17")[0], Tok::Number(15.0));
-        assert_eq!(toks("&H20&")[0], Tok::Number(32.0));
+        assert_eq!(toks("&H1F")[0], Tok::Integer(31));
+        assert_eq!(toks("&O17")[0], Tok::Integer(15));
+        assert_eq!(toks("&H20&")[0], Tok::Integer(32));
     }
 
     #[test]
@@ -612,7 +621,7 @@ mod tests {
         assert_eq!(
             toks("2elements"),
             vec![
-                Tok::Number(2.0),
+                Tok::Integer(2),
                 Tok::Ident("elements".into()),
                 Tok::Eol,
                 Tok::Eof
@@ -634,12 +643,7 @@ mod tests {
         );
         assert_eq!(
             toks("a &H10"),
-            vec![
-                Tok::Ident("a".into()),
-                Tok::Number(16.0),
-                Tok::Eol,
-                Tok::Eof
-            ]
+            vec![Tok::Ident("a".into()), Tok::Integer(16), Tok::Eol, Tok::Eof]
         );
     }
 

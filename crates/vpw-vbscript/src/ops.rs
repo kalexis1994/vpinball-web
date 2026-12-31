@@ -34,13 +34,13 @@ pub fn unary(op: UnOp, v: &Value) -> Result<Value> {
             if v.is_null() {
                 return Ok(Value::Null);
             }
-            Ok(Value::from_number(v.to_number()?))
+            Ok(arithmetic_result(v, v, v.to_number()?))
         }
         UnOp::Neg => {
             if v.is_null() {
                 return Ok(Value::Null);
             }
-            Ok(Value::from_number(-v.to_number()?))
+            Ok(arithmetic_result(v, v, -v.to_number()?))
         }
         UnOp::Not => {
             if v.is_null() {
@@ -51,7 +51,7 @@ pub fn unary(op: UnOp, v: &Value) -> Result<Value> {
             if let Value::Bool(b) = v {
                 return Ok(Value::Bool(!b));
             }
-            Ok(Value::Long(!to_i32(v)?))
+            Ok(integer_result(v, v, !to_i32(v)?))
         }
     }
 }
@@ -103,14 +103,14 @@ pub fn binary(op: BinOp, lhs: &Value, rhs: &Value) -> Result<Value> {
         }
         Sub => arith(lhs, rhs, |a, b| Ok(a - b)),
         Mul => arith(lhs, rhs, |a, b| Ok(a * b)),
-        Div => arith(lhs, rhs, |a, b| {
+        Div => floating_point_op(lhs, rhs, |a, b| {
             if b == 0.0 {
                 // Not an infinity: VBScript raises.
                 return Err(Error::division_by_zero());
             }
             Ok(a / b)
         }),
-        Pow => arith(lhs, rhs, |a, b| Ok(a.powf(b))),
+        Pow => floating_point_op(lhs, rhs, |a, b| Ok(a.powf(b))),
 
         IntDiv => integer_op(lhs, rhs, |a, b| {
             a.checked_div(b).ok_or_else(|| {
@@ -159,7 +159,43 @@ fn arith(lhs: &Value, rhs: &Value, f: impl Fn(f64, f64) -> Result<f64>) -> Resul
     if lhs.is_null() || rhs.is_null() {
         return Ok(Value::Null);
     }
-    Ok(Value::from_number(f(lhs.to_number()?, rhs.to_number()?)?))
+    Ok(arithmetic_result(
+        lhs,
+        rhs,
+        f(lhs.to_number()?, rhs.to_number()?)?,
+    ))
+}
+
+fn floating_point_op(
+    lhs: &Value,
+    rhs: &Value,
+    f: impl Fn(f64, f64) -> Result<f64>,
+) -> Result<Value> {
+    if lhs.is_null() || rhs.is_null() {
+        return Ok(Value::Null);
+    }
+    Ok(Value::Double(f(lhs.to_number()?, rhs.to_number()?)?))
+}
+
+/// Promotion follows operand types even when the result is exactly zero or one.
+fn arithmetic_result(lhs: &Value, rhs: &Value, n: f64) -> Value {
+    if matches!(lhs, Value::Double(_) | Value::Str(_))
+        || matches!(rhs, Value::Double(_) | Value::Str(_))
+        || n.fract() != 0.0
+        || !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&n)
+    {
+        return Value::Double(n);
+    }
+    integer_result(lhs, rhs, n as i32)
+}
+
+fn integer_result(lhs: &Value, rhs: &Value, n: i32) -> Value {
+    let narrow = |value: &Value| matches!(value, Value::Integer(_) | Value::Bool(_) | Value::Empty);
+    if narrow(lhs) && narrow(rhs) {
+        Value::from_integer(n)
+    } else {
+        Value::Long(n)
+    }
 }
 
 /// The operators that work on integers: `\` and `Mod`.
@@ -170,7 +206,7 @@ fn integer_op(lhs: &Value, rhs: &Value, f: impl Fn(i32, i32) -> Result<i32>) -> 
     if lhs.is_null() || rhs.is_null() {
         return Ok(Value::Null);
     }
-    Ok(Value::Long(f(to_i32(lhs)?, to_i32(rhs)?)?))
+    Ok(integer_result(lhs, rhs, f(to_i32(lhs)?, to_i32(rhs)?)?))
 }
 
 fn to_i32(v: &Value) -> Result<i32> {
@@ -201,20 +237,27 @@ fn compare(op: BinOp, lhs: &Value, rhs: &Value, variants: bool) -> Result<Value>
         return Ok(Value::Null);
     }
 
-    let ordering = match (lhs, rhs) {
-        (Value::Str(a), Value::Str(b)) => a.cmp(b),
-        // `Empty` compared with a string behaves as `""`.
-        (Value::Empty, Value::Str(b)) => "".cmp(&**b),
-        (Value::Str(a), Value::Empty) => (**a).cmp(""),
-        (Value::Str(_), Value::Long(_) | Value::Double(_) | Value::Bool(_)) if variants => Greater,
-        (Value::Long(_) | Value::Double(_) | Value::Bool(_), Value::Str(_)) if variants => Less,
-        _ => {
-            let (a, b) = (lhs.to_number()?, rhs.to_number()?);
-            // NaN cannot come from a script's arithmetic —division raises
-            // rather than producing one— so this only guards host values.
-            a.partial_cmp(&b).ok_or_else(Error::type_mismatch)?
-        }
-    };
+    let ordering =
+        match (lhs, rhs) {
+            (Value::Str(a), Value::Str(b)) => a.cmp(b),
+            // `Empty` compared with a string behaves as `""`.
+            (Value::Empty, Value::Str(b)) => "".cmp(&**b),
+            (Value::Str(a), Value::Empty) => (**a).cmp(""),
+            (
+                Value::Str(_),
+                Value::Integer(_) | Value::Long(_) | Value::Double(_) | Value::Bool(_),
+            ) if variants => Greater,
+            (
+                Value::Integer(_) | Value::Long(_) | Value::Double(_) | Value::Bool(_),
+                Value::Str(_),
+            ) if variants => Less,
+            _ => {
+                let (a, b) = (lhs.to_number()?, rhs.to_number()?);
+                // NaN cannot come from a script's arithmetic —division raises
+                // rather than producing one— so this only guards host values.
+                a.partial_cmp(&b).ok_or_else(Error::type_mismatch)?
+            }
+        };
 
     use std::cmp::Ordering::*;
     Ok(Value::Bool(match op {
@@ -271,7 +314,7 @@ fn logical(op: BinOp, lhs: &Value, rhs: &Value) -> Result<Value> {
     if both_bool {
         return Ok(Value::Bool(r != 0));
     }
-    Ok(Value::Long(r))
+    Ok(integer_result(lhs, rhs, r))
 }
 
 #[cfg(test)]

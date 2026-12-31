@@ -974,6 +974,57 @@ fn msgbox_goes_to_the_host() {
 }
 
 #[test]
+fn lamp_level_checks_only_report_unexpected_variants() {
+    let (interpreter, host) = with_host();
+    interpreter
+        .load(
+            r#"
+        Dim levels(4), index
+        levels(0) = 0
+        levels(1) = 0.5
+        levels(2) = levels(1) + 0.5
+        levels(3) = 1
+        levels(4) = CLng(1)
+        For index = 0 To 4
+            If TypeName(levels(index)) <> "Double" And TypeName(levels(index)) <> "Integer" Then
+                MsgBox "Unexpected lamp type at " & index
+            End If
+        Next
+    "#,
+        )
+        .unwrap();
+    assert_eq!(
+        host.messages.borrow().as_slice(),
+        ["Unexpected lamp type at 4"]
+    );
+}
+
+#[test]
+fn numeric_variants_preserve_explicit_types_and_promote_on_overflow() {
+    for (expression, expected) in [
+        ("0", "Integer 2"),
+        ("1", "Integer 2"),
+        ("-1", "Integer 2"),
+        ("CInt(-32768)", "Integer 2"),
+        ("32767", "Integer 2"),
+        ("32768", "Long 3"),
+        ("32767 + 1", "Long 3"),
+        ("CLng(1) - 1", "Long 3"),
+        ("1 And 3", "Integer 2"),
+        ("Not 1", "Integer 2"),
+        ("1 Mod 2", "Integer 2"),
+        ("1.0", "Double 5"),
+        ("1e0", "Double 5"),
+        ("1 / 1", "Double 5"),
+        ("CDbl(1) * 0", "Double 5"),
+        ("1 ^ 2", "Double 5"),
+    ] {
+        let script = format!(r#"v = {expression} : result = TypeName(v) & " " & VarType(v)"#);
+        assert_eq!(text(&script, "result"), expected, "{expression}");
+    }
+}
+
+#[test]
 fn timer_comes_from_the_host_clock() {
     let (i, _host) = with_host();
     i.load("a = Timer").unwrap();

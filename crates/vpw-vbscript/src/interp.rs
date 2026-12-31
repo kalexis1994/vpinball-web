@@ -943,7 +943,8 @@ impl Interpreter {
             Expr::Null => Ok(Value::Null),
             Expr::Nothing => Ok(Value::Nothing),
             Expr::Bool(b) => Ok(Value::Bool(*b)),
-            Expr::Number(n) => Ok(Value::from_number(*n)),
+            Expr::Integer(n) => Ok(Value::from_integer(*n)),
+            Expr::Number(n) => Ok(Value::Double(*n)),
             Expr::Str(s) => Ok(Value::Str(s.clone())),
 
             Expr::Ident(name) => self.eval_ident(name),
@@ -970,8 +971,12 @@ impl Interpreter {
                 // Deliberately not short-circuiting: see `ops`.
                 let l = self.eval(lhs)?;
                 let r = self.eval(rhs)?;
-                let literal =
-                    |value: &Expr| matches!(value, Expr::Number(_) | Expr::Str(_) | Expr::Bool(_));
+                let literal = |value: &Expr| {
+                    matches!(
+                        value,
+                        Expr::Integer(_) | Expr::Number(_) | Expr::Str(_) | Expr::Bool(_)
+                    )
+                };
                 if literal(lhs) || literal(rhs) {
                     ops::binary(*op, &l, &r)
                 } else {

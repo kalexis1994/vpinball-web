@@ -793,7 +793,7 @@ impl Parser {
         // VBScript has, and the only number allowed after it is zero.
         self.expect_kw("goto")?;
         match self.bump().tok {
-            Tok::Number(0.0) => Ok(StmtKind::OnError { resume_next: false }),
+            Tok::Integer(0) | Tok::Number(0.0) => Ok(StmtKind::OnError { resume_next: false }),
             other => Err(self.err(format!("expected 'GoTo 0', found 'GoTo {other}'"))),
         }
     }
@@ -1134,6 +1134,7 @@ impl Parser {
 
         let t = self.bump();
         match t.tok {
+            Tok::Integer(n) => Ok(Expr::Integer(n)),
             Tok::Number(n) => Ok(Expr::Number(n)),
             Tok::Str(s) => Ok(Expr::Str(s)),
             Tok::Ident(s) => Ok(match &*s.to_ascii_lowercase() {

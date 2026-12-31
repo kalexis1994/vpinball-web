@@ -14,14 +14,9 @@
 //!
 //! # What this Variant does not have
 //!
-//! Real VBScript distinguishes `Integer` (16-bit), `Long` (32-bit), `Single`,
-//! `Double`, `Currency`, `Date`, `Byte` and `Decimal`. Here there are two
-//! numeric types, [`Value::Long`] and [`Value::Double`], because that is what
-//! arithmetic actually needs: everything narrower promotes on overflow anyway,
-//! and no table branches on the difference. The one visible consequence is that
-//! `TypeName(1)` answers `"Long"` where VBScript answers `"Integer"`; `VarType`
-//! reports the same way. `Date` is missing entirely — `Now` and `Date()` are
-//! not something a pinball table's rules can depend on.
+//! Scripts can distinguish `Integer` (16-bit), `Long` (32-bit) and `Double`
+//! through `TypeName` and `VarType`, even when all three hold the same number.
+//! There are no separate `Single`, `Currency`, `Date`, `Byte` or `Decimal` variants.
 
 use std::cell::RefCell;
 use std::fmt;
@@ -40,6 +35,7 @@ pub enum Value {
     /// [`Value::Nothing`].
     Null,
     Bool(bool),
+    Integer(i16),
     Long(i32),
     Double(f64),
     Str(Rc<str>),
@@ -91,6 +87,7 @@ impl Value {
             Value::Empty => "Empty",
             Value::Null => "Null",
             Value::Bool(_) => "Boolean",
+            Value::Integer(_) => "Integer",
             Value::Long(_) => "Long",
             Value::Double(_) => "Double",
             Value::Str(_) => "String",
@@ -115,6 +112,7 @@ impl Value {
             // lets `IsObject(Nothing)` be true.
             Value::Object(_) | Value::Instance(_) | Value::Proc(_) | Value::Nothing => 9,
             Value::Bool(_) => 11,
+            Value::Integer(_) => 2,
             Value::Long(_) => 3,
             // `vbArray + vbVariant`.
             Value::Array(_) => 8192 + 12,
@@ -151,6 +149,7 @@ impl Value {
             Value::Null => Err(Error::invalid_null()),
             // The whole point of `True = -1`.
             Value::Bool(b) => Ok(if *b { -1.0 } else { 0.0 }),
+            Value::Integer(n) => Ok(f64::from(*n)),
             Value::Long(n) => Ok(f64::from(*n)),
             Value::Double(d) => Ok(*d),
             Value::Str(s) => parse_number(s).ok_or_else(Error::type_mismatch),
@@ -182,6 +181,7 @@ impl Value {
             Value::Empty => Rc::from(""),
             Value::Null => return Err(Error::invalid_null()),
             Value::Bool(b) => Rc::from(if *b { "True" } else { "False" }),
+            Value::Integer(n) => Rc::from(n.to_string().as_str()),
             Value::Long(n) => Rc::from(n.to_string().as_str()),
             Value::Double(d) => Rc::from(format_double(*d).as_str()),
             Value::Str(s) => s.clone(),
@@ -221,12 +221,12 @@ impl Value {
         }
     }
 
-    /// Narrows a float back to `Long` when it is exactly an integer.
-    ///
-    /// VBScript has no separate float type in an expression's result: `2 * 3`
-    /// is `6`, not `6.0`, and `CStr` of it is `"6"`. Every arithmetic operator
-    /// runs its result through here so that a table printing a score does not
-    /// get `1000.0` on the display.
+    /// Integer literals and narrow arithmetic promote to Long on overflow.
+    pub(crate) fn from_integer(n: i32) -> Value {
+        i16::try_from(n).map_or(Value::Long(n), Value::Integer)
+    }
+
+    /// Convert a number without script subtype information, e.g. from a host.
     pub fn from_number(n: f64) -> Value {
         if n.is_finite() && n.fract() == 0.0 && n.abs() <= f64::from(i32::MAX) {
             Value::Long(n as i32)
@@ -242,6 +242,7 @@ impl fmt::Debug for Value {
             Value::Empty => write!(f, "Empty"),
             Value::Null => write!(f, "Null"),
             Value::Bool(b) => write!(f, "{b}"),
+            Value::Integer(n) => write!(f, "{n}"),
             Value::Long(n) => write!(f, "{n}"),
             Value::Double(d) => write!(f, "{d}"),
             Value::Str(s) => write!(f, "{s:?}"),

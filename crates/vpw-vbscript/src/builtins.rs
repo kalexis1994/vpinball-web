@@ -143,7 +143,11 @@ pub(crate) fn dispatch(key: &str, name: &str, args: &[Value]) -> Option<Result<V
         "cbyte" => strict(name, args, |v| narrow(v, 0.0, 255.0)),
         // 16-bit, which is the whole reason a table writes `CInt` and not
         // `CLng`: it wants the overflow.
-        "cint" => strict(name, args, |v| narrow(v, -32768.0, 32767.0)),
+        "cint" => strict(name, args, |v| {
+            i16::try_from(v.to_int()?)
+                .map(Value::Integer)
+                .map_err(|_| Error::overflow())
+        }),
         "clng" => strict(name, args, |v| Ok(Value::Long(v.to_int()?))),
         "csng" => strict(name, args, csng),
         "cdbl" => strict(name, args, |v| Ok(Value::Double(v.to_number()?))),
@@ -187,7 +191,7 @@ pub(crate) fn dispatch(key: &str, name: &str, args: &[Value]) -> Option<Result<V
             Ok(Value::Long(crate::dates::weekday(v.to_number()?)))
         }),
         "typename" => strict(name, args, |v| Ok(Value::str(v.type_name()))),
-        "vartype" => strict(name, args, |v| Ok(Value::Long(v.var_type()))),
+        "vartype" => strict(name, args, |v| Ok(Value::Integer(v.var_type() as i16))),
 
         // -- which engine is this --
         //
@@ -483,17 +487,13 @@ fn snap(x: f64) -> f64 {
 /// `Hex` and `Oct`, which answer **strings** and not numbers — `Hex(255) & "h"`
 /// has to be `"FFh"`, and a table building a color string depends on it.
 ///
-/// The width is the surprise. VBScript picks it from the value's subtype, so
-/// `Hex(-1)` is `"FFFF"` and only `Hex(-1&)` is `"FFFFFFFF"`. We have no 16-bit
-/// subtype (see `value.rs`), so the width comes from the value's magnitude
-/// instead, which lands on the same answer for every literal a script can
-/// write. It also keeps `Hex` and `&H` round-tripping: `value::parse_number`
-/// reads four hex digits or fewer as signed 16-bit for exactly this reason.
+/// Negative values use the operand's width, so `Hex(-1)` gives `"FFFF"`
+/// and `Hex(CLng(-1))` gives `"FFFFFFFF"`.
 fn radix_string(v: &Value, radix: u32) -> Result<Value> {
     // `Hex(Empty)` is "0" and not "", even though `CStr(Empty)` is "". Empty
     // is a zero on the way in, and the zero is then formatted.
     let n = v.to_int()?;
-    let is_narrow = (i32::from(i16::MIN)..=i32::from(i16::MAX)).contains(&n);
+    let is_narrow = matches!(v, Value::Integer(_) | Value::Bool(_));
     let bits: u32 = if is_narrow {
         u32::from(n as i16 as u16)
     } else {
@@ -1139,6 +1139,7 @@ mod tests {
 
     fn i(v: Value) -> i32 {
         match v {
+            Value::Integer(n) => i32::from(n),
             Value::Long(n) => n,
             other => panic!("expected a Long, got {other:?}"),
         }
@@ -1320,11 +1321,12 @@ mod tests {
     }
 
     #[test]
-    fn hex_of_a_negative_is_twos_complement_at_the_narrowest_width() {
+    fn hex_of_a_negative_uses_the_variant_width() {
         // Matches VBScript, where `Hex(-1)` is "FFFF" and only a Long -1 gives
         // eight digits. It also round-trips: `&HFFFF` reads back as -1.
-        assert_eq!(s(c("Hex", &[Value::Long(-1)])), "FFFF");
-        assert_eq!(s(c("Hex", &[Value::Long(-32768)])), "8000");
+        assert_eq!(s(c("Hex", &[Value::Integer(-1)])), "FFFF");
+        assert_eq!(s(c("Hex", &[Value::Integer(-32768)])), "8000");
+        assert_eq!(s(c("Hex", &[Value::Long(-1)])), "FFFFFFFF");
         assert_eq!(s(c("Hex", &[Value::Long(-32769)])), "FFFF7FFF");
         assert_eq!(s(c("Hex", &[Value::Long(65535)])), "FFFF");
     }

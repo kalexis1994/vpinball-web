@@ -217,6 +217,7 @@ pub enum Expr {
     Null,
     Nothing,
     Bool(bool),
+    Integer(i32),
     Number(f64),
     Str(Rc<str>),
     /// A bare name: a variable, a constant, a procedure or a host global.
