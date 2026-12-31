@@ -67,12 +67,13 @@ WHERE job_id = ? AND status = 'verified'
 
 1. Apply migrations through 0007 to a staging D1 database. Prepare a separate
    `vpw-ranked-replays` queue. The local configuration uses its own queue.
-2. Provision a host with Node 24, the matching WASM build and packaged scripts,
+2. Build the [private Vercel functions](verifier/README.md) or provision
+   a host with Node 24, the matching WASM build and packaged scripts,
    and a library approved for server use. Pass only trusted, read-only VPBs.
    The host must have no account database access. Avoid logging request
    bodies, authorization headers, ticket IDs and credentials.
 3. Use a dedicated high-entropy secret of at least 32 random bytes as
-   `REPLAY_TOKEN` on the verifier and as a Worker secret. Run the verifier on
+   `REPLAY_TOKEN` on the verifier and as a Worker secret. For self-hosting, run the verifier on
    loopback behind a restricted HTTPS reverse proxy. Preserve Authorization,
    set the upstream Host to `127.0.0.1:8790`, and support a 365-second
    request timeout. Never expose an unauthenticated local listener.

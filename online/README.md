@@ -162,6 +162,9 @@ For accelerated runs compare `personal_games` against `game_state` in the autopl
 
 ## Cloudflare preflight
 
+The [Vercel verifier guide](verifier/README.md) covers the separate private
+function artifact and reproducible local CPU, memory and cost benchmarks.
+
 Local commands explicitly use `wrangler.jsonc` with a loopback origin and a placeholder database ID.
 The separate `cloudflare.config.ts` targets the existing D1 database and restricts the sender to
 `login@mail.webpinball.com`. It declares secret names only and has no public route, workers.dev

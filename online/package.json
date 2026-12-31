@@ -10,10 +10,13 @@
     "migrate": "wrangler d1 migrations apply DB --config wrangler.jsonc --local",
     "check": "tsc --noEmit",
     "verifier": "node verifier/server.mjs",
+    "build:verifier": "node verifier/build.mjs",
+    "bench:verifier": "node benchmarks/verify.mjs",
     "check:cloudflare": "cf deploy --dry-run --provision=false",
     "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
+    "aws4fetch": "1.0.20",
     "better-auth": "1.7.32"
   },
   "devDependencies": {

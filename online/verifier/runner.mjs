@@ -8,7 +8,7 @@ const { module, scripts, file, table, seed, replay } = workerData;
 console.debug = () => {};
 initSync({ module });
 for (const [name, text] of scripts) addScriptLibrary(name, text);
-const bytes = readFileSync(file);
+const bytes = workerData.bytes ? Buffer.from(workerData.bytes.buffer) : readFileSync(file);
 if (bytes.subarray(-32).toString('hex') !== table) throw new Error('Verifier bundle changed');
 const result = verifyRankedGame(bytes, seed, JSON.stringify(replay));
 const game = JSON.parse(result);
