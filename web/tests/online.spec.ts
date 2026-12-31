@@ -43,9 +43,14 @@ test('the canvas signs in, claims a nickname, restores a session and signs out',
   await fill('Nickname', nickname);
   await click('Save public nickname');
   await expect(page.getByText(nickname, { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Player profile' })).toBeVisible();
+  await expect(button('Lightning badge')).toHaveAttribute('aria-pressed', 'true');
+  await click('Robot badge');
+  await expect(button('Robot badge')).toHaveAttribute('aria-pressed', 'true');
   await page.reload();
   await click('Online');
   await expect(page.getByText(nickname, { exact: true })).toBeVisible();
+  await expect(button('Robot badge')).toHaveAttribute('aria-pressed', 'true');
   await click('Sign out');
   await expect(page.getByLabel('Email address')).toBeVisible();
   await click('Back to the menu');

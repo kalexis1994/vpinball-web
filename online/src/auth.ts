@@ -33,7 +33,7 @@ export function accounts(env: Bindings) {
     throw new Error('Invalid account service configuration');
   }
   return betterAuth({
-    appName: 'VPINBALL',
+    appName: 'webpinball',
     baseURL: origin.origin,
     secret: env.BETTER_AUTH_SECRET,
     database: env.DB,
@@ -94,8 +94,8 @@ export function accounts(env: Bindings) {
       async sendVerificationOTP({ email, otp, type }) {
         if (type !== 'sign-in') throw new Error('Unsupported verification');
         await env.EMAIL.send({
-          from: env.SENDER, to: email, subject: 'Your VPINBALL sign-in code',
-          text: 'Your VPINBALL code is ' + otp +
+          from: env.SENDER, to: email, subject: 'Your webpinball sign-in code',
+          text: 'Your webpinball code is ' + otp +
             '. It expires in five minutes. Never share this code. If you did not request it, ignore this email.',
         });
       },

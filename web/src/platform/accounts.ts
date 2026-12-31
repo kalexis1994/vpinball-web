@@ -1,14 +1,16 @@
 import type { Dispatch } from './surface';
 
 type Stage = 'email' | 'code' | 'nickname' | 'player' | 'unavailable';
-type ResponseData = { signedIn?: boolean; nickname?: string; google?: boolean; url?: string };
+type ResponseData = {
+  signedIn?: boolean; nickname?: string; badge?: string; joined?: string; google?: boolean; url?: string;
+};
 
 export class Accounts {
   private active?: AbortController;
   private stage: Stage = 'email';
   private email = '';
   private google = false;
-  private nickname = '';
+  private profile = { nickname: '', badge: '', joined: '' };
 
   constructor(private send: Dispatch) {}
 
@@ -16,19 +18,21 @@ export class Accounts {
     this.active?.abort();
     this.active = undefined;
     this.email = '';
-    this.nickname = '';
+    this.profile = { nickname: '', badge: '', joined: '' };
     this.google = false;
   }
 
   async execute(action: string, input: string, redirectedError = false) {
     if (this.active) return;
+    const badge = action.startsWith('badge:') ? action.slice(6) : '';
+    if (badge && (this.stage !== 'player' || badge === this.profile.badge)) return;
     const job = new AbortController();
     this.active = job;
     const timeout = window.setTimeout(() => job.abort(), 15000);
     const display = async (stage: Stage, error = '') => {
       if (this.active !== job) return;
       this.stage = stage;
-      await this.send('account', { stage, error, google: this.google, nickname: this.nickname });
+      await this.send('account', { stage, error, google: this.google, ...this.profile });
     };
     const call = async (path: string, body?: object) => {
       const response = await fetch('/api/' + path, {
@@ -43,7 +47,7 @@ export class Accounts {
       return await response.json() as ResponseData;
     };
     try {
-      await this.send('account', { stage: 'loading' });
+      if (!badge) await this.send('account', { stage: 'loading' });
       if (this.active !== job) return;
       if (action === 'email') return await display('email');
       if (action === 'send') {
@@ -59,16 +63,18 @@ export class Accounts {
       }
       if (action === 'verify') await call('auth/sign-in/email-otp', { email: this.email, otp: input.trim() });
       if (action === 'logout') await call('auth/sign-out', {});
-      const result = await call('player', action === 'claim' ? { nickname: input.trim() } : undefined);
+      const result = badge ? await call('player/badge', { badge })
+        : await call('player', action === 'claim' ? { nickname: input.trim() } : undefined);
       if (this.active !== job) return;
       this.email = '';
-      this.nickname = result.nickname ?? '';
+      this.profile = { nickname: result.nickname ?? '', badge: result.badge ?? '', joined: result.joined ?? '' };
       this.google = result.google === true;
       if (!result.signedIn) return await display('email', redirectedError ? 'Google sign-in failed. Try email.' : '');
-      await display(this.nickname ? 'player' : 'nickname');
+      await display(this.profile.nickname ? 'player' : 'nickname');
     } catch (status) {
       if (status === 401) await display('email', 'Session expired. Sign in again.');
       else if (status === 429) await display(this.stage, 'Please wait a minute and try again.');
+      else if (badge) await display('player', 'Could not save badge. Try again.');
       else if (status === 409) await display('nickname', 'Nickname unavailable.');
       else if (status === 400) await display(this.stage, action === 'verify' ? 'Invalid or expired code.'
         : action === 'claim' ? 'Choose a different nickname.' : 'Check your email address.');

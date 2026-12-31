@@ -15,6 +15,8 @@ export default defineConfig({
     channel: process.env.VPW_BROWSER_CHANNEL,
   },
   webServer: {
+    // Google and the local account Worker require the exact registered origin.
+    reuseExistingServer: !preview && port === 8091 && process.env.VITE_ONLINE === 'true',
     command: `npm run ${preview ? 'preview' : 'dev'} -- --host 127.0.0.1 --port ${port} --strictPort`,
     url: baseURL,
   },

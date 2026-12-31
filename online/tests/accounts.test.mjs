@@ -37,6 +37,7 @@ async function issueCode(email) {
 test('no public auth passthrough, cross-site writes or anonymous profile claims', async () => {
   assert.equal((await request('player')).status, 401);
   assert.equal((await request('player', { nickname: 'Player' })).status, 401);
+  assert.equal((await request('player/badge', { badge: 'heart' })).status, 401);
   assert.equal((await request('auth/sign-up/email', {})).status, 404);
   assert.equal((await request('auth/get-session')).status, 404);
   assert.equal((await request(send, {}, '', 'https://other.example')).status, 403);
@@ -61,11 +62,19 @@ test('local email, one-time use, signed session, nickname uniqueness and logout'
     assert.equal((await request('player', undefined, cookie + 'x')).status, 401);
     const profile = await request('player', undefined, cookie);
     assert.deepEqual(await profile.json(), { signedIn: true, nickname: null });
+    assert.equal((await request('player/badge', { badge: 'robot' }, cookie)).status, 409);
     assert.equal((await request('player', { nickname: 'Admin' }, cookie)).status, 400);
     const claim = await request('player', { nickname: first ? nickname : nickname.toLowerCase() }, cookie);
     assert.equal(claim.status, first ? 200 : 409);
     if (first) {
-      assert.deepEqual(await claim.json(), { signedIn: true, nickname });
+      const card = await claim.json();
+      assert.match(card.joined, /^\d{4}-\d{2}-\d{2}$/);
+      assert.deepEqual(card, { signedIn: true, nickname, badge: 'bolt', joined: card.joined });
+      assert.equal((await request('player/badge', { badge: 'unknown' }, cookie)).status, 400);
+      assert.equal((await request('player/badge', { badge: 'heart' }, cookie, 'https://other.example')).status, 403);
+      const update = await request('player/badge', { badge: 'robot', nickname: 'Other' }, cookie);
+      assert.deepEqual(await update.json(), { ...card, badge: 'robot' });
+      assert.deepEqual(await (await request('player', undefined, cookie)).json(), { ...card, badge: 'robot' });
       assert.equal((await request('player', { nickname: 'Elsewhere' }, cookie)).status, 409);
     }
     assert.equal((await request('auth/sign-out', {}, cookie)).status, 200);

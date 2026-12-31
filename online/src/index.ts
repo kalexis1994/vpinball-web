@@ -1,26 +1,8 @@
 import { accounts, digest, googleEnabled, type Bindings } from './auth';
+import { player } from './player';
 
 function json(data: object, status = 200) {
   return Response.json(data, { status });
-}
-
-async function player(request: Request, env: Bindings, nickname?: unknown) {
-  const session = await accounts(env).api.getSession({ headers: request.headers });
-  if (!session?.user.emailVerified) return json({ signedIn: false, google: googleEnabled(env) }, 401);
-  const id = session.user.id;
-  if (request.method === 'POST') {
-    if (typeof nickname !== 'string' || !/^[a-zA-Z0-9_]{3,20}$/.test(nickname) ||
-        /^(admin|moderator|support|vpinball|system)$/i.test(nickname)) {
-      return json({ error: 'invalid_nickname' }, 400);
-    }
-    // Uniqueness and ownership are enforced in one write, including simultaneous claims.
-    await env.DB.prepare('INSERT INTO player_profile (user_id, nickname) VALUES (?, ?) ON CONFLICT DO NOTHING')
-      .bind(id, nickname).run();
-  }
-  const current = await env.DB.prepare('SELECT nickname FROM player_profile WHERE user_id = ?')
-    .bind(id).first<string>('nickname');
-  if (request.method === 'POST' && current !== nickname) return json({ error: 'nickname_unavailable' }, 409);
-  return json({ signedIn: true, nickname: current });
 }
 
 async function handle(request: Request, env: Bindings) {
@@ -41,7 +23,8 @@ async function handle(request: Request, env: Bindings) {
   if (Number(request.headers.get('content-length') ?? Infinity) > 2048) return json({}, 413);
   const body = await request.json<Record<string, unknown>>().catch(() => null);
   if (!body || typeof body !== 'object') return json({}, 400);
-  if (path === '/api/player') return player(request, env, body.nickname);
+  if (path === '/api/player') return player(request, env, { claim: body.nickname });
+  if (path === '/api/player/badge') return player(request, env, { badge: body.badge });
 
   // Never proxy arbitrary provider parameters, redirects or additional auth endpoints.
   let payload: object;

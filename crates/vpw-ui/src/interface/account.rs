@@ -2,6 +2,7 @@
 use super::Page;
 use crate::{Rect, theme::*, widgets};
 use serde::Deserialize;
+mod profile;
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -9,6 +10,8 @@ pub(super) struct Account {
     stage: Stage,
     google: bool,
     nickname: String,
+    badge: String,
+    joined: String,
     pub input: String,
     pub error: String,
 }
@@ -59,13 +62,7 @@ pub(super) fn draw(page: &mut Page, account: &Account) {
             Some(("claim", "Save public nickname")),
             Some(("logout", "Sign out")),
         ),
-        Stage::Player => (
-            "Signed in",
-            "Public nickname",
-            "",
-            Some(("logout", "Sign out")),
-            None,
-        ),
+        Stage::Player => return profile::draw(page, panel, account),
         Stage::Unavailable => (
             "Server unavailable",
             "You can still play offline",
@@ -110,10 +107,6 @@ pub(super) fn draw(page: &mut Page, account: &Account) {
             },
         );
         page.node(field, label, "edit", bounds);
-    } else if !account.nickname.is_empty() {
-        page.frame
-            .label(&account.nickname, row(0.30, 0.16), 22., ICE);
-        page.node("", &account.nickname, "text", row(0.30, 0.16));
     }
     if !account.error.is_empty() {
         page.frame
